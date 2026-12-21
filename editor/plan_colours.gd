@@ -6,7 +6,6 @@ const Elevation = preload("../addons/tunnelx/geometry/elevation.gd")
 var _low := 0.0
 var _high := 0.0
 var _values := {}
-var _view := Rect2()
 
 static func _in_view(points: PackedVector2Array, view: Rect2) -> bool:
 	if view.has_point(points[0]):
@@ -26,7 +25,6 @@ static func _in_view(points: PackedVector2Array, view: Rect2) -> bool:
 	return false
 
 func _height_range(doc: Sketch, view: Rect2, visible: Callable) -> void:
-	_view = view
 	_low = INF
 	_high = -INF
 	for path in doc.paths:
@@ -83,15 +81,6 @@ static func _links(doc: Sketch) -> Dictionary:
 		links.get_or_add(p.start, []).append([p.finish, distance])
 		links.get_or_add(p.finish, []).append([p.start, distance])
 	return links
-
-# Only OnePath.paintWquality honours the explicit By Subset edge override.
-func _path_colour(path: Sketch.Stroke, styles) -> Color:
-	var attrs: Array = styles._attributes(path)
-	if attrs:
-		var colour: Color = styles._area_colour(attrs[0])
-		if colour.a:
-			return colour.darkened(0.3)
-	return Color.TRANSPARENT
 
 func _face(face: Dictionary, paths: Array, mode: int, panel) -> void:
 	var styles = panel._styles

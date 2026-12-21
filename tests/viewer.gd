@@ -84,11 +84,21 @@ func _run() -> void:
 	assert(scene.get_node("%Display").get_popup().is_item_disabled(2))
 	scene.get_node("%Display").get_popup().id_pressed.emit(4)
 	assert(ink.get_shader_parameter("not_dotted"))
+	var editor_mesh = scene.world.get_node("Paths").mesh
+	assert(not scene.get_node("%DetailRender").toggle_mode)
+	assert(not scene.get_node("%Update").get_popup().is_item_checkable(3))
 	scene.get_node("%Update").get_popup().id_pressed.emit(3)
 	assert(not ink.get_shader_parameter("not_dotted"))
 	assert(not scene.world.get_node("Invisible").visible and not nodes.visible)
 	assert(not scene.world.get_node("Connective").visible)
-	scene.get_node("%DetailRender").button_pressed = false
+	scene.get_node("%DetailRender").pressed.emit()
+	assert(scene.world._detail)
+	var zoom := InputEventMouseButton.new()
+	zoom.button_index = MOUSE_BUTTON_WHEEL_UP
+	zoom.pressed = true
+	scene._inspect(zoom)
+	assert(not scene.world._detail and scene.world.get_node("Paths").mesh == editor_mesh)
+	assert(scene.get_node("%Plan").render_target_update_mode == SubViewport.UPDATE_ALWAYS)
 	assert(ink.get_shader_parameter("not_dotted"))
 	assert(scene.world.get_node("Invisible").visible and nodes.visible)
 	assert(scene.world.get_node("Connective").visible)

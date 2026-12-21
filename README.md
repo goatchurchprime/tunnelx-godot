@@ -58,7 +58,7 @@ can create a separate node.
 | Write Text | Edit the label on one selected Connective |
 | Shift + right click | Select an area and cycle through overlapping areas |
 | Display → Stripe Areas | Hatch areas in blue and cyan until motion |
-| Colour → Default / Height / Proximity / CNode Weights / By Subset | Change area colours and Detail Render ink without retracing |
+| Colour → Default / Height / Proximity / CNode Weights / By Subset | Change area colours without retracing |
 | Display → Areas | Hide or show computed fills and the height scale |
 | Update Node Z | Recalculate node heights from the centreline |
 
@@ -192,15 +192,16 @@ The Colour menu provides five modes.
 
 - **Default** keeps the editor line colours and uses the shared subset fill,
   normally pale grey until a mapping is applied.
-- **Height** rescales the depth palette to the mean endpoint heights of
-  visible paths after a pan or zoom. The footer shows the range in metres.
+- **Height** samples the mean endpoint heights of visible paths when you
+  choose the command. The footer shows the range in metres. Pan and zoom
+  keep that range fixed. Choose Height again to sample the new view.
 - **Proximity** uses shortest paths from the selected node or path start,
   with zero cost for dropdowns and ten times the length for Centrelines.
 - **CNode Weights** uses the squared ratio of the nearest survey station
   distance to each node distance, capped at one. Select either distance mode
   again after editing to recalculate from the new selection.
-- **By Subset** additionally tints edges in Detail Render using the first
-  resolved path attribute. Editor lines keep their line type colours.
+- **By Subset** returns to the mapped area fills, as in Default. Paths keep
+  their editor line colours or the style’s Detail Render ink in every mode.
 
 Detail Render uses the last attribute shared by the reduced boundary for
 the area mask and fill. Higher passages lighten lower ones through the
@@ -310,10 +311,11 @@ Display → Stripe Areas gives each area a different hatch angle. Stripes stay
 until the pointer moves over the drawing or you pan, zoom, fit or reset the
 view. Stroke >> and Stroke << also change the stripe spacing.
 
-Invisible paths are always visible in the editor. Detail Render toggles a
-basic preview that hides Invisible paths, Connectives, node markers and drawing
-overlays. Esc or a drawing click returns to editing. The preview uses the
-current geometry and the active style. It does not run layout.
+Invisible paths are always visible in the editor. Detail Render draws one
+frame with the active style and current layout, hiding Invisible paths,
+Connectives, node markers and drawing overlays. The frame stays on screen
+until the next sketch redraw. Pan, zoom, edit or press Esc to return to
+the editor. The command leaves symbol layout and area generation alone.
 With base250 from fontcolours_b.xml the following conventions apply.
 Pitch Bound has continuous ink with repeated right-hand ticks. Ceiling Bound
 has a tick at the centre of each dash. Estimated Wall uses short black dashes.

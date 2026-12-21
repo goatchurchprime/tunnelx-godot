@@ -85,11 +85,12 @@ func _run() -> void:
 	scene._set_area_colour(2)
 	assert(scene._mask.get_pixel(index % 256, index >> 8).r == 0)
 	assert(styles._area_colour("red", "mask") == Color("ffffff7b"))
-	scene.get_node("%DetailRender").button_pressed = true
-	assert(scene._mask.get_pixel(index % 256, index >> 8).g > 0.6)
+	scene.get_node("%DetailRender").pressed.emit()
+	assert(scene.world._detail)
+	assert(scene._mask.get_pixel(index % 256, index >> 8).r == 0)
 	scene._set_area_colour(0)
 	assert(scene._mask.get_pixel(index % 256, index >> 8).r == 0)
-	scene.get_node("%DetailRender").button_pressed = false
+	assert(not scene.world._detail)
 	scene._save_copy(target)
 	copy = Reader.new().read(target)
 	assert(copy.paths[index]._subsets == path._subsets)
@@ -143,11 +144,18 @@ func _run() -> void:
 		scene._clear_subset_selection()
 		scene._set_area_colour(1)
 		var previous: float = scene._colours._high
+		var low: float = scene._colours._low
+		scene.get_node("%DetailRender").pressed.emit()
 		scene.camera.focus = Vector3(187,0,-407)
 		scene.camera.size = 68
 		scene.camera._update_pose()
 		for i in 4:
 			await process_frame
+		assert(not scene.world._detail)
+		assert(scene._colours._high == previous and scene._colours._low == low)
+		scene._sync_layers()
+		assert(scene._colours._high == previous and scene._colours._low == low)
+		scene._set_area_colour(1)
 		assert(scene._colours._high < previous)
 		assert(scene._colours._high > scene._colours._low)
 		scene._set_area_colour(0)

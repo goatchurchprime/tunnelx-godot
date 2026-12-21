@@ -108,4 +108,4 @@ func _display(path: Sketch.Stroke) -> bool:
 
 func _visibility() -> void:
 	_page.visible = _loaded \
-			and %ShowBackground.button_pressed and not %DetailRender.button_pressed
+			and %ShowBackground.button_pressed and not %SketchViewport/SketchWorld._detail

@@ -16,7 +16,8 @@ var _area_styles := PackedStringArray()
 var _selected_area := -1
 var _area_colour := 0
 var _colours := preload("plan_colours.gd").new()
-var _last_view := Rect2()
+var _detail_view := Rect2()
+var _editor_meshes := {}
 var _tints: Image
 var _draft: Draft
 var _split_hit := {}
@@ -63,6 +64,7 @@ func _ready() -> void:
 		if tab == 1:
 			_list_images())
 	%ShowBackground.toggled.connect(func(enabled):
+		_detail_preview(false)
 		%Display.get_popup().set_item_checked(7, enabled)
 		%img._visibility())
 	%AddImage.pressed.connect(_browse_image)
@@ -72,7 +74,7 @@ func _ready() -> void:
 	%AreaPanel.get_node("FrameCommands/Max").pressed.connect(_centre_image.bind(true))
 	%AreaPanel.get_node("FrameCommands/Centr").pressed.connect(_centre_image.bind(false))
 	%Colour.get_popup().id_pressed.connect(_set_area_colour)
-	%DetailRender.toggled.connect(_detail_preview)
+	%DetailRender.pressed.connect(_detail_preview.bind(true))
 	_prepare_height_ramp()
 	%DrawingPreview.material_override = world.get_node("Paths").material_override
 	%Delete.pressed.connect(_delete_selected)
@@ -120,6 +122,7 @@ func _ready() -> void:
 	%Back.pressed.connect(_back)
 	%BackAlt.pressed.connect(_back)
 	%View.get_popup().id_pressed.connect(func(id):
+		_detail_preview(false)
 		_end_stripes()
 		_fit() if id == 0 else camera.plan())
 	%Reflect.pressed.connect(_reflect)
@@ -135,13 +138,14 @@ func _ready() -> void:
 		elif id in [2, 4]:
 			_update_symbols(id == 4)
 		elif id == 3:
-			%DetailRender.button_pressed = not %DetailRender.button_pressed)
+			_detail_preview(true))
 	%Areas.pressed.connect(_update_areas)
 	%Symbols.pressed.connect(_update_symbols)
 	%NodeZ.pressed.connect(_update_z)
 	%Thicker.pressed.connect(_stroke.bind(1))
 	%Thinner.pressed.connect(_stroke.bind(-1))
 	%Display.get_popup().id_pressed.connect(func(id):
+		_detail_preview(false)
 		if id in [8, 9]:
 			%Display.get_popup().toggle_item_checked(id)
 			_subset_selection()
@@ -183,6 +187,7 @@ func _ready() -> void:
 		_new_sketch()
 
 func _set_not_dotted(enabled: bool) -> void:
+	_detail_preview(false)
 	%Display.get_popup().set_item_checked(4, enabled)
 	world.get_node("Paths").material_override.set_shader_parameter("not_dotted", enabled and not world._detail)
 
@@ -278,7 +283,7 @@ func _start_document(sketch: Sketch, title: String) -> void:
 	%img._reset("")
 	%AreaPanel.hide()
 	%WriteTextDialog.hide()
-	%DetailRender.button_pressed = false
+	_detail_preview(false)
 	_clear_areas()
 	_history.clear_history()
 	_saved_version = _history.get_version()
@@ -289,7 +294,7 @@ func _start_document(sketch: Sketch, title: String) -> void:
 	document = sketch
 	%subs._setup(document, %PlanSymbols._styles)
 	%AreaPanel._copied = ""
-	if _area_colour >= 3:
+	if _area_colour == 1 or _area_colour >= 3:
 		_area_colour = 0
 		_colours._values.clear()
 		_fill.set_shader_parameter("colour_mode", 0)
@@ -306,6 +311,7 @@ func _start_document(sketch: Sketch, title: String) -> void:
 		%ConnectiveVisible.button_pressed = true
 
 func _refresh_document(tail_path: Sketch.Stroke = null) -> void:
+	_detail_preview(false)
 	_refresh_preview()
 	# An append or tail removal preserves all other shader path IDs.
 	if tail_path:
@@ -338,19 +344,21 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			return
 		if event.ctrl_pressed and event.keycode == KEY_Z:
 			if event.shift_pressed and not _draft:
+				_detail_preview(false)
 				_history.redo()
 			else:
 				_back()
 			return
 		if event.keycode in [KEY_F, KEY_P]:
+			_detail_preview(false)
 			_end_stripes()
 		match event.keycode:
 			KEY_O: _browse()
 			KEY_F: _fit()
 			KEY_P: camera.plan()
 			KEY_ESCAPE:
-				if %DetailRender.button_pressed:
-					%DetailRender.button_pressed = false
+				if world._detail:
+					_detail_preview(false)
 				elif _draft:
 					_back()
 				else:
@@ -359,17 +367,32 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			KEY_DELETE: _delete_selected()
 
 func _detail_preview(enabled: bool) -> void:
-	world._detail = enabled
+	if not document or (not enabled and not world._detail):
+		return
+	# Keep the editor meshes ready for the next background redraw. Godot
+	# retains the single rendered frame in the Plan viewport until then.
 	if enabled:
+		if not world._detail:
+			for layer in ["Paths", "Centreline", "AreaFill"]:
+				_editor_meshes[layer] = world.get_node(layer).mesh
+		_end_stripes()
+		_clear_selection()
+		_detail_view = _image_view()
 		world._order_layers(_areas, _area_paths)
+		%Plan.render_target_update_mode = SubViewport.UPDATE_ONCE
 	else:
+		for layer in _editor_meshes:
+			world.get_node(layer).mesh = _editor_meshes[layer]
+		_editor_meshes.clear()
 		world._layers.clear()
+		%Plan.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	world._detail = enabled
 	var ink: ShaderMaterial = world.get_node("Paths").material_override
 	ink.set_shader_parameter("not_dotted", not enabled and %Display.get_popup().is_item_checked(4))
 	ink.set_shader_parameter("width_m", 0.0625 if enabled else %PlanNodes._width * 0.1)
-	if document:
+	if enabled:
 		world._rebuild(document, ["Paths", "Centreline"])
-	%Update.get_popup().set_item_checked(3, enabled)
+		world.get_node("AreaFill").mesh = AreaFill._mesh(_areas, true)
 	%InvisibleVisible.set_pressed_no_signal(not enabled)
 	%Display.get_popup().set_item_checked(2, not enabled)
 	world.get_node("Invisible").visible = not enabled
@@ -378,22 +401,16 @@ func _detail_preview(enabled: bool) -> void:
 	%img._visibility()
 	%DrawingPreview.visible = not enabled
 	%PlanLabels._detail = enabled
-	if document:
-		_recolour()
-		_refresh_fills()
+	_recolour()
+	_publish_selection()
 	%PlanLabels.queue_redraw()
 	%PlanSymbols.queue_redraw()
-	if enabled:
-		_end_stripes()
-		_clear_selection()
-	elif document:
-		_publish_selection()
 
 func _layers() -> Array[CheckBox]:
 	return [%CentrelineVisible, %ConnectiveVisible, %InvisibleVisible, %ShowNodes]
 
 func _sync_layers() -> void:
-	%DetailRender.button_pressed = false
+	_detail_preview(false)
 	%InvisibleVisible.set_pressed_no_signal(true)
 	_reset_groups()
 	_cancel_split()
@@ -409,8 +426,6 @@ func _sync_layers() -> void:
 		return
 	%PlanNodes._reset()
 	_recolour()
-	if _area_colour == 1:
-		_refresh_fills()
 	_collect_visible_nodes()
 	for id in _selected.duplicate():
 		if not _visible_path(document.paths[id]):
@@ -432,7 +447,7 @@ func _visible_path(path: Sketch.Stroke) -> bool:
 	match path.style:
 		"centreline": return %CentrelineVisible.button_pressed
 		"connective": return %ConnectiveVisible.button_pressed
-		"invisible": return not %DetailRender.button_pressed
+		"invisible": return not world._detail
 	return true
 
 func _select_style(index: int) -> void:
@@ -442,6 +457,7 @@ func _select_style(index: int) -> void:
 		%StyleButtons.get_child(i).set_pressed_no_signal(index == i + 1)
 
 func _stroke(delta: int) -> void:
+	_detail_preview(false)
 	var ink: ShaderMaterial = world.get_node("Paths").material_override
 	var width := clampf(%PlanNodes._width * pow(2, delta), 0.01953125, 20.0)
 	%PlanNodes._width = width
@@ -471,7 +487,10 @@ func _prepare_height_ramp() -> void:
 	_fill.set_shader_parameter("height_ramp", ramp)
 
 func _set_area_colour(mode: int) -> void:
-	if mode >= 3:
+	_detail_preview(false)
+	if mode == 1 and document:
+		_colours._height_range(document, _image_view(), func(path): return _visible_path(path) and %subs._matches(path))
+	elif mode >= 3:
 		var origin: int = %PlanNodes._active
 		if origin < 0 and _selected:
 			origin = document.paths[_selected.back()].start
@@ -489,26 +508,16 @@ func _set_area_colour(mode: int) -> void:
 	_publish_selection()
 
 func _process(_delta: float) -> void:
-	if _area_colour != 1 or not document:
-		return
-	var view := _image_view()
-	if view != _last_view:
-		_last_view = view
-	elif view != _colours._view:
-		# Reuse the area walks and triangulations once the camera settles.
-		_recolour()
-		_refresh_fills()
-		_publish_selection()
+	# Includes viewport resizing and camera changes outside mouse input.
+	if world._detail and _image_view() != _detail_view:
+		_detail_preview(false)
 
 func _recolour() -> void:
 	if not _mask:
 		return
-	if _area_colour == 1:
-		_colours._height_range(document, _image_view(), func(path): return _visible_path(path) and %subs._matches(path))
 	_tints = null
 	%PlanLabels._outside.clear()
-	var tint_edges: bool = world._detail and _area_colour == 2
-	if not tint_edges and %subs._included.is_empty():
+	if %subs._included.is_empty():
 		return
 	_tints = Image.create(256, _mask.get_height(), false, Image.FORMAT_RGBA8)
 	_tints.fill(Color.BLACK)
@@ -517,16 +526,12 @@ func _recolour() -> void:
 		if not %subs._matches(path):
 			%PlanLabels._outside[id] = true
 			_tints.set_pixel(id % 256, id >> 8, Color(0.4 if world._detail else 0.25, 0.6, 0.6, 0.9))
-		elif tint_edges:
-			var colour := _colours._path_colour(path, %PlanSymbols._styles)
-			if colour.a:
-				_tints.set_pixel(id % 256, id >> 8, Color(0.25, colour.r, colour.g, colour.b))
 
 func _stripe_areas() -> void:
 	if _areas.is_empty():
 		%Status.text = "Run Update Areas first."
 		return
-	%DetailRender.button_pressed = false
+	_detail_preview(false)
 	_show_areas(true)
 	_fill.set_shader_parameter("stripes", true)
 
@@ -553,15 +558,14 @@ func _clear_areas() -> void:
 func _refresh_fills() -> void:
 	for face in _areas:
 		_colours._face(face, _area_paths, _area_colour, %subs)
-	world.get_node("AreaFill").mesh = AreaFill._mesh(_areas, world._detail)
-	if world._detail and world._order_layers(_areas, _area_paths):
-		world._rebuild(document, ["Paths", "Centreline"])
+	world.get_node("AreaFill").mesh = AreaFill._mesh(_areas)
 	if _areas:
 		%AreaKey/Low.text = "%.1f m" % (_colours._low * 0.1)
 		%AreaKey/High.text = "%.1f m" % (_colours._high * 0.1)
 	_show_areas(world.get_node("AreaFill").visible)
 
 func _update_areas() -> void:
+	_detail_preview(false)
 	if not document:
 		return
 	if _selected_area >= 0:
@@ -579,6 +583,7 @@ func _update_areas() -> void:
 	%Status.text = "%d areas    ·    %d ms" % [_areas.size(), Time.get_ticks_msec() - start]
 
 func _update_symbols(everywhere := false) -> void:
+	_detail_preview(false)
 	if not document or not _area_paths or _area_paths != document.paths \
 			or _area_styles != PackedStringArray(document.paths.map(func(path): return path.style + "/" + path._area_signal)):
 		%Status.text = "Run Update Areas before laying out symbols."
@@ -605,6 +610,7 @@ func _prune_areas() -> void:
 		_refresh_fills()
 
 func _update_z() -> void:
+	_detail_preview(false)
 	if document:
 		Elevation.derive(document)
 		world.display(document)
@@ -704,13 +710,16 @@ func _inspect(event: InputEvent) -> void:
 	if not document:
 		return
 	if event is InputEventMouseMotion and not event.relative.is_zero_approx():
+		if event.button_mask & MOUSE_BUTTON_MASK_MIDDLE:
+			_detail_preview(false)
 		_end_stripes()
 	if event is InputEventMouseButton and event.pressed:
 		if event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+			_detail_preview(false)
 			_end_stripes()
 		elif event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
 			_commit_subtype()
-			%DetailRender.button_pressed = false
+			_detail_preview(false)
 	var nodes := %PlanNodes
 	if nodes._held >= 0 and (event is InputEventMouseMotion or
 			(event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed)):
@@ -898,6 +907,7 @@ func _apply_path(path: Sketch.Stroke, created: Array[int], adding: bool) -> void
 	_edit_status(not adding)
 
 func _begin_edit(label: String) -> void:
+	_detail_preview(false)
 	# A new branch after undo can reuse the version number of a discarded save.
 	if _history.get_version() < _saved_version:
 		_saved_version = -1
@@ -912,6 +922,7 @@ func _edit_status(check_boundaries := true) -> void:
 	%Status.text = "%d paths   ·   %d nodes" % [document.paths.size(), document.positions.size()]
 
 func _back() -> void:
+	_detail_preview(false)
 	_commit_subtype()
 	if not _draft:
 		_history.undo()
@@ -1066,6 +1077,7 @@ func _change_style(index: int) -> void:
 	_history.commit_action()
 
 func _apply_styles(styles: Dictionary, ids: Array[int]) -> void:
+	_detail_preview(false)
 	var layers := {}
 	for id in styles:
 		var path := document.paths[id]
@@ -1367,6 +1379,7 @@ func _use_mapping(mapping: Dictionary) -> void:
 	_refresh_style()
 
 func _select_image(path: Sketch.Stroke) -> void:
+	_detail_preview(false)
 	if path in %img._colour_frames:
 		_commit_subtype()
 		_clear_selection()
@@ -1448,8 +1461,6 @@ func _refresh_style() -> void:
 	_rebuild_palette()
 	%PlanSymbols._load_symbols(document)
 	%PlanLabels._load_labels(document)
-	if world._detail:
-		world._rebuild(document, ["Paths", "Centreline"])
 	_subset_selection()
 
 func _clear_subset_selection() -> void:
@@ -1457,6 +1468,7 @@ func _clear_subset_selection() -> void:
 	_subset_selection()
 
 func _subset_selection() -> void:
+	_detail_preview(false)
 	if not document or %subs._building:
 		return
 	var popup: PopupMenu = %Display.get_popup()
@@ -1543,7 +1555,5 @@ func _apply_membership(changes: Dictionary) -> void:
 		if changes.has(path) and path.style == "connective":
 			%PlanLabels._layout(id, path, path._label)
 			%PlanSymbols._layout(id, path)
-	if world._detail:
-		world._rebuild(document, ["Paths", "Centreline"])
 	_subset_selection()
 	_edit_status(false)
