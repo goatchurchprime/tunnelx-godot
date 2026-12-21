@@ -1,0 +1,21 @@
+<tunnelxml>
+<sketch splined="0" locoffsetx="411221.56" locoffsety="5282009.5" locoffsetz="1583.7821">
+  <skpath from="0" to="1" linestyle="centreline">
+    <pathcodes><cl_stations tail="a" head="b"/></pathcodes>
+    <pt X="0" Y="0" Z="0"/><pt X="0" Y="0" Z="100"/>
+  </skpath>
+  <skpath from="0" to="2" linestyle="connective">
+    <pt X="0" Y="0"/><pt X="10" Y="0"/>
+  </skpath>
+  <skpath from="2" to="3" linestyle="wall" splined="1">
+    <sketchsubset subname="test&space;wall"/>
+    <pt X="10" Y="0"/><pt X="20" Y="-5"/><pt X="30" Y="0"/>
+  </skpath>
+  <skpath from="3" to="1" linestyle="connective">
+    <pt X="30" Y="0"/><pt X="0" Y="0"/>
+  </skpath>
+  <skpath from="4" to="5" linestyle="detail">
+    <pt X="10" Y="0"/><pt X="20" Y="0"/>
+  </skpath>
+</sketch>
+</tunnelxml>

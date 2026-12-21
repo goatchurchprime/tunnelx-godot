@@ -1,0 +1,35 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://addons/tunnelx/rendering/sketch_world.gd" id="1"]
+
+[ext_resource type="Shader" path="res://addons/tunnelx/rendering/stroke.gdshader" id="2"]
+
+[ext_resource type="Shader" path="res://addons/tunnelx/rendering/area.gdshader" id="3"]
+
+[sub_resource type="ShaderMaterial" id="Fill"]
+resource_local_to_scene = true
+shader = ExtResource("3")
+
+[sub_resource type="ShaderMaterial" id="Ink"]
+resource_local_to_scene = true
+shader = ExtResource("2")
+shader_parameter/width_m = 0.0625
+
+[node name="SketchWorld" type="Node3D"]
+script = ExtResource("1")
+
+[node name="Paths" type="MeshInstance3D" parent="."]
+material_override = SubResource("Ink")
+
+[node name="Centreline" type="MeshInstance3D" parent="."]
+material_override = SubResource("Ink")
+
+[node name="Connective" type="MeshInstance3D" parent="."]
+visible = false
+material_override = SubResource("Ink")
+
+[node name="Invisible" type="MeshInstance3D" parent="."]
+material_override = SubResource("Ink")
+
+[node name="AreaFill" type="MeshInstance3D" parent="."]
+material_override = SubResource("Fill")

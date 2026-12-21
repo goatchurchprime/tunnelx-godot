@@ -1,0 +1,1195 @@
+extends VBoxContainer
+
+const Writer = preload("../addons/tunnelx/xml/writer.gd")
+const Areas = preload("../addons/tunnelx/geometry/areas.gd")
+const AreaFill = preload("../addons/tunnelx/rendering/area_fill.gd")
+const Reader = preload("../addons/tunnelx/xml/reader.gd")
+const Elevation = preload("../addons/tunnelx/geometry/elevation.gd")
+const Sketch = preload("../addons/tunnelx/document/sketch.gd")
+const Topology = preload("../addons/tunnelx/editing/topology.gd")
+const Draft = preload("../addons/tunnelx/editing/path_draft.gd")
+const STYLES := ["centreline", "wall", "estwall", "pitchbound", "ceilingbound", "detail", "invisible", "connective", "filled"]
+var _areas := []
+var _area_paths: Array[Sketch.Stroke] = []
+var _area_styles := PackedStringArray()
+var _selected_area := -1
+var _area_colour := 0
+var _draft: Draft
+var _split_hit := {}
+var _groups := []
+var _group_index := 0
+var _guide := -1
+var _history := UndoRedo.new()
+var _saved_version := 0
+var _source_file := ""
+var _current_file := ""
+var _pending_file := ""
+var _title := ""
+var document: Sketch
+var _selected: Array[int] = []
+var _last_path := -1
+var _last_toggle := -1
+var _mask: Image
+var _selection_texture: ImageTexture
+@onready var world := %SketchViewport/SketchWorld
+@onready var camera := %SketchViewport/Camera3D
+@onready var dialog: FileDialog = %OpenFile
+
+@onready var _fill: ShaderMaterial = world.get_node("AreaFill").material_override
+
+func _ready() -> void:
+	%Colour.get_popup().id_pressed.connect(_set_area_colour)
+	%DetailRender.toggled.connect(_detail_preview)
+	_prepare_height_ramp()
+	%DrawingPreview.material_override = world.get_node("Paths").material_override
+	%Delete.pressed.connect(_delete_selected)
+	%AreaSignal.pressed.connect(_show_signal)
+	%SignalType.item_selected.connect(_choose_signal)
+	%AreaPanel.get_node("Row/Cancel").pressed.connect(func(): _choose_signal(0))
+	%AreaPanel.get_node("FrameCommands/Copy").pressed.connect(_frame_transfer.bind(true))
+	%AreaPanel.get_node("FrameCommands/Paste").pressed.connect(_frame_transfer.bind(false))
+	%SignalText.focus_exited.connect(_commit_relative)
+	%AddSymbols.pressed.connect(_show_symbols)
+	%SymbolPanel.get_node("Commands/Clear").pressed.connect(_change_symbols.bind(""))
+	%SymbolPanel.get_node("Directory").dir_selected.connect(_symbol_library)
+	%SymbolPanel._group.item_selected.connect(_symbol_group)
+	%SymbolPanel._library(%PlanSymbols, ProjectSettings.globalize_path("res://").path_join("../tunnelx/symbols").simplify_path())
+	%WriteText.pressed.connect(_write_text)
+	_rebuild_palette()
+	var panel := %WriteTextDialog
+	panel._text.text_changed.connect(func():
+		if panel.visible and panel._at_boundary():
+			_commit_label())
+	panel._text.focus_exited.connect(_commit_label)
+	panel.get_node("Fields/Options/Clear").pressed.connect(func():
+		panel._text.text = ""
+		panel._previous = ""
+		_label_option()
+		panel._text.grab_focus())
+	for button in panel._grid.get_children():
+		button.pressed.connect(_label_option)
+	for field in [panel._x, panel._y]:
+		field.value_changed.connect(_label_option.unbind(1))
+	for flag in [panel._box, panel._arrow]:
+		flag.toggled.connect(_label_option.unbind(1))
+	panel._style.item_selected.connect(_label_option.unbind(1))
+	%Open.pressed.connect(_browse)
+	%File.get_popup().id_pressed.connect(func(id):
+		if id == 0:
+			_browse()
+		elif id == 1:
+			_request_file("")
+		else:
+			_save_as())
+	%SaveFile.file_selected.connect(_save_copy)
+	_history.version_changed.connect(_update_title)
+	%Discard.confirmed.connect(_replace_document)
+	%Back.pressed.connect(_back)
+	%BackAlt.pressed.connect(_back)
+	%View.get_popup().id_pressed.connect(func(id):
+		_end_stripes()
+		_fit() if id == 0 else camera.plan())
+	%Reflect.pressed.connect(_reflect)
+	%Fuse.pressed.connect(_fuse)
+	%Component.pressed.connect(_component)
+	%Action.get_popup().id_pressed.connect(_action)
+	%Motion.get_popup().id_pressed.connect(func(id): %Motion.get_popup().toggle_item_checked(id))
+	%Update.get_popup().id_pressed.connect(func(id):
+		if id == 0:
+			_update_z()
+		elif id == 1:
+			_update_areas()
+		elif id in [2, 4]:
+			_update_symbols(id == 4)
+		elif id == 3:
+			%DetailRender.button_pressed = not %DetailRender.button_pressed)
+	%Areas.pressed.connect(_update_areas)
+	%Symbols.pressed.connect(_update_symbols)
+	%NodeZ.pressed.connect(_update_z)
+	%Thicker.pressed.connect(_stroke.bind(1))
+	%Thinner.pressed.connect(_stroke.bind(-1))
+	%Display.get_popup().id_pressed.connect(func(id):
+		if id == 6:
+			_stripe_areas()
+			return
+		if id == 5:
+			_show_areas(not world.get_node("AreaFill").visible)
+			return
+		if id == 4:
+			_set_not_dotted(not %Display.get_popup().is_item_checked(4))
+			return
+		if id == 2:
+			return
+		var box := _layers()[id]
+		box.button_pressed = not box.button_pressed)
+	for box in _layers():
+		box.toggled.connect(_sync_layers.unbind(1))
+	_sync_layers()
+	_set_not_dotted(false)
+	%LineStyle.item_selected.connect(_change_style)
+	for i in range(1, 9):
+		%StyleButtons.get_child(i - 1).pressed.connect(_change_style.bind(i))
+	%Plan.get_parent().gui_input.connect(_inspect)
+	dialog.file_selected.connect(_request_file)
+	get_window().files_dropped.connect(func(files): _request_file(files[0]))
+	var args := OS.get_cmdline_user_args()
+	if not args.is_empty():
+		_load_file(args[0])
+	elif FileAccess.file_exists("user://last_sketch"):
+		var last := FileAccess.get_file_as_string("user://last_sketch")
+		if FileAccess.file_exists(last):
+			_load_file(last)
+	if not document and args.is_empty():
+		_new_sketch()
+
+func _set_not_dotted(enabled: bool) -> void:
+	%Display.get_popup().set_item_checked(4, enabled)
+	world.get_node("Paths").material_override.set_shader_parameter("not_dotted", enabled and not world._detail)
+
+func _request_file(filename: String) -> void:
+	_commit_subtype()
+	_pending_file = filename
+	if _draft or _history.get_version() != _saved_version:
+		%Discard.popup_centered()
+	else:
+		_replace_document()
+
+func _replace_document() -> void:
+	if _pending_file.is_empty():
+		_new_sketch()
+	else:
+		_load_file(_pending_file)
+
+func _new_sketch() -> void:
+	_start_document(Sketch.new(), "Untitled")
+	camera.plan()
+	camera.frame(AABB(Vector3(-10, 0, -10), Vector3(20, 0, 20)))
+	_select_style(5)
+	%Status.text = "Left click to draw   ·   Shift-click to finish"
+
+func _browse() -> void:
+	dialog.popup_centered_ratio(0.75)
+
+func _save_as() -> void:
+	if not document or document.paths.is_empty() or _draft:
+		%Status.text = "Finish or cancel the current path before saving." if _draft else "Draw a path before saving."
+		return
+	if _current_file:
+		%SaveFile.current_dir = ProjectSettings.globalize_path(_current_file).get_base_dir()
+	%SaveFile.current_file = _title.get_basename() + "-copy.xml"
+	%SaveFile.popup_centered_ratio(0.75)
+
+func _save_copy(filename: String) -> void:
+	_commit_subtype()
+	if not document or document.paths.is_empty() or _draft:
+		return
+	if filename.get_extension().to_lower() != "xml":
+		filename += ".xml"
+	filename = ProjectSettings.globalize_path(filename).simplify_path()
+	var folder := DirAccess.open(filename.get_base_dir())
+	if filename == _source_file or (folder and _source_file and folder.is_equivalent(filename, _source_file)):
+		%Status.text = "Choose another filename to keep the original drawing."
+		return
+	var error := Writer._save(document, filename)
+	if error != OK:
+		%Status.text = "Could not save %s (%s)" % [filename, error_string(error)]
+		return
+	_saved_version = _history.get_version()
+	_title = filename.get_file()
+	_update_title()
+	_remember(filename)
+	dialog.current_path = filename
+	%Status.text = "Saved " + filename
+
+func _load_file(filename: String) -> void:
+	var start := Time.get_ticks_msec()
+	var reader := Reader.new()
+	var sketch := reader.read(filename)
+	if not sketch:
+		%Status.text = reader.error
+		push_warning(reader.error)
+		return
+	_start_document(sketch, filename.get_file())
+	camera.plan()
+	var survey := world.get_node("Centreline") as MeshInstance3D
+	if survey.mesh and maxf(survey.get_aabb().size.x, survey.get_aabb().size.z) > 1.0:
+		camera.frame(survey.get_aabb())
+	else:
+		_fit()
+	_source_file = ProjectSettings.globalize_path(filename).simplify_path()
+	dialog.current_path = filename
+	%Status.text = "%s paths    ·    %s nodes    ·    %s surveyed    ·    %s without height" % [
+		document.paths.size(), document.positions.size(), document.surveyed.size(),
+		document.positions.size() - document.heights.size()]
+	print(filename, "   ", %Status.text, "   ", Time.get_ticks_msec() - start, " ms   ", world.bounds)
+	_remember(filename)
+
+func _remember(filename: String) -> void:
+	_current_file = filename
+	if DisplayServer.get_name() == "headless":
+		return
+	var recent := FileAccess.open("user://last_sketch", FileAccess.WRITE)
+	if recent:
+		recent.store_string(filename)
+
+func _start_document(sketch: Sketch, title: String) -> void:
+	%AreaPanel.hide()
+	%WriteTextDialog.hide()
+	%DetailRender.button_pressed = false
+	_clear_areas()
+	_history.clear_history()
+	_saved_version = _history.get_version()
+	_source_file = ""
+	_current_file = ""
+	_title = title
+	%Title.text = title
+	document = sketch
+	Elevation.derive(document)
+	_draft = null
+	_refresh_document()
+	if sketch.paths.size() and not world.get_node("Paths").mesh and not world.get_node("Centreline").mesh:
+		%ConnectiveVisible.button_pressed = true
+	var names := {}
+	for path in document.paths:
+		for subset in path._subsets:
+			names[subset] = true
+	%Subsets.clear()
+	for subset in names:
+		%Subsets.add_item(subset)
+	%Subsets.sort_items_by_text()
+
+func _refresh_document(tail_path: Sketch.Stroke = null) -> void:
+	_refresh_preview()
+	# An append or tail removal preserves all other shader path IDs.
+	if tail_path:
+		world._rebuild(document, [world._layer(tail_path.style)])
+	else:
+		world.display(document)
+		%PlanLabels._load_labels(document)
+		%PlanSymbols._load_symbols(document)
+	%PlanNodes._load_nodes(document.positions)
+	var rows := maxi(1, ceili(document.paths.size() / 256.0))
+	if not _mask or _mask.get_height() != rows:
+		_mask = Image.create(256, rows, false, Image.FORMAT_R8)
+		_selection_texture = ImageTexture.create_from_image(_mask)
+		world.get_node("Paths").material_override.set_shader_parameter("selection_mask", _selection_texture)
+	_clear_selection()
+	_sync_layers()
+
+func _fit() -> void:
+	if document and not document.paths.is_empty():
+		camera.frame(world.bounds)
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if event.pressed and not event.echo:
+		if event.ctrl_pressed and event.shift_pressed and event.keycode == KEY_S:
+			_save_as()
+			return
+		if event.ctrl_pressed and event.keycode == KEY_Z:
+			if event.shift_pressed and not _draft:
+				_history.redo()
+			else:
+				_back()
+			return
+		if event.keycode in [KEY_F, KEY_P]:
+			_end_stripes()
+		match event.keycode:
+			KEY_O: _browse()
+			KEY_F: _fit()
+			KEY_P: camera.plan()
+			KEY_ESCAPE:
+				if %DetailRender.button_pressed:
+					%DetailRender.button_pressed = false
+				elif _draft:
+					_back()
+				else:
+					_clear_selection()
+			KEY_BACKSPACE: _back()
+			KEY_DELETE: _delete_selected()
+
+func _detail_preview(enabled: bool) -> void:
+	world._detail = enabled
+	var ink: ShaderMaterial = world.get_node("Paths").material_override
+	ink.set_shader_parameter("not_dotted", not enabled and %Display.get_popup().is_item_checked(4))
+	ink.set_shader_parameter("width_m", 0.0625 if enabled else %PlanNodes._width * 0.1)
+	if document:
+		world._rebuild(document, ["Paths"])
+	%Update.get_popup().set_item_checked(3, enabled)
+	%InvisibleVisible.set_pressed_no_signal(not enabled)
+	%Display.get_popup().set_item_checked(2, not enabled)
+	world.get_node("Invisible").visible = not enabled
+	world.get_node("Connective").visible = %ConnectiveVisible.button_pressed and not enabled
+	%PlanNodes.visible = %ShowNodes.button_pressed and not enabled
+	%DrawingPreview.visible = not enabled
+	%PlanLabels._detail = enabled
+	%PlanLabels.queue_redraw()
+	%PlanSymbols.queue_redraw()
+	if enabled:
+		_end_stripes()
+		_clear_selection()
+
+func _layers() -> Array[CheckBox]:
+	return [%CentrelineVisible, %ConnectiveVisible, %InvisibleVisible, %ShowNodes]
+
+func _sync_layers() -> void:
+	%DetailRender.button_pressed = false
+	%InvisibleVisible.set_pressed_no_signal(true)
+	_reset_groups()
+	_cancel_split()
+	var layers := _layers()
+	for i in layers.size():
+		var box := layers[i]
+		if box == %ShowNodes:
+			%PlanNodes.visible = box.button_pressed
+		else:
+			world.get_node(box.text).visible = box.button_pressed
+		%Display.get_popup().set_item_checked(i, box.button_pressed)
+	if not document:
+		return
+	%PlanNodes._reset()
+	_collect_visible_nodes()
+	for id in _selected.duplicate():
+		if not _visible_path(document.paths[id]):
+			_selected.erase(id)
+	_publish_selection()
+	_refresh_preview()
+
+func _collect_visible_nodes() -> void:
+	var ids := {}
+	for path in document.paths:
+		if _visible_path(path):
+			ids[path.start] = true
+			ids[path.finish] = true
+	if _draft and not document.positions.has(_draft._start):
+		ids[_draft._start] = true
+	%PlanNodes._visible_ids = ids
+
+func _visible_path(path: Sketch.Stroke) -> bool:
+	match path.style:
+		"centreline": return %CentrelineVisible.button_pressed
+		"connective": return %ConnectiveVisible.button_pressed
+		"invisible": return not %DetailRender.button_pressed
+	return true
+
+func _select_style(index: int) -> void:
+	%LineStyle.select(index)
+	_refresh_preview()
+	for i in range(8):
+		%StyleButtons.get_child(i).set_pressed_no_signal(index == i + 1)
+
+func _stroke(delta: int) -> void:
+	var ink: ShaderMaterial = world.get_node("Paths").material_override
+	var width := clampf(%PlanNodes._width * pow(2, delta), 0.01953125, 20.0)
+	%PlanNodes._width = width
+	%PlanSymbols._width = width
+	for id in %PlanSymbols._trimmed:
+		%PlanSymbols._reclip(id)
+	%PlanSymbols.queue_redraw()
+	_fill.set_shader_parameter("stroke_width", width)
+	%PlanNodes._rebuild_shapes()
+	_refresh_preview()
+	%PlanNodes.queue_redraw()
+	ink.set_shader_parameter("width_m", 0.0625 if world._detail else width * 0.1)
+	%Status.text = "Base stroke   %s m" % str(width * 0.1)
+
+func _prepare_height_ramp() -> void:
+	# TunnelX SketchLineStyle.GetColourFromCollam cycles its 200 colours twice.
+	var ramp: GradientTexture1D = %AreaKey/Ramp.texture
+	var colours := PackedColorArray()
+	var offsets := PackedFloat32Array()
+	for i in 401:
+		var hue := 0.6 * (1.0 - float(i % 200) / 200.0) + 0.06
+		colours.append(Color.from_hsv(hue, 1, 1))
+		offsets.append(i / 400.0)
+	ramp.width = 401
+	ramp.gradient.colors = colours
+	ramp.gradient.offsets = offsets
+	_fill.set_shader_parameter("height_ramp", ramp)
+
+func _set_area_colour(mode: int) -> void:
+	_area_colour = mode
+	for i in 3:
+		%Colour.get_popup().set_item_checked(i, i == mode)
+	_fill.set_shader_parameter("colour_mode", mode)
+	_show_areas(world.get_node("AreaFill").visible)
+
+func _stripe_areas() -> void:
+	if _areas.is_empty():
+		%Status.text = "Run Update Areas first."
+		return
+	%DetailRender.button_pressed = false
+	_show_areas(true)
+	_fill.set_shader_parameter("stripes", true)
+
+func _end_stripes() -> void:
+	if _fill.get_shader_parameter("stripes"):
+		_fill.set_shader_parameter("stripes", false)
+
+func _show_areas(enabled: bool) -> void:
+	%Display.get_popup().set_item_checked(5, enabled)
+	world.get_node("AreaFill").visible = enabled
+	%AreaKey.visible = enabled and _area_colour == 1 and not _areas.is_empty()
+	if not enabled and _selected_area >= 0:
+		_clear_selection()
+
+func _clear_areas() -> void:
+	_areas.clear()
+	_area_paths.clear()
+	_area_styles.clear()
+	_end_stripes()
+	world.get_node("AreaFill").mesh = null
+	%AreaKey.hide()
+
+func _refresh_fills() -> void:
+	world.get_node("AreaFill").mesh = AreaFill._mesh(_areas)
+	if _areas:
+		%AreaKey/Low.text = "%.1f m" % (_areas.front().z * 0.1)
+		%AreaKey/High.text = "%.1f m" % (_areas.back().z * 0.1)
+	_show_areas(world.get_node("AreaFill").visible)
+
+func _update_areas() -> void:
+	if not document:
+		return
+	if _selected_area >= 0:
+		_clear_selection()
+	var start := Time.get_ticks_msec()
+	if %PlanSymbols._laid_out:
+		%PlanSymbols._load_symbols(document)
+	_areas = Areas._derive(document)
+	# Signed walk indices refer to this snapshot. Deleting an earlier path
+	# must not make a surviving area highlight a different stroke.
+	_area_paths = document.paths.duplicate()
+	_area_styles = PackedStringArray(document.paths.map(func(path): return path.style + "/" + path._area_signal))
+	_refresh_fills()
+	_show_areas(true)
+	%Status.text = "%d areas    ·    %d ms" % [_areas.size(), Time.get_ticks_msec() - start]
+
+func _update_symbols(everywhere := false) -> void:
+	if not document or not _area_paths or _area_paths != document.paths \
+			or _area_styles != PackedStringArray(document.paths.map(func(path): return path.style + "/" + path._area_signal)):
+		%Status.text = "Run Update Areas before laying out symbols."
+		return
+	var view := Rect2()
+	if not everywhere:
+		var start := _point(Vector2.ZERO)
+		view = Rect2(start, _point(%Plan.size) - start).abs()
+	%Status.text = %PlanSymbols._update_layout(document, _areas, view)
+
+func _prune_areas() -> void:
+	if not _areas:
+		return
+	var live := {}
+	for path in document.paths:
+		if path.style not in ["centreline", "connective"]:
+			live[path] = true
+	var kept := []
+	for face in _areas:
+		if face.walk.all(func(edge): return live.has(_area_paths[absi(edge) - 1])):
+			kept.append(face)
+	if kept.size() != _areas.size():
+		_areas = kept
+		_refresh_fills()
+
+func _update_z() -> void:
+	if document:
+		Elevation.derive(document)
+		world.display(document)
+		%Status.text = "Updated Node Z for %d of %d nodes" % [document.heights.size(), document.positions.size()]
+
+func _clear_selection() -> void:
+	_selected_area = -1
+	_reset_groups()
+	_cancel_split()
+	_selected.clear()
+	_last_path = -1
+	_last_toggle = -1
+	%PlanNodes._reset()
+	_publish_selection()
+
+func _publish_selection() -> void:
+	%WriteText.disabled = _draft != null or _selected.size() != 1 \
+			or document.paths[_selected[0]].style != "connective" \
+			or document.paths[_selected[0]]._label.get("style") == "survey"
+	%AddSymbols.disabled = %WriteText.disabled
+	%AreaSignal.disabled = %WriteText.disabled
+	_sync_subtype()
+	%Component.disabled = _selected.is_empty() or _draft != null
+	%Reflect.disabled = _draft != null or _selected.size() != 1 or not _groups.is_empty() \
+			or document.paths[_selected[0]].style == "centreline" or not _deletable(document.paths[_selected[0]])
+	%Action.get_popup().set_item_disabled(4, %Reflect.disabled)
+	%Fuse.disabled = %Component.disabled
+	%Action.get_popup().set_item_disabled(2, %Fuse.disabled)
+	%Action.get_popup().set_item_disabled(3, %Component.disabled)
+	%Action.get_popup().set_item_disabled(5, _draft != null or _selected.size() != 1 \
+			or document.paths[_selected[0]].style != "pitchbound")
+	var can_delete := _selected.any(func(id): return _deletable(document.paths[id]))
+	%Delete.disabled = not can_delete
+	if can_delete:
+		%Delete.tooltip_text = "Delete selected paths (Ctrl+Delete)"
+	elif _selected.is_empty():
+		%Delete.tooltip_text = "Right-click a path to select it first"
+	else:
+		%Delete.tooltip_text = "Survey legs are protected"
+	var ink: ShaderMaterial = world.get_node("Paths").material_override
+	ink.set_shader_parameter("selected_path", _selected.back() if _selected else -1)
+	var endpoints := {}
+	if _mask:
+		_mask.fill(Color.BLACK)
+		for id in _selected:
+			_mask.set_pixel(id % 256, id >> 8, Color.WHITE)
+			var path := document.paths[id]
+			for node in [path.start, path.finish]:
+				if endpoints.has(node):
+					endpoints.erase(node)
+				else:
+					endpoints[node] = Color.MAGENTA
+		if _selected_area >= 0:
+			var face: Dictionary = _areas[_selected_area]
+			var members := {}
+			for edge in face.walk + face.roots:
+				members[_area_paths[absi(edge) - 1]] = true
+			for id in document.paths.size():
+				if members.has(document.paths[id]):
+					_mask.set_pixel(id % 256, id >> 8, Color.WHITE)
+		_selection_texture.update(_mask)
+		%PlanLabels._mask = _mask
+		%PlanLabels.queue_redraw()
+	%PlanSymbols.queue_redraw()
+	if _selected.size() == 1:
+		var path := document.paths[_selected[0]]
+		endpoints[path.start] = Color("ff80ff")
+		endpoints[path.finish] = Color("cc00cc")
+	%PlanNodes._endpoints = endpoints
+	%PlanNodes.queue_redraw()
+	if _selected_area >= 0:
+		var face: Dictionary = _areas[_selected_area]
+		%PathInfo.text = "Area %d of %d\nLocal Z   %.2f m\n%d boundary steps   ·   %d Connective ends\n%s" % [
+			_selected_area + 1, _areas.size(), face.z * 0.1, face.boundary.size(), face.roots.size(),
+			"\n".join(face.subsets)]
+		return
+	if _selected.is_empty():
+		%PathInfo.text = "Right-click a path to inspect it."
+		return
+	var selected := document.paths[_selected.back()]
+	var index := STYLES.find(selected.style)
+	if index >= 0:
+		_select_style(index)
+	var count := "%d paths selected\n" % _selected.size() if _selected.size() > 1 else ""
+	%PathInfo.text = count + "%s    %d → %d\n%d points\n%s\n%s" % [
+		%LineStyle.text if index >= 0 else selected.style, selected.start, selected.finish,
+		selected.points.size(), selected.tail + "  " + selected.head, "\n".join(selected._subsets)]
+
+func _inspect(event: InputEvent) -> void:
+	if not document:
+		return
+	if event is InputEventMouseMotion and not event.relative.is_zero_approx():
+		_end_stripes()
+	if event is InputEventMouseButton and event.pressed:
+		if event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+			_end_stripes()
+		elif event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
+			_commit_subtype()
+			%DetailRender.button_pressed = false
+	var nodes := %PlanNodes
+	if nodes._held >= 0 and (event is InputEventMouseMotion or
+			(event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed)):
+		var release := event is InputEventMouseButton
+		nodes._drag(event.position, release)
+		_node_info()
+		if release and not _split_hit.is_empty():
+			_release_split(nodes._active)
+		elif release and nodes._active >= 0:
+			_draw_click(nodes._positions[nodes._active], nodes._active, true, false)
+		elif _draft:
+			_move_cursor(event.position)
+		return
+	if event is InputEventMouseMotion and _draft:
+		_move_cursor(event.position)
+	if not event is InputEventMouseButton or not event.pressed:
+		return
+	if event.button_index == MOUSE_BUTTON_LEFT:
+		if event.ctrl_pressed and event.shift_pressed and _draft:
+			_draw_click(_point(event.position), -1, true, true)
+		elif event.ctrl_pressed and event.shift_pressed:
+			_press_split(event.position)
+		elif event.ctrl_pressed:
+			if nodes.visible:
+				nodes._press(event.position)
+				_node_info()
+				_move_cursor(event.position)
+		elif _draft or not event.shift_pressed:
+			_draw_click(_point(event.position), -1, event.shift_pressed or event.double_click, false)
+	elif event.button_index == MOUSE_BUTTON_RIGHT and not _draft:
+		if event.shift_pressed:
+			_pick_area(event.position)
+		else:
+			_pick_path(event.position, event.ctrl_pressed)
+
+func _node_info() -> void:
+	var id: int = %PlanNodes._active
+	%Panels.current_tab = 2
+	if id < 0:
+		%PathInfo.text = "Off node. Release and Ctrl-click again to cycle."
+		return
+	var height := "%.2f m" % (document.heights[id] * 0.1) if document.heights.has(id) else "unknown"
+	%PathInfo.text = "Node %d\nLocal Z   %s\n%s" % [id, height, str(%PlanNodes._positions[id])]
+
+func _pick_area(pixel: Vector2) -> void:
+	var previous := _selected_area
+	_clear_selection()
+	if not _areas or not world.get_node("AreaFill").visible:
+		%Status.text = "Run Update Areas first." if not _areas else "Enable Display → Areas first."
+		return
+	var point := _point(pixel)
+	var hits: Array[int] = []
+	for i in _areas.size():
+		var face: Dictionary = _areas[i]
+		if face.bounds.has_point(point) and Geometry2D.is_point_in_polygon(point, face.points):
+			hits.append(i)
+	if hits:
+		_selected_area = hits[(hits.find(previous) + 1) % hits.size()]
+		%Panels.current_tab = 2
+		_publish_selection()
+
+func _pick_path(pixel: Vector2, toggle: bool) -> void:
+	_selected_area = -1
+	_reset_groups()
+	_cancel_split()
+	var hit: Vector3 = camera._hit(pixel)
+	var point := Vector2(hit.x, hit.z) * 10
+	var tolerance: float = 50.0 * camera.size / %Plan.size.y
+	var candidates: Array[int] = []
+	for id in document.paths.size():
+		var path := document.paths[id]
+		if %PlanSymbols._items.has(id) and %PlanSymbols._hit(id, point, tolerance):
+			candidates.append(id)
+			continue
+		if %PlanLabels._items.has(id) and %PlanLabels._items[id].rect.grow(tolerance).has_point(point):
+			candidates.append(id)
+			continue
+		if not _visible_path(path):
+			continue
+		var radius: float = %PlanNodes._width * world.STYLES.get(path.style, world.STYLES.detail)[1] * 0.5
+		var points := path.points
+		for i in range(1, points.size()):
+			var nearest := Geometry2D.get_closest_point_to_segment(point, points[i - 1], points[i])
+			if point.distance_squared_to(nearest) <= (tolerance + radius) ** 2:
+				candidates.append(id)
+				break
+	%Panels.current_tab = 2
+	%PlanNodes._reset()
+	var previous := _last_toggle if toggle else _last_path
+	var next := -1 if candidates.is_empty() else candidates[(candidates.find(previous) + 1) % candidates.size()]
+	if toggle:
+		_last_toggle = next
+		if _selected.has(next):
+			_selected.erase(next)
+		elif next >= 0:
+			_selected.append(next)
+	else:
+		_last_path = next
+		_last_toggle = -1
+		_selected.clear()
+		if next >= 0:
+			_selected.append(next)
+	_publish_selection()
+
+func _point(pixel: Vector2) -> Vector2:
+	var hit: Vector3 = camera._hit(pixel)
+	return Vector2(hit.x, hit.z) * 10
+
+func _move_cursor(pixel: Vector2) -> void:
+	if not _draft:
+		return
+	var target: int = %PlanNodes._active
+	%DrawingPreview._cursor = %PlanNodes._positions[target] if target >= 0 else _point(pixel)
+	_refresh_preview()
+
+func _refresh_preview() -> void:
+	%DrawingPreview.position.y = camera.focus.y
+	%DrawingPreview._render(_draft._points if _draft else PackedVector2Array(), STYLES[%LineStyle.selected])
+
+func _draw_click(point: Vector2, node: int, finish: bool, continuing: bool) -> void:
+	if not _draft:
+		_clear_selection()
+		_draft = Draft.new()
+		_draft._begin(document, point, node)
+		# A provisional start is available for closing a loop but is not
+		# part of the document until the path is committed.
+		if node < 0:
+			%PlanNodes._preview_start(_draft._start, point)
+		%PlanNodes._endpoints = {_draft._start: Color("ff80ff")}
+		%PlanNodes.queue_redraw()
+	elif finish:
+		var path := _draft._finish(document, point, node, STYLES[%LineStyle.selected])
+		if not path:
+			%Status.text = "Add another point before finishing this path."
+			return
+		var created: Array[int] = []
+		for id in [path.start, path.finish]:
+			if not document.positions.has(id) and not created.has(id):
+				created.append(id)
+		_draft = null
+		_begin_edit("Draw path")
+		_history.add_do_method(_apply_path.bind(path, created, true))
+		_history.add_undo_method(_apply_path.bind(path, created, false))
+		_history.commit_action()
+		if continuing:
+			_draw_click(path.points[-1], path.finish, false, false)
+		return
+	else:
+		_draft._append(point)
+	%DrawingPreview._cursor = point
+	_refresh_preview()
+	%Status.text = "Drawing   ·   Shift-click to finish   ·   Ctrl-click to join   ·   Esc to back up"
+
+func _apply_path(path: Sketch.Stroke, created: Array[int], adding: bool) -> void:
+	if adding:
+		document.paths.append(path)
+		for id in created:
+			document.positions[id] = path.points[0] if id == path.start else path.points[-1]
+			# Only a newly created endpoint may inherit a height. Never
+			# propagate through the graph during drawing or undo/redo.
+			var other := path.finish if id == path.start else path.start
+			if document.heights.has(other):
+				document.heights[id] = document.heights[other]
+		if path.style == "connective":
+			%ConnectiveVisible.button_pressed = true
+		elif path.style == "centreline":
+			%CentrelineVisible.button_pressed = true
+	else:
+		document.paths.pop_back()
+		for id in created:
+			document.positions.erase(id)
+			document.heights.erase(id)
+	_refresh_document(path)
+	if adding:
+		_selected.append(document.paths.size() - 1)
+		_publish_selection()
+	_edit_status(not adding)
+
+func _begin_edit(label: String) -> void:
+	# A new branch after undo can reuse the version number of a discarded save.
+	if _history.get_version() < _saved_version:
+		_saved_version = -1
+	_history.create_action(label)
+
+func _update_title() -> void:
+	%Title.text = _title if _history.get_version() == _saved_version else _title + "  *"
+
+func _edit_status(check_boundaries := true) -> void:
+	if check_boundaries:
+		_prune_areas()
+	%Status.text = "%d paths   ·   %d nodes" % [document.paths.size(), document.positions.size()]
+
+func _back() -> void:
+	_commit_subtype()
+	if not _draft:
+		_history.undo()
+		return
+	if _draft._points.size() > 1:
+		_draft._points.resize(_draft._points.size() - 1)
+	else:
+		_draft = null
+		%PlanNodes._load_nodes(document.positions)
+		_clear_selection()
+		_sync_layers()
+		%Status.text = "Drawing cancelled"
+	_refresh_preview()
+
+func _sync_subtype() -> void:
+	var panel := %WriteTextDialog
+	var path := document.paths[_selected[0]] if not %WriteText.disabled else null
+	if panel.visible and path == panel._path:
+		return
+	if path and %AreaPanel.visible and path == %AreaPanel._path:
+		return
+	if path and %SymbolPanel.visible and path == %SymbolPanel._path:
+		return
+	_commit_subtype()
+	panel.hide()
+	%AreaPanel.hide()
+	%SymbolPanel.hide()
+	%NonConnective.show()
+	if path and path._symbols:
+		_show_symbols()
+	elif path and path._label.get("style", "") != "":
+		%NonConnective.hide()
+		panel._open(_selected[0], path)
+	elif path and path._area_signal not in ["", "plan"]:
+		_show_signal()
+
+func _show_symbols() -> void:
+	if %AddSymbols.disabled:
+		return
+	_commit_subtype()
+	%WriteTextDialog.hide()
+	%NonConnective.hide()
+	%SymbolPanel._open(_selected[0], document.paths[_selected[0]])
+
+func _rebuild_palette() -> void:
+	%SymbolPanel._palette()
+	for button in %SymbolPanel._grid.get_children():
+		button.pressed.connect(_change_symbols.bind(button.text))
+
+func _symbol_library(directory: String) -> void:
+	%SymbolPanel._library(%PlanSymbols, directory)
+	_rebuild_palette()
+	%PlanSymbols._load_symbols(document)
+	_show_symbols()
+
+func _symbol_group(index: int) -> void:
+	%PlanSymbols._styles._active = %SymbolPanel._group.get_item_metadata(index)
+	_rebuild_palette()
+	%PlanSymbols._load_symbols(document)
+	_show_symbols()
+
+func _change_symbols(key: String) -> void:
+	if %AddSymbols.disabled:
+		return
+	var id := _selected[0]
+	var old := document.paths[id]._symbols
+	var names := PackedStringArray()
+	if key:
+		if %SymbolPanel._rules[key].action == "append":
+			names = old.duplicate()
+		names.append(key)
+	if names == old:
+		return
+	_begin_edit("Edit symbols")
+	_history.add_do_method(_apply_symbols.bind(id, names))
+	_history.add_undo_method(_apply_symbols.bind(id, old))
+	_history.commit_action()
+
+func _apply_symbols(id: int, names: PackedStringArray) -> void:
+	document.paths[id]._symbols = names
+	%PlanSymbols._layout(id, document.paths[id])
+	if _selected.size() == 1 and _selected[0] == id:
+		_show_symbols()
+	_edit_status(false)
+
+func _write_text() -> void:
+	if %WriteText.disabled:
+		return
+	var id := _selected[0]
+	%NonConnective.hide()
+	%SymbolPanel.hide()
+	%WriteTextDialog._open(id, document.paths[id])
+	%WriteTextDialog._text.grab_focus()
+
+func _label_option() -> void:
+	%WriteTextDialog._mark_anchor()
+	%WriteTextDialog._pending = true
+	_commit_label()
+
+func _commit_subtype() -> void:
+	if %AreaPanel.visible:
+		_commit_relative()
+	else:
+		_commit_label()
+
+func _commit_label() -> void:
+	var panel := %WriteTextDialog
+	if not panel.visible:
+		return
+	# Focus can leave before TextEdit dispatches its deferred text_changed.
+	if not panel._pending and panel._previous == panel._text.text:
+		return
+	panel._pending = false
+	panel._previous = panel._text.text
+	var id: int = panel._id
+	var path: Sketch.Stroke = panel._path
+	if id < 0 or id >= document.paths.size() or document.paths[id] != path:
+		return
+	var label: Dictionary = panel._value()
+	if path._label == label or (not label and path._label.get("text", "").is_empty()):
+		return
+	_begin_edit("Write Text")
+	_history.add_do_method(_apply_label.bind(id, label))
+	_history.add_undo_method(_apply_label.bind(id, path._label))
+	_history.commit_action()
+
+func _apply_label(id: int, label: Dictionary) -> void:
+	var path := document.paths[id]
+	path._label = label
+	%PlanLabels._layout(id, path, label)
+	var panel := %WriteTextDialog
+	if panel.visible and panel._path == path and panel._value() != label:
+		panel._open(id, path)
+	_edit_status(false)
+
+func _change_style(index: int) -> void:
+	_commit_subtype()
+	_select_style(index)
+	if _draft or _selected.is_empty():
+		return
+	var before := {}
+	var after := {}
+	for id in _selected:
+		var path := document.paths[id]
+		if path.style != STYLES[index]:
+			before[id] = path.style
+			after[id] = STYLES[index]
+	if before.is_empty():
+		return
+	var ids := _selected.duplicate()
+	_begin_edit("Change path type")
+	_history.add_do_method(_apply_styles.bind(after, ids))
+	_history.add_undo_method(_apply_styles.bind(before, ids))
+	_history.commit_action()
+
+func _apply_styles(styles: Dictionary, ids: Array[int]) -> void:
+	var layers := {}
+	for id in styles:
+		var path := document.paths[id]
+		layers[world._layer(path.style)] = true
+		path.style = styles[id]
+		layers[world._layer(path.style)] = true
+	# Style changes keep the same endpoints, coordinates and heights.
+	world._rebuild(document, layers.keys())
+	for id in styles:
+		var path := document.paths[id]
+		%PlanSymbols._layout(id, path)
+		%PlanLabels._layout(id, path, path._label if path.style == "connective" else {})
+	_selected.assign(ids)
+	for box in [%CentrelineVisible, %ConnectiveVisible]:
+		if layers.has(box.text) and styles.values().has(box.text.to_lower()):
+			box.set_pressed_no_signal(true)
+	_sync_layers()
+	_edit_status()
+
+func _deletable(path: Sketch.Stroke) -> bool:
+	if path.style == "centreline":
+		return %Action.get_popup().is_item_checked(6)
+	return path.tail.is_empty() and path.head.is_empty()
+
+func _delete_selected() -> void:
+	_commit_subtype()
+	if _draft or _selected.is_empty():
+		return
+	var removed := {}
+	var orphaned := {}
+	var ids := _selected.duplicate()
+	ids.sort()
+	for id in ids:
+		var path := document.paths[id]
+		if _deletable(path):
+			removed[id] = path
+			orphaned[path.start] = true
+			orphaned[path.finish] = true
+	if removed.is_empty():
+		%Status.text = "Survey legs are protected"
+		return
+	for id in document.paths.size():
+		if not removed.has(id):
+			var path := document.paths[id]
+			orphaned.erase(path.start)
+			orphaned.erase(path.finish)
+	# Preserve insertion order for overlapping node markers on undo.
+	var remaining := document.positions.duplicate()
+	var removed_heights := {}
+	for node in orphaned:
+		remaining.erase(node)
+		if document.heights.has(node):
+			removed_heights[node] = document.heights[node]
+	var surveyed := document.surveyed.duplicate()
+	for node in orphaned:
+		surveyed.erase(node)
+	_begin_edit("Delete paths")
+	_history.add_do_property(document, "surveyed", surveyed)
+	_history.add_undo_property(document, "surveyed", document.surveyed)
+	_history.add_do_method(_apply_delete.bind(removed, remaining, removed_heights, false))
+	_history.add_undo_method(_apply_delete.bind(removed, document.positions, removed_heights, true))
+	_history.commit_action()
+
+func _apply_delete(removed: Dictionary, positions: Dictionary, removed_heights: Dictionary, restoring: bool) -> void:
+	if restoring:
+		document.heights.merge(removed_heights, true)
+		for id in removed:
+			document.paths.insert(id, removed[id])
+	else:
+		for node in removed_heights:
+			document.heights.erase(node)
+		var descending := removed.keys()
+		descending.reverse()
+		for id in descending:
+			document.paths.remove_at(id)
+	document.positions = positions.duplicate()
+	_refresh_document()
+	if restoring:
+		_selected.assign(removed.keys())
+		_publish_selection()
+	_edit_status()
+
+func _exit_tree() -> void:
+	_history.free()
+
+func _reset_groups() -> void:
+	_groups = []
+	_group_index = 0
+	_guide = -1
+
+func _component() -> void:
+	if _draft or _selected.is_empty():
+		return
+	if not _groups:
+		_guide = _selected[0] if _selected.size() == 1 else -1
+		_groups = Topology._components(document, _selected)
+		_group_index = 0
+	else:
+		_group_index = (_group_index + 1) % _groups.size()
+	_selected.assign(_groups[_group_index])
+	_publish_selection()
+	var label := "Whole component" if _group_index == 0 else "Group %d of %d" % [_group_index + 1, _groups.size()]
+	%Status.text = "%s   ·   %d paths including hidden connections" % [label, _selected.size()]
+
+func _reflect() -> void:
+	_commit_subtype()
+	if %Reflect.disabled:
+		return
+	var edit := Topology.new()
+	edit._reflect(document, _selected[0])
+	_commit_topology("Reflect", edit)
+
+func _fuse() -> void:
+	_commit_subtype()
+	if _draft or _selected.is_empty():
+		return
+	var edit := Topology.new()
+	var guide := _guide if _group_index == 0 else -1
+	var reason := edit._fuse(document, _selected, guide, %Motion.get_popup().is_item_checked(0))
+	if not reason.is_empty():
+		%Status.text = reason
+		%Status.tooltip_text = reason
+		return
+	_commit_topology("Fuse", edit)
+
+func _press_split(pixel: Vector2) -> void:
+	_commit_subtype()
+	if _selected.size() != 1:
+		%Status.text = "Right-click one path before splitting it."
+		return
+	_split_hit = Topology._split_hit(document.paths[_selected[0]], _point(pixel), 50.0 * camera.size / %Plan.size.y)
+	if _split_hit.is_empty():
+		%Status.text = "Split inside a non-centreline path, within five pixels."
+		return
+	var node := int(document.positions.keys().max()) + 1
+	%PlanNodes._preview_start(node, _split_hit.point)
+	%PlanNodes._held = node
+	%PlanNodes._active = node
+	%PlanNodes.queue_redraw()
+	%Status.text = "Release to split here, or drag off to cancel."
+
+func _cancel_split() -> void:
+	if not _split_hit.is_empty():
+		_split_hit = {}
+		%PlanNodes._load_nodes(document.positions)
+		_collect_visible_nodes()
+
+func _release_split(node: int) -> void:
+	if node < 0:
+		_cancel_split()
+		_publish_selection()
+		%Status.text = "Split cancelled"
+		return
+	var edit := Topology.new()
+	edit._split(document, _selected[0], _split_hit, node)
+	_split_hit = {}
+	_commit_topology("Split", edit)
+	_draw_click(document.positions[node], node, false, false)
+
+func _commit_topology(label: String, edit: Topology) -> void:
+	_begin_edit(label)
+	_history.add_do_method(_apply_topology.bind(edit, true, edit._result))
+	var cycle := {"groups": _groups, "index": _group_index, "guide": _guide}
+	_history.add_undo_method(_apply_topology.bind(edit, false, _selected.duplicate(), cycle))
+	_history.commit_action()
+
+func _apply_topology(edit: Topology, forward: bool, selection: Array[int], cycle := {}) -> void:
+	edit._apply(document, forward)
+	_refresh_document()
+	_selected.assign(selection)
+	if not cycle.is_empty():
+		_groups = cycle.groups
+		_group_index = cycle.index
+		_guide = cycle.guide
+	_publish_selection()
+	_edit_status()
+
+func _action(id: int) -> void:
+	match id:
+		0, 1: _stroke(1 if id == 0 else -1)
+		2: _fuse()
+		3: _component()
+		4: _reflect()
+		5:
+			if _draft or _selected.size() != 1 or document.paths[_selected[0]].style != "pitchbound":
+				return
+			var edit := Topology.new()
+			edit._undercut(document, _selected[0])
+			_commit_topology("Pitch Undercut", edit)
+		6:
+			%Action.get_popup().toggle_item_checked(6)
+			_publish_selection()
+
+func _show_signal() -> void:
+	if %AreaSignal.disabled:
+		return
+	%NonConnective.hide()
+	%AreaPanel._open(_selected[0], document.paths[_selected[0]])
+
+func _choose_signal(index: int) -> void:
+	var kind: String = %SignalType.get_item_text(index) if index else ""
+	if kind != %AreaPanel._path._area_signal:
+		_set_signal(kind, 0.0, %AreaPanel.DEFAULT_FRAME if kind == "frame" else "")
+	if not kind:
+		%AreaPanel.hide()
+		%NonConnective.show()
+
+func _commit_relative() -> void:
+	var panel := %AreaPanel
+	if not panel.visible or panel._path._area_signal != "zsetrelative":
+		return
+	var value: String = %SignalText.text.strip_edges()
+	if value == str(panel._path._z_relative):
+		return
+	if value.is_valid_float() and is_finite(value.to_float()):
+		_set_signal("zsetrelative", value.to_float(), "")
+	else:
+		%SignalText.text = str(panel._path._z_relative)
+		%Status.text = "Invalid zsetrelative number"
+
+func _frame_transfer(copy: bool) -> void:
+	var panel := %AreaPanel
+	var text: String = %SignalText.text.strip_edges() if copy else panel._copied
+	var parsed: Dictionary = panel._parse_frame(text)
+	if parsed.is_empty():
+		%Status.text = "Invalid sketchframe XML. Frame unchanged."
+		return
+	if copy:
+		panel._copied = text
+	_set_signal("frame", parsed.z, text)
+	panel._open(panel._id, panel._path)
+
+func _set_signal(kind: String, z: float, frame: String) -> void:
+	var id: int = %AreaPanel._id
+	var path: Sketch.Stroke = %AreaPanel._path
+	if id >= document.paths.size() or document.paths[id] != path:
+		return
+	if [kind, z, frame] == [path._area_signal, path._z_relative, path._frame_xml]:
+		return
+	_begin_edit("Area signal")
+	_history.add_do_method(_apply_signal.bind(id, kind, z, frame))
+	_history.add_undo_method(_apply_signal.bind(id, path._area_signal, path._z_relative, path._frame_xml))
+	_history.commit_action()
+
+func _apply_signal(id: int, kind: String, z: float, frame: String) -> void:
+	var path := document.paths[id]
+	path._area_signal = kind
+	path._z_relative = z
+	path._frame_xml = frame
+	path._elevation_path = kind == "elev"
+	if _selected.size() == 1 and _selected[0] == id and not %AreaSignal.disabled:
+		if %AreaPanel.visible or (kind and %NonConnective.visible):
+			_show_signal()
+	_edit_status(false)

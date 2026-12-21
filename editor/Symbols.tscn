@@ -1,0 +1,61 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://editor/symbols.gd" id="1"]
+
+[node name="SymbolPanel" type="VBoxContainer"]
+size_flags_vertical = 3
+script = ExtResource("1")
+
+[node name="Library" type="HBoxContainer" parent="."]
+layout_mode = 2
+
+[node name="Folder" type="Button" parent="Library"]
+layout_mode = 2
+text = "Symbols…"
+tooltip_text = "Choose the TunnelX symbols folder containing fontcolours XML and sketches"
+
+[node name="Group" type="OptionButton" parent="Library"]
+layout_mode = 2
+tooltip_text = "Editor uses base250 symbol definitions at drawing scale. Other groups preview print symbols only."
+fit_to_longest_item = false
+size_flags_horizontal = 3
+clip_text = true
+
+[node name="Scroll" type="ScrollContainer" parent="."]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 320)
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
+follow_focus = true
+
+[node name="Grid" type="GridContainer" parent="Scroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+columns = 3
+theme_override_constants/h_separation = 2
+theme_override_constants/v_separation = 2
+
+[node name="Template" type="Button" parent="."]
+visible = false
+layout_mode = 2
+size_flags_horizontal = 3
+clip_text = true
+
+[node name="Commands" type="HBoxContainer" parent="."]
+layout_mode = 2
+
+[node name="Assigned" type="LineEdit" parent="Commands"]
+layout_mode = 2
+size_flags_horizontal = 3
+editable = false
+placeholder_text = "No symbols"
+
+[node name="Clear" type="Button" parent="Commands"]
+layout_mode = 2
+text = "Clear"
+
+[node name="Directory" type="FileDialog" parent="."]
+title = "Choose TunnelX symbols directory"
+file_mode = 2
+access = 2
+size = Vector2i(740, 480)

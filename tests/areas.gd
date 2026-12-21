@@ -1,0 +1,159 @@
+extends SceneTree
+
+const Sketch = preload("../addons/tunnelx/document/sketch.gd")
+const Areas = preload("../addons/tunnelx/geometry/areas.gd")
+const Fill = preload("../addons/tunnelx/rendering/area_fill.gd")
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+func _path(doc: Sketch, a: int, b: int, style := "wall", effect := "") -> void:
+	var p := Sketch.Stroke.new()
+	p.start = a
+	p.finish = b
+	p.style = style
+	p._area_signal = effect
+	p.points = PackedVector2Array([doc.positions[a], doc.positions[b]])
+	doc.paths.append(p)
+
+func _coverage(points: PackedVector2Array) -> float:
+	var triangles := Fill._triangles(points)
+	var total := 0.0
+	for i in range(0, triangles.size(), 3):
+		var a := triangles[i]
+		var b := triangles[i + 1]
+		var c := triangles[i + 2]
+		total += absf((b - a).cross(c - a)) / 2
+	return total
+
+func _pick(scene, point: Vector2) -> void:
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_RIGHT
+	click.pressed = true
+	click.shift_pressed = true
+	click.position = scene.camera.unproject_position(Vector3(point.x, 0, point.y) * 0.1)
+	scene._inspect(click)
+
+func _run() -> void:
+	# An inner square attached by a two-way bridge, with a rock signal.
+	var doc := Sketch.new()
+	var points := [Vector2(0,0), Vector2(0,10), Vector2(10,10), Vector2(10,0),
+		Vector2(2,2), Vector2(2,8), Vector2(8,8), Vector2(8,2), Vector2(5,5), Vector2(4,1)]
+	for i in points.size():
+		doc.positions[i] = points[i]
+		doc.heights[i] = 10.0
+	for i in 4:
+		_path(doc, i, (i + 1) % 4)
+		_path(doc, i + 4, (i + 1) % 4 + 4)
+	_path(doc, 0, 4, "invisible")
+	_path(doc, 4, 8, "connective", "rock")
+	_path(doc, 0, 9, "detail")
+	doc.heights[9] = 999
+	var faces := Areas._derive(doc)
+	assert(faces.size() == 1 and faces[0].z == 10)
+	assert(faces[0].boundary.size() == 10 and faces[0].roots.is_empty())
+	assert(_coverage(faces[0].points) == 64)
+	doc.paths[9]._area_signal = "hole"
+	faces = Areas._derive(doc)
+	assert(faces.size() == 2)
+	assert(faces.any(func(f): return f.effect == 2 and f.roots == [10]))
+	assert(_coverage(PackedVector2Array([points[0], points[2], points[1], points[3]])) == 50)
+	# No interior node at this crossing. Only the departure angle matters.
+	doc.paths[9].points.insert(1, Vector2(12,12))
+	assert(Areas._derive(doc).any(func(f): return f.effect == 2 and f.roots == [10]))
+	var scene = load("res://editor/Main.tscn").instantiate()
+	root.add_child(scene)
+	await process_frame
+	var args := OS.get_cmdline_user_args()
+	if args and FileAccess.get_sha256(args[0]) == "e6365001d324aec33b07a7de3856163523609c7b00917105be5bbb5b74aed654":
+		scene._update_areas()
+		_check_fishface(scene._areas)
+		assert(absf(scene.document.heights[5645] + 3271.52788) < 0.001)
+	scene._start_document(doc, "Test")
+	var layer = scene.world.get_node("AreaFill")
+	assert(not layer.mesh)
+	doc.heights[0] = 30
+	scene.get_node("%Areas").pressed.emit()
+	assert(layer.mesh and layer.visible and scene._areas.size() == 2)
+	assert(doc.heights[0] == 30 and not scene._history.has_undo())
+	scene.get_node("%Display").get_popup().id_pressed.emit(5)
+	assert(not layer.visible and not scene.get_node("%AreaKey").visible)
+	scene.get_node("%Update").get_popup().id_pressed.emit(1)
+	assert(layer.visible and layer.mesh and not scene.get_node("%AreaKey").visible)
+	scene.get_node("%Colour").get_popup().id_pressed.emit(1)
+	assert(scene.get_node("%AreaKey").visible)
+	scene.get_node("%Colour").get_popup().id_pressed.emit(2)
+	assert(not scene.get_node("%AreaKey").visible)
+	assert(Fill._subset_colour(["red", "blue"]) == Color("5555ff88"))
+	scene.get_node("%Display").get_popup().id_pressed.emit(6)
+	assert(scene._fill.get_shader_parameter("stripes"))
+	await create_timer(1.35).timeout
+	assert(scene._fill.get_shader_parameter("stripes"))
+	var motion := InputEventMouseMotion.new()
+	motion.relative = Vector2(3, 1)
+	scene._inspect(motion)
+	assert(not scene._fill.get_shader_parameter("stripes"))
+	scene._fit()
+	_pick(scene, Vector2(5,5))
+	assert(scene._selected_area >= 0 and scene._areas[scene._selected_area].effect == 2)
+	assert(scene._selected.is_empty() and scene.get_node("%Delete").disabled)
+	assert(scene._mask.get_pixel(9, 0).r == 1)
+	_pick(scene, Vector2(1,5))
+	assert(scene._areas[scene._selected_area].effect == 0)
+	assert(scene._mask.get_pixel(9, 0).r == 0)
+	scene._clear_selection()
+	var original_mesh = layer.mesh
+	scene._draw_click(Vector2(15,12), -1, false, false)
+	scene._draw_click(Vector2(18,17), -1, true, false)
+	assert(layer.mesh == original_mesh and scene._areas.size() == 2)
+	scene._back()
+	assert(layer.mesh == original_mesh)
+	scene._clear_selection()
+	scene._selected.assign([0])
+	scene._publish_selection()
+	scene._reflect()
+	assert(layer.mesh and scene._areas.size() == 1 and scene._areas[0].effect == 2)
+	# Two overlapping loops with separate node IDs. Remove the earlier
+	# one and reselect the survivor after its path indices have changed.
+	var loops := Sketch.new()
+	for i in 8:
+		loops.positions[i] = points[i]
+	for i in 4:
+		_path(loops, i, (i + 1) % 4)
+	for i in 4:
+		_path(loops, 4 + i, 4 + (i + 1) % 4)
+	scene._start_document(loops, "Overlap")
+	scene._update_areas()
+	_pick(scene, Vector2(5,5))
+	var first = scene._selected_area
+	_pick(scene, Vector2(5,5))
+	assert(first >= 0 and scene._selected_area >= 0 and first != scene._selected_area)
+	_pick(scene, Vector2(5,5))
+	assert(scene._selected_area == first)
+	scene._clear_selection()
+	scene._selected.assign([0])
+	scene._delete_selected()
+	_pick(scene, Vector2(5,5))
+	assert(scene._areas.size() == 1 and scene._selected_area == 0)
+	assert(scene._mask.get_pixel(3,0).r == 1 and scene._mask.get_pixel(2,0).r == 0)
+	_pick(scene, Vector2(12,12))
+	assert(scene._selected_area == -1)
+	print("Area traversal, holes, crossings and editor tests passed")
+	quit()
+
+# Reference from TunnelX OneSketch.MakeAutoAreas on fishfacerazor3.xml.
+# Rotate each refpathsub to its lowest signed path, retain direction, and
+# include iareapressig and every Connective in connpathrootscen (with repeats).
+func _check_fishface(faces: Array) -> void:
+	assert(faces.size() == 893)
+	var lines := PackedStringArray()
+	for face in faces:
+		var edges: Array = face.boundary
+		var start := edges.find(edges.min())
+		var ring := edges.slice(start) + edges.slice(0, start)
+		var roots: Array = face.roots.map(func(id): return absi(id))
+		roots.sort()
+		lines.append("%s|%d|%s" % [",".join(ring), face.effect, ",".join(roots)])
+	lines.sort()
+	assert("\n".join(lines).sha256_text() == "d22a405354be75f1db33c337ae5c5229c7a3e3c8fa6b8d44baaabe3bceeaca59")
+	print("All 893 Fishface boundaries, area signals and Connective lists match Java")

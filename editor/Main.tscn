@@ -1,0 +1,739 @@
+[gd_scene format=3 uid="uid://drdpwj2cf43mg"]
+
+[ext_resource type="Script" path="res://editor/area_signal.gd" id="10"]
+[ext_resource type="Script" uid="uid://cs2wv7jhp25kn" path="res://editor/main.gd" id="1"]
+[ext_resource type="PackedScene" path="res://editor/SketchViewport.tscn" id="2"]
+[ext_resource type="Script" uid="uid://tietvuptnc4s" path="res://editor/scale.gd" id="3"]
+
+[ext_resource type="Script" path="res://editor/plan_nodes.gd" id="4"]
+
+[ext_resource type="Script" path="res://editor/drawing_preview.gd" id="5"]
+
+[ext_resource type="Script" path="res://addons/tunnelx/rendering/plan_labels.gd" id="6"]
+[ext_resource type="PackedScene" path="res://editor/WriteText.tscn" id="7"]
+
+[ext_resource type="Script" path="res://addons/tunnelx/rendering/plan_symbols.gd" id="8"]
+[ext_resource type="PackedScene" path="res://editor/Symbols.tscn" id="9"]
+
+[sub_resource type="Theme" id="Compact"]
+default_font_size = 13
+
+[sub_resource type="ButtonGroup" id="Styles"]
+
+[sub_resource type="Gradient" id="Elevation"]
+
+[sub_resource type="GradientTexture1D" id="HeightRamp"]
+gradient = SubResource("Elevation")
+
+[node name="Main" type="VBoxContainer" unique_id=1278387407]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme = SubResource("Compact")
+theme_override_constants/separation = 0
+script = ExtResource("1")
+
+[node name="Menus" type="HBoxContainer" parent="." unique_id=1845430031]
+layout_mode = 2
+theme_override_constants/separation = 0
+
+[node name="File" type="MenuButton" parent="Menus" unique_id=251224032]
+unique_name_in_owner = true
+layout_mode = 2
+text = "File"
+item_count = 3
+popup/item_0/text = "Open…"
+popup/item_0/id = 0
+popup/item_1/text = "New sketch"
+popup/item_1/id = 1
+popup/item_2/text = "Save As…"
+popup/item_2/id = 2
+
+[node name="View" type="MenuButton" parent="Menus" unique_id=2112163648]
+unique_name_in_owner = true
+layout_mode = 2
+text = "View"
+item_count = 2
+popup/item_0/text = "Fit all"
+popup/item_0/id = 0
+popup/item_1/text = "Plan"
+popup/item_1/id = 1
+
+[node name="Display" type="MenuButton" parent="Menus" unique_id=416581193]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Display"
+item_count = 7
+popup/item_0/text = "Centreline"
+popup/item_0/checkable = 1
+popup/item_0/id = 0
+popup/item_1/text = "Connective"
+popup/item_1/checkable = 1
+popup/item_1/id = 1
+popup/item_2/text = "Invisible"
+popup/item_2/disabled = true
+popup/item_2/checked = true
+popup/item_2/checkable = 1
+popup/item_2/id = 2
+popup/item_3/text = "Show Nodes"
+popup/item_3/checkable = 1
+popup/item_3/id = 3
+popup/item_4/text = "Not dotted"
+popup/item_4/checkable = 1
+popup/item_4/id = 4
+popup/item_5/text = "Areas"
+popup/item_5/checkable = 1
+popup/item_5/id = 5
+popup/item_5/checked = true
+popup/item_6/text = "Stripe Areas"
+popup/item_6/id = 6
+
+[node name="Motion" type="MenuButton" parent="Menus" unique_id=866872541]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Motion"
+item_count = 1
+popup/item_0/text = "Shear Warp"
+popup/item_0/checkable = 1
+popup/item_0/id = 0
+
+[node name="Action" type="MenuButton" parent="Menus" unique_id=864053838]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Action"
+item_count = 7
+popup/item_0/text = "Stroke >>"
+popup/item_0/id = 0
+popup/item_1/text = "Stroke <<"
+popup/item_1/id = 1
+popup/item_2/text = "Fuse"
+popup/item_2/id = 2
+popup/item_3/text = "Component"
+popup/item_3/id = 3
+popup/item_4/text = "Reflect"
+popup/item_4/id = 4
+popup/item_5/text = "Pitch Undercut"
+popup/item_5/id = 5
+popup/item_6/text = "Allow Delete Centrelines"
+popup/item_6/id = 6
+popup/item_6/checkable = 1
+
+[node name="Update" type="MenuButton" parent="Menus" unique_id=1198212163]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Update"
+item_count = 5
+popup/item_0/text = "Update Node Z"
+popup/item_0/id = 0
+popup/item_1/text = "Update Areas"
+popup/item_1/id = 1
+popup/item_2/text = "Update Symbol Lay"
+popup/item_2/id = 2
+popup/item_3/text = "Detail Render"
+popup/item_3/id = 3
+popup/item_3/checkable = 1
+popup/item_4/text = "Update Symbol Lay All"
+popup/item_4/id = 4
+
+[node name="Import" type="MenuButton" parent="Menus" unique_id=132349512]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "Unavailable in the viewer"
+disabled = true
+text = "Import"
+
+[node name="Colour" type="MenuButton" parent="Menus" unique_id=1478399731]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Colour"
+item_count = 3
+popup/item_0/text = "Default"
+popup/item_0/id = 0
+popup/item_0/checkable = 2
+popup/item_0/checked = true
+popup/item_1/text = "Height"
+popup/item_1/id = 1
+popup/item_1/checkable = 2
+popup/item_2/text = "By Subset"
+popup/item_2/id = 2
+popup/item_2/checkable = 2
+
+[node name="Elevation" type="MenuButton" parent="Menus" unique_id=165478620]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "Unavailable in the viewer"
+disabled = true
+text = "Elevation"
+
+[node name="Subset" type="MenuButton" parent="Menus" unique_id=206653650]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "Unavailable in the viewer"
+disabled = true
+text = "Subset"
+
+[node name="Help" type="MenuButton" parent="Menus" unique_id=1229404722]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "Unavailable in the viewer"
+disabled = true
+text = "Help"
+
+[node name="Title" type="Label" parent="Menus" unique_id=360922418]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+text = "TunnelX  "
+horizontal_alignment = 2
+text_overrun_behavior = 3
+
+[node name="Workspace" type="HSplitContainer" parent="." unique_id=1605554384]
+layout_mode = 2
+size_flags_vertical = 3
+split_offsets = PackedInt32Array(340)
+split_offset = 340
+
+[node name="SidePanel" type="VSplitContainer" parent="Workspace" unique_id=243697822]
+custom_minimum_size = Vector2(324, 0)
+layout_mode = 2
+split_offsets = PackedInt32Array(322)
+split_offset = 322
+
+[node name="SketchLineStyle" type="VBoxContainer" parent="Workspace/SidePanel" unique_id=1382358315]
+layout_mode = 2
+theme_override_constants/separation = 3
+
+[node name="LineStyle" type="OptionButton" parent="Workspace/SidePanel/SketchLineStyle" unique_id=1867117368]
+unique_name_in_owner = true
+layout_mode = 2
+selected = 5
+item_count = 9
+popup/item_0/text = "Centreline"
+popup/item_0/id = 0
+popup/item_1/text = "Wall"
+popup/item_1/id = 1
+popup/item_2/text = "Est. Wall"
+popup/item_2/id = 2
+popup/item_3/text = "Pitch Bound"
+popup/item_3/id = 3
+popup/item_4/text = "Ceiling Bound"
+popup/item_4/id = 4
+popup/item_5/text = "Detail"
+popup/item_5/id = 5
+popup/item_6/text = "Invisible"
+popup/item_6/id = 6
+popup/item_7/text = "Connective"
+popup/item_7/id = 7
+popup/item_8/text = "Filled"
+popup/item_8/id = 8
+
+[node name="StyleButtons" type="HBoxContainer" parent="Workspace/SidePanel/SketchLineStyle" unique_id=811316263]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 2
+
+[node name="Wall" type="Button" parent="Workspace/SidePanel/SketchLineStyle/StyleButtons" unique_id=1472056665]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+tooltip_text = "Wall"
+toggle_mode = true
+button_group = SubResource("Styles")
+text = "W"
+
+[node name="EstWall" type="Button" parent="Workspace/SidePanel/SketchLineStyle/StyleButtons" unique_id=998443201]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+tooltip_text = "Est. Wall"
+toggle_mode = true
+button_group = SubResource("Styles")
+text = "E"
+
+[node name="PitchBound" type="Button" parent="Workspace/SidePanel/SketchLineStyle/StyleButtons" unique_id=1870065627]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+tooltip_text = "Pitch Bound"
+toggle_mode = true
+button_group = SubResource("Styles")
+text = "P"
+
+[node name="CeilingBound" type="Button" parent="Workspace/SidePanel/SketchLineStyle/StyleButtons" unique_id=443704927]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+tooltip_text = "Ceiling Bound"
+toggle_mode = true
+button_group = SubResource("Styles")
+text = "C"
+
+[node name="Detail" type="Button" parent="Workspace/SidePanel/SketchLineStyle/StyleButtons" unique_id=1999218206]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+tooltip_text = "Detail"
+toggle_mode = true
+button_pressed = true
+button_group = SubResource("Styles")
+text = "D"
+
+[node name="Invisible" type="Button" parent="Workspace/SidePanel/SketchLineStyle/StyleButtons" unique_id=971737232]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+tooltip_text = "Invisible"
+toggle_mode = true
+button_group = SubResource("Styles")
+text = "I"
+
+[node name="Connective" type="Button" parent="Workspace/SidePanel/SketchLineStyle/StyleButtons" unique_id=191732143]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+tooltip_text = "Connective"
+toggle_mode = true
+button_group = SubResource("Styles")
+text = "N"
+
+[node name="Filled" type="Button" parent="Workspace/SidePanel/SketchLineStyle/StyleButtons" unique_id=1416450832]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+tooltip_text = "Filled"
+toggle_mode = true
+button_group = SubResource("Styles")
+text = "F"
+
+[node name="Spline" type="Button" parent="Workspace/SidePanel/SketchLineStyle/StyleButtons" unique_id=740395183]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+tooltip_text = "Splines disabled during editing development"
+disabled = true
+toggle_mode = true
+text = "s"
+
+[node name="PathCommands" type="HBoxContainer" parent="Workspace/SidePanel/SketchLineStyle" unique_id=1538986403]
+layout_mode = 2
+theme_override_constants/separation = 1
+
+[node name="Reflect" type="Button" parent="Workspace/SidePanel/SketchLineStyle/PathCommands" unique_id=2020085224]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+tooltip_text = "Reverse the selected path, swapping start and finish"
+theme_override_font_sizes/font_size = 11
+disabled = true
+text = "Reflect"
+
+[node name="Fuse" type="Button" parent="Workspace/SidePanel/SketchLineStyle/PathCommands" unique_id=1237186709]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+tooltip_text = "Move a junction, join two paths, or translate a component"
+theme_override_font_sizes/font_size = 11
+disabled = true
+text = "Fuse"
+
+[node name="Component" type="Button" parent="Workspace/SidePanel/SketchLineStyle/PathCommands" unique_id=1930766102]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+tooltip_text = "Select the connected drawing. Press again to cycle its branches."
+theme_override_font_sizes/font_size = 11
+disabled = true
+text = "Component"
+
+[node name="Back" type="Button" parent="Workspace/SidePanel/SketchLineStyle/PathCommands" unique_id=800616115]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+tooltip_text = "Remove last drawing point, or undo the last path"
+theme_override_font_sizes/font_size = 11
+text = "Back"
+
+[node name="BackAlt" type="Button" parent="Workspace/SidePanel/SketchLineStyle/PathCommands" unique_id=1664111887]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+tooltip_text = "Remove last drawing point, or undo the last path"
+theme_override_font_sizes/font_size = 11
+text = "Back"
+
+[node name="Delete" type="Button" parent="Workspace/SidePanel/SketchLineStyle/PathCommands" unique_id=921583526]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+tooltip_text = "Delete selected paths (Ctrl+Delete)"
+theme_override_font_sizes/font_size = 11
+text = "Delete"
+
+[node name="WriteTextDialog" parent="Workspace/SidePanel/SketchLineStyle" instance=ExtResource("7")]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+
+[node name="SymbolPanel" parent="Workspace/SidePanel/SketchLineStyle" instance=ExtResource("9")]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+
+[node name="AreaPanel" type="VBoxContainer" parent="Workspace/SidePanel/SketchLineStyle"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+size_flags_vertical = 3
+script = ExtResource("10")
+
+[node name="Title" type="Label" parent="Workspace/SidePanel/SketchLineStyle/AreaPanel"]
+layout_mode = 2
+text = "Area Signals"
+horizontal_alignment = 1
+
+[node name="Row" type="HBoxContainer" parent="Workspace/SidePanel/SketchLineStyle/AreaPanel"]
+layout_mode = 2
+
+[node name="SignalType" type="OptionButton" parent="Workspace/SidePanel/SketchLineStyle/AreaPanel/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+fit_to_longest_item = false
+item_count = 8
+popup/item_0/text = "plan"
+popup/item_0/id = 0
+popup/item_1/text = "rock"
+popup/item_1/id = 1
+popup/item_2/text = "hole"
+popup/item_2/id = 2
+popup/item_3/text = "verysteep"
+popup/item_3/id = 3
+popup/item_4/text = "dropdown"
+popup/item_4/id = 4
+popup/item_5/text = "zsetrelative"
+popup/item_5/id = 5
+popup/item_6/text = "frame"
+popup/item_6/id = 6
+popup/item_7/text = "elev"
+popup/item_7/id = 7
+
+[node name="Cancel" type="Button" parent="Workspace/SidePanel/SketchLineStyle/AreaPanel/Row"]
+layout_mode = 2
+text = "Cancel Area-signal"
+
+[node name="FrameCommands" type="HBoxContainer" parent="Workspace/SidePanel/SketchLineStyle/AreaPanel"]
+layout_mode = 2
+
+[node name="Copy" type="Button" parent="Workspace/SidePanel/SketchLineStyle/AreaPanel/FrameCommands"]
+layout_mode = 2
+text = "Copy"
+
+[node name="Paste" type="Button" parent="Workspace/SidePanel/SketchLineStyle/AreaPanel/FrameCommands"]
+layout_mode = 2
+text = "Paste"
+
+[node name="SignalText" type="TextEdit" parent="Workspace/SidePanel/SketchLineStyle/AreaPanel"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 3
+custom_minimum_size = Vector2(0, 90)
+wrap_mode = 1
+
+[node name="NonConnective" type="GridContainer" parent="Workspace/SidePanel/SketchLineStyle" unique_id=801269710]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 3
+columns = 2
+
+[node name="Thicker" type="Button" parent="Workspace/SidePanel/SketchLineStyle/NonConnective" unique_id=494308307]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+text = "Stroke >>"
+
+[node name="Thinner" type="Button" parent="Workspace/SidePanel/SketchLineStyle/NonConnective" unique_id=855138360]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+text = "Stroke <<"
+
+[node name="Gap" type="Label" parent="Workspace/SidePanel/SketchLineStyle/NonConnective" unique_id=752449693]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+
+[node name="Gap2" type="Label" parent="Workspace/SidePanel/SketchLineStyle/NonConnective" unique_id=906819269]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+
+[node name="NodeZ" type="Button" parent="Workspace/SidePanel/SketchLineStyle/NonConnective" unique_id=1732540521]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+text = "Update Node Z"
+
+[node name="Areas" type="Button" parent="Workspace/SidePanel/SketchLineStyle/NonConnective" unique_id=686316350]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+tooltip_text = "Trace areas using the current node heights"
+text = "Update Areas"
+
+[node name="Symbols" type="Button" parent="Workspace/SidePanel/SketchLineStyle/NonConnective" unique_id=1844243207]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+tooltip_text = "Lay out symbols for the areas in view. Use Update → Update Symbol Lay All for the entire drawing."
+text = "Update Symbol Lay"
+
+[node name="DetailRender" type="Button" parent="Workspace/SidePanel/SketchLineStyle/NonConnective" unique_id=571919075]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+tooltip_text = "Preview without Invisible paths, Connectives or editing overlays. Press Esc to return."
+toggle_mode = true
+text = "Detail Render"
+
+[node name="Space" type="Label" parent="Workspace/SidePanel/SketchLineStyle/NonConnective" unique_id=1410606073]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+
+[node name="Space2" type="Label" parent="Workspace/SidePanel/SketchLineStyle/NonConnective" unique_id=2054775640]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+
+[node name="Subtypes" type="Label" parent="Workspace/SidePanel/SketchLineStyle/NonConnective" unique_id=377582237]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+text = "Connective subtypes"
+
+[node name="AddSymbols" type="Button" parent="Workspace/SidePanel/SketchLineStyle/NonConnective" unique_id=1400577904]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+tooltip_text = "Select one Connective to edit its symbols"
+disabled = true
+text = "Add symbols"
+
+[node name="WriteText" type="Button" parent="Workspace/SidePanel/SketchLineStyle/NonConnective" unique_id=482184313]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+tooltip_text = "Select one Connective to add or edit its label"
+disabled = true
+text = "Write Text"
+
+[node name="AreaSignal" type="Button" parent="Workspace/SidePanel/SketchLineStyle/NonConnective" unique_id=162941756]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+tooltip_text = "Set the area signal on a Connective"
+disabled = true
+text = "Area signal"
+
+[node name="Panels" type="TabContainer" parent="Workspace/SidePanel" unique_id=2093202775]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 3
+current_tab = 0
+
+[node name="subs" type="VBoxContainer" parent="Workspace/SidePanel/Panels" unique_id=1466621776]
+layout_mode = 2
+metadata/_tab_index = 0
+
+[node name="Heading" type="Label" parent="Workspace/SidePanel/Panels/subs" unique_id=1587917379]
+layout_mode = 2
+text = "Subsets used in sketch"
+
+[node name="Subsets" type="ItemList" parent="Workspace/SidePanel/Panels/subs" unique_id=507035396]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="img" type="VBoxContainer" parent="Workspace/SidePanel/Panels" unique_id=855017385]
+visible = false
+layout_mode = 2
+metadata/_tab_index = 1
+
+[node name="Unavailable" type="Label" parent="Workspace/SidePanel/Panels/img" unique_id=1098367548]
+layout_mode = 2
+text = "Unavailable in the viewer"
+
+[node name="info" type="VBoxContainer" parent="Workspace/SidePanel/Panels" unique_id=530037326]
+visible = false
+layout_mode = 2
+metadata/_tab_index = 2
+
+[node name="PathInfo" type="Label" parent="Workspace/SidePanel/Panels/info" unique_id=261746965]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Right-click a path to inspect it."
+autowrap_mode = 2
+
+[node name="print" type="VBoxContainer" parent="Workspace/SidePanel/Panels" unique_id=141169028]
+visible = false
+layout_mode = 2
+metadata/_tab_index = 3
+
+[node name="Unavailable" type="Label" parent="Workspace/SidePanel/Panels/print" unique_id=10912085]
+layout_mode = 2
+text = "Unavailable in the viewer"
+
+[node name="view" type="VBoxContainer" parent="Workspace/SidePanel/Panels" unique_id=656221976]
+visible = false
+layout_mode = 2
+metadata/_tab_index = 4
+
+[node name="CentrelineVisible" type="CheckBox" parent="Workspace/SidePanel/Panels/view" unique_id=1479284144]
+unique_name_in_owner = true
+layout_mode = 2
+button_pressed = true
+text = "Centreline"
+
+[node name="ConnectiveVisible" type="CheckBox" parent="Workspace/SidePanel/Panels/view" unique_id=83353985]
+unique_name_in_owner = true
+layout_mode = 2
+button_pressed = true
+text = "Connective"
+
+[node name="InvisibleVisible" type="CheckBox" parent="Workspace/SidePanel/Panels/view" unique_id=1910372998]
+unique_name_in_owner = true
+layout_mode = 2
+button_pressed = true
+disabled = true
+tooltip_text = "Always shown while editing"
+text = "Invisible"
+
+[node name="ShowNodes" type="CheckBox" parent="Workspace/SidePanel/Panels/view"]
+unique_name_in_owner = true
+layout_mode = 2
+button_pressed = true
+text = "Show Nodes"
+
+[node name="tilt" type="VBoxContainer" parent="Workspace/SidePanel/Panels" unique_id=497568118]
+visible = false
+layout_mode = 2
+metadata/_tab_index = 5
+
+[node name="Unavailable" type="Label" parent="Workspace/SidePanel/Panels/tilt" unique_id=1132168241]
+layout_mode = 2
+text = "Unavailable in the viewer"
+
+[node name="Drawing" type="SubViewportContainer" parent="Workspace" unique_id=882436561]
+layout_mode = 2
+size_flags_horizontal = 3
+stretch = true
+
+[node name="Plan" type="SubViewport" parent="Workspace/Drawing" unique_id=1066631640]
+unique_name_in_owner = true
+handle_input_locally = false
+msaa_3d = 2
+size = Vector2i(928, 748)
+render_target_update_mode = 4
+
+[node name="SketchViewport" parent="Workspace/Drawing/Plan" unique_id=745065806 instance=ExtResource("2")]
+unique_name_in_owner = true
+
+[node name="DrawingPreview" type="MeshInstance3D" parent="Workspace/Drawing/Plan"]
+unique_name_in_owner = true
+script = ExtResource("5")
+
+[node name="PlanLabels" type="Node2D" parent="Workspace/Drawing/Plan"]
+unique_name_in_owner = true
+texture_filter = 4
+script = ExtResource("6")
+
+[node name="PlanSymbols" type="Node2D" parent="Workspace/Drawing/Plan/PlanLabels"]
+unique_name_in_owner = true
+show_behind_parent = true
+script = ExtResource("8")
+
+[node name="PlanNodes" type="Node2D" parent="Workspace/Drawing/Plan"]
+unique_name_in_owner = true
+script = ExtResource("4")
+
+[node name="Scale" type="Control" parent="Workspace/Drawing/Plan" unique_id=985146221]
+layout_mode = 3
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 18.0
+offset_top = -52.0
+offset_right = 180.0
+offset_bottom = -12.0
+mouse_filter = 2
+script = ExtResource("3")
+
+[node name="Footer" type="HBoxContainer" parent="." unique_id=3616129]
+layout_mode = 2
+
+[node name="Open" type="Button" parent="Footer" unique_id=1817528547]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Open…"
+
+[node name="Status" type="Label" parent="Footer" unique_id=2079877742]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Drop a TunnelX XML sketch here"
+text_overrun_behavior = 3
+
+[node name="AreaKey" type="HBoxContainer" parent="Footer"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+tooltip_text = "Mean boundary height relative to the sketch offset"
+
+[node name="Low" type="Label" parent="Footer/AreaKey"]
+layout_mode = 2
+
+[node name="Ramp" type="TextureRect" parent="Footer/AreaKey"]
+custom_minimum_size = Vector2(140, 12)
+layout_mode = 2
+size_flags_vertical = 4
+texture = SubResource("HeightRamp")
+expand_mode = 1
+
+[node name="High" type="Label" parent="Footer/AreaKey"]
+layout_mode = 2
+
+[node name="Hints" type="Label" parent="Footer" unique_id=1313300170]
+layout_mode = 2
+text = "Ctrl-left  node      Right  path      Shift-right  area      Ctrl-right  toggle      Esc  clear    "
+
+[node name="OpenFile" type="FileDialog" parent="." unique_id=799414194]
+unique_name_in_owner = true
+title = "Open a File"
+file_mode = 0
+access = 2
+filters = PackedStringArray("*.xml ; TunnelX drawings")
+
+
+[node name="SaveFile" type="FileDialog" parent="."]
+unique_name_in_owner = true
+title = "Save Sketch As"
+file_mode = 4
+access = 2
+filters = PackedStringArray("*.xml ; TunnelX drawings")
+
+[node name="Discard" type="ConfirmationDialog" parent="."]
+unique_name_in_owner = true
+title = "Replace drawing?"
+dialog_text = "This sketch has unsaved drawing changes. Replacing it will discard them."
+ok_button_text = "Discard changes"

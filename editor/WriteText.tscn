@@ -1,0 +1,154 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://editor/write_text.gd" id="1"]
+
+[sub_resource type="ButtonGroup" id="Anchor"]
+allow_unpress = true
+
+[node name="WriteTextDialog" type="VBoxContainer"]
+size_flags_vertical = 3
+script = ExtResource("1")
+
+[node name="Fields" type="VBoxContainer" parent="."]
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="Position" type="HBoxContainer" parent="Fields"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Flags" type="VBoxContainer" parent="Fields/Position"]
+layout_mode = 2
+size_flags_vertical = 4
+
+[node name="Arrow" type="CheckBox" parent="Fields/Position/Flags"]
+layout_mode = 2
+text = "Arrow"
+
+[node name="Box" type="CheckBox" parent="Fields/Position/Flags"]
+layout_mode = 2
+text = "Box"
+
+[node name="Anchor" type="GridContainer" parent="Fields/Position"]
+layout_mode = 2
+columns = 3
+theme_override_constants/h_separation = 2
+theme_override_constants/v_separation = 2
+
+[node name="TopLeft" type="Button" parent="Fields/Position/Anchor"]
+layout_mode = 2
+custom_minimum_size = Vector2(26, 26)
+toggle_mode = true
+button_group = SubResource("Anchor")
+text = "•"
+tooltip_text = "Anchor at TopLeft"
+
+[node name="Top" type="Button" parent="Fields/Position/Anchor"]
+layout_mode = 2
+custom_minimum_size = Vector2(26, 26)
+toggle_mode = true
+button_group = SubResource("Anchor")
+text = "•"
+tooltip_text = "Anchor at Top"
+
+[node name="TopRight" type="Button" parent="Fields/Position/Anchor"]
+layout_mode = 2
+custom_minimum_size = Vector2(26, 26)
+toggle_mode = true
+button_group = SubResource("Anchor")
+text = "•"
+tooltip_text = "Anchor at TopRight"
+
+[node name="Left" type="Button" parent="Fields/Position/Anchor"]
+layout_mode = 2
+custom_minimum_size = Vector2(26, 26)
+toggle_mode = true
+button_group = SubResource("Anchor")
+text = "•"
+tooltip_text = "Anchor at Left"
+
+[node name="Centre" type="Button" parent="Fields/Position/Anchor"]
+layout_mode = 2
+custom_minimum_size = Vector2(26, 26)
+toggle_mode = true
+button_group = SubResource("Anchor")
+text = "•"
+tooltip_text = "Anchor at Centre"
+
+[node name="Right" type="Button" parent="Fields/Position/Anchor"]
+layout_mode = 2
+custom_minimum_size = Vector2(26, 26)
+toggle_mode = true
+button_group = SubResource("Anchor")
+text = "•"
+tooltip_text = "Anchor at Right"
+
+[node name="BottomLeft" type="Button" parent="Fields/Position/Anchor"]
+layout_mode = 2
+custom_minimum_size = Vector2(26, 26)
+toggle_mode = true
+button_group = SubResource("Anchor")
+text = "•"
+tooltip_text = "Anchor at BottomLeft"
+
+[node name="Bottom" type="Button" parent="Fields/Position/Anchor"]
+layout_mode = 2
+custom_minimum_size = Vector2(26, 26)
+toggle_mode = true
+button_group = SubResource("Anchor")
+text = "•"
+tooltip_text = "Anchor at Bottom"
+
+[node name="BottomRight" type="Button" parent="Fields/Position/Anchor"]
+layout_mode = 2
+custom_minimum_size = Vector2(26, 26)
+toggle_mode = true
+button_group = SubResource("Anchor")
+text = "•"
+tooltip_text = "Anchor at BottomRight"
+
+[node name="Offsets" type="VBoxContainer" parent="Fields/Position"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+
+[node name="X" type="SpinBox" parent="Fields/Position/Offsets"]
+layout_mode = 2
+min_value = -1.0
+max_value = 1.0
+allow_greater = true
+allow_lesser = true
+step = 0.01
+prefix = "X"
+update_on_text_changed = true
+
+[node name="Y" type="SpinBox" parent="Fields/Position/Offsets"]
+layout_mode = 2
+min_value = -1.0
+max_value = 1.0
+allow_greater = true
+allow_lesser = true
+step = 0.01
+prefix = "Y"
+update_on_text_changed = true
+
+[node name="Text" type="TextEdit" parent="Fields"]
+layout_mode = 2
+size_flags_vertical = 3
+custom_minimum_size = Vector2(0, 76)
+placeholder_text = "Enter label text"
+wrap_mode = 1
+
+[node name="Options" type="HBoxContainer" parent="Fields"]
+layout_mode = 2
+
+[node name="Style" type="OptionButton" parent="Fields/Options"]
+layout_mode = 2
+size_flags_horizontal = 3
+fit_to_longest_item = false
+clip_text = true
+tooltip_text = "TunnelX label style"
+
+[node name="Clear" type="Button" parent="Fields/Options"]
+layout_mode = 2
+text = "Clear text"

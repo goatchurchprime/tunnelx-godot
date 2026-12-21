@@ -1,0 +1,20 @@
+<tunnelxml>
+<sketch splined="0" locoffsetx="0" locoffsety="0" locoffsetz="0">
+  <skpath from="0" to="1" linestyle="centreline">
+    <pathcodes><cl_stations tail="a" head="b"/></pathcodes>
+    <pt X="0" Y="0" Z="100"/><pt X="20" Y="0" Z="300"/>
+  </skpath>
+  <skpath from="0" to="2" linestyle="connective">
+    <pathcodes><pcarea area_signal="zsetrelative" nodeconnzsetrelative="25"/></pathcodes>
+    <pt X="0" Y="0" Z="100"/><pt X="10" Y="0"/>
+  </skpath>
+  <skpath from="2" to="1" linestyle="connective">
+    <pathcodes><pcarea area_signal="dropdown"/></pathcodes>
+    <pt X="10" Y="0"/><pt X="20" Y="0" Z="300"/>
+  </skpath>
+  <skpath from="3" to="2" linestyle="connective">
+    <pathcodes><pcarea area_signal="zsetrelative" nodeconnzsetrelative="40"/></pathcodes>
+    <pt X="10" Y="10"/><pt X="10" Y="0"/>
+  </skpath>
+</sketch>
+</tunnelxml>

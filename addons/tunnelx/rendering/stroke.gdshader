@@ -1,0 +1,79 @@
+shader_type spatial;
+render_mode unshaded, cull_disabled;
+
+uniform float width_m = 0.0625;
+uniform bool not_dotted = false;
+uniform int selected_path = -1;
+// Additional selected paths use one texel each, without a fixed selection limit.
+uniform sampler2D selection_mask : hint_default_black, filter_nearest, repeat_disable;
+
+varying vec2 local_px;
+varying flat vec4 stroke;
+varying flat float start_px;
+varying flat vec3 ink;
+varying flat float tick_px;
+
+void vertex() {
+	mat4 transform = PROJECTION_MATRIX * MODELVIEW_MATRIX;
+	vec4 clip = transform * vec4(VERTEX, 1.0);
+	// Derive the tangent in the render target itself. A SubViewport can
+	// invert Y, so a fixed sketch-to-clip sign breaks diagonal strokes.
+	vec2 projected = (transform * vec4(UV.x, 0.0, UV.y, 0.0)).xy * VIEWPORT_SIZE;
+	float scale = length(projected) * 0.5 / clip.w;
+	vec2 tangent = scale > 0.0 ? normalize(projected) : vec2(1.0, 0.0);
+	vec2 normal = vec2(-tangent.y, tangent.x);
+	int id = int(CUSTOM0.w);
+	ivec2 mask_size = textureSize(selection_mask, 0);
+	ivec2 cell = ivec2(id % mask_size.x, id / mask_size.x);
+	bool active_path = id < 0 || id == selected_path;
+	if (id >= 0 && cell.y < mask_size.y) {
+		active_path = active_path || texelFetch(selection_mask, cell, 0).r > 0.5;
+	}
+	float width_px = width_m * abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y * 0.5;
+	// Keep subpixel paths legible in the overview.
+	float radius = max(CUSTOM0.x * width_px * 0.5, active_path ? 1.0 : 0.5);
+	float span = UV2.y * scale;
+	start_px = UV2.x * scale;
+	stroke = vec4(radius, span, not_dotted ? vec2(0.0) : CUSTOM0.yz * width_px);
+	// Indexed quads have two vertices at each end, one on each side.
+	float end = float((VERTEX_ID / 2) % 2);
+	float side = float(VERTEX_ID % 2) * 2.0 - 1.0;
+	vec2 padding = vec2(end * 2.0 - 1.0, side) * (radius + 0.5);
+	// OnePath.paintPitchBoundDash marks the end of the first segment.
+	// Project the sketch's right normal to account for viewport Y inversion.
+	tick_px = 0.0;
+	if (active_path && COLOR.a < 0.5 && span > 0.0) {
+		vec2 right = (transform * vec4(-UV.y, 0.0, UV.x, 0.0)).xy * VIEWPORT_SIZE;
+		tick_px = sign(dot(normal, right)) * 8.0 * width_px;
+		if (side * tick_px > 0.0) {
+			padding.y += tick_px;
+		}
+	}
+	local_px = vec2(end * span, 0.0) + padding;
+	clip.xy += (tangent * padding.x + normal * padding.y) * 2.0 * clip.w / VIEWPORT_SIZE;
+	if (active_path) {
+		clip.z = clip.w * 0.99999;
+	}
+	POSITION = clip;
+	ink = active_path ? vec3(1.0, 0.0, 1.0) : COLOR.rgb;
+}
+
+void fragment() {
+	float x = clamp(local_px.x, 0.0, stroke.y);
+	float outside = abs(local_px.x - x);
+	if (stroke.z > 0.0) {
+		// Java BasicStroke begins halfway through the first dash.
+		float half_dash = (stroke.z - stroke.w) * 0.5;
+		float phase = mod(start_px + x + stroke.z * 0.5, stroke.z) - stroke.z * 0.5;
+		outside += max(abs(phase) - half_dash, 0.0);
+	}
+	float distance_px = length(vec2(outside, local_px.y));
+	if (tick_px != 0.0) {
+		float y = clamp(local_px.y, min(0.0, tick_px), max(0.0, tick_px));
+		distance_px = min(distance_px, length(local_px - vec2(stroke.y, y)));
+	}
+	if (distance_px > stroke.x) {
+		discard;
+	}
+	ALBEDO = ink;
+}
