@@ -1,0 +1,99 @@
+extends SceneTree
+
+const Reader = preload("../addons/tunnelx/xml/reader.gd")
+const Writer = preload("../addons/tunnelx/xml/writer.gd")
+const Scan = preload("../addons/tunnelx/editing/scan.gd")
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+func _run() -> void:
+	root.size = Vector2i(1280, 800)
+	var scene = load("res://editor/Main.tscn").instantiate()
+	root.add_child(scene)
+	await process_frame
+	var doc = scene.document
+	var panel = scene.get_node("%img")
+	var menu = scene.get_node("%Images")
+	var shift = scene.get_node("%ShiftGround")
+	scene.get_node("%Panels").current_tab = 1
+	var fish: bool = doc.paths.size() == 11212
+	if fish:
+		assert(panel._frames.size() == 96)
+		var found := 0
+		for frame in panel._frames:
+			if panel._frames[frame]._resolve(panel._directory):
+				found += 1
+		print("Local image references resolved ", found, " / ", panel._frames.size())
+		var frame = panel._frames.keys()[0]
+		var scan: Scan = panel._frames[frame]
+		# Java's pframesketchtrans, independent of the old path rectangle.
+		assert(scan._origin.distance_to(Vector2(1630.48177, -1437.74434)) < 0.001)
+		assert(scan._name.ends_with("2007#40/plan2.JPG"))
+		if not scan._resolve(panel._directory):
+			print("Fishface scan unavailable locally")
+			quit(1)
+			return
+		scene._selected.assign([doc.paths.find(frame)])
+		scene._publish_selection()
+		scene.get_node("%SelectImage").pressed.emit()
+		assert(panel._active == frame and panel._loaded)
+		scene._clear_selection()
+	else:
+		var image := Image.create(128, 64, false, Image.FORMAT_RGB8)
+		image.fill(Color.GRAY)
+		var file := ProjectSettings.globalize_path("user://test plan.png")
+		assert(image.save_png(file) == OK)
+		var original := Writer._encode(doc)
+		scene.get_node("%OpenScan").file_selected.emit(file)
+		assert(panel._loaded and panel._frames.size() == 1)
+		scene._history.undo()
+		assert(Writer._encode(doc) == original and not panel._page.visible)
+		scene._history.redo()
+		assert(panel._loaded and panel._page.visible)
+	scene._list_images()
+	assert(menu.selected >= 0)
+	menu.item_selected.emit(menu.selected)
+	assert(panel._page.visible)
+	scene.get_node("%Display").get_popup().id_pressed.emit(7)
+	assert(not panel._page.visible)
+	scene.get_node("%ShowBackground").button_pressed = true
+	assert(panel._page.visible)
+	var before := Writer._encode(doc)
+	var count: int = doc.paths.size()
+	var positions: Dictionary = doc.positions.duplicate()
+	var original_scan: Scan = panel._frames[panel._active]
+	var start := original_scan._origin
+	scene._select_style(5)
+	scene._draw_click(Vector2.ZERO, -1, false, false)
+	scene._draw_click(Vector2(20, -10), -1, true, false)
+	assert(not shift.disabled)
+	shift.pressed.emit()
+	assert(doc.paths.size() == count and doc.positions.size() == positions.size())
+	var shifted: Scan = panel._frames[panel._active]
+	assert(shifted._origin.distance_to(start + Vector2(20, -10)) < 0.001)
+	assert(shifted._corners()[2].distance_to(panel._active.points[2]) < 0.001)
+	scene._history.undo()
+	assert(doc.paths.size() == count + 1 and panel._page.visible)
+	scene._history.undo()
+	assert(Writer._encode(doc) == before and positions == doc.positions)
+	var pivot := start + Vector2(25, 10)
+	scene._draw_click(pivot, -1, false, false)
+	scene._draw_click(pivot + Vector2(10, 0), -1, false, false)
+	scene._draw_click(pivot + Vector2(0, 20), -1, true, false)
+	scene.get_node("%Action").get_popup().id_pressed.emit(7)
+	assert(doc.paths.size() == count)
+	var turned: Scan = panel._frames[panel._active]
+	assert(turned._origin.distance_to(pivot + Vector2(20, -50)) < 0.001)
+	assert(is_equal_approx(turned._down * 2.0, original_scan._down))
+	assert(is_equal_approx(turned._angle, original_scan._angle + PI / 2))
+	var file := "user://scan-copy.xml"
+	scene._save_copy(file)
+	var copy = Reader.new().read(file)
+	var reloaded := Scan.new()
+	assert(reloaded._read(copy, copy.paths[doc.paths.find(panel._active)]))
+	assert(reloaded._origin.distance_to(turned._origin) < 0.001)
+	assert(reloaded._name == original_scan._name)
+	assert(scene.get_node("%AreaPanel")._parse_frame(panel._active._frame_xml).has("z"))
+	print("Scan positioning, undo and save passed ", ProjectSettings.globalize_path(file))
+	quit()

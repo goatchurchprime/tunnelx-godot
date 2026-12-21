@@ -89,6 +89,33 @@ to coincident lower nodes with dropdown Connectives. It reuses existing
 outgoing dropdowns. An Invisible path follows the pitch between the lower
 nodes. The new paths inherit the pitch subsets. Back undoes the whole edit.
 
+## Scanned backgrounds
+
+Open **img** and pick a scan from the dropdown. It lists plan images whose
+frames intersect the current view and keeps the active image available when
+you pan away. Alternatively, right-click an image frame and press **Select
+Image** in **img**. **Show Background** is also on the Display menu.
+
+With nothing selected, **Add Image** fits a scan into the current view and
+adds a closed frame Connective. Select its outline to use **Max** (fit and
+centre) or **Centr** (keep the scale). Scans remain external image files.
+
+Use **Shift Ground** in **img** or the Action menu with a selected guide path.
+
+- Draw two points from a feature on the scan to its correct position.
+- For rotation and scaling, draw three points. Start at a fixed landmark,
+  click a second feature on the scan and finish at its desired position.
+
+Shift Ground consumes the guide and updates the frame XML and closed outline.
+Back undoes the move and restores the guide. Use Save As to write a copy.
+No node height or area recalculation is required.
+
+The reader searches the drawing directory and its ancestors, including
+surveyscans wallet paths. It can locate older wallet filenames and some
+PNG or drawup files converted to same-size JPEG plans. It keeps the original
+reference in the XML. Unresolved images are marked unavailable. To relink
+one, edit sfsketch in the frame XML and press Copy.
+
 ## Split, Reflect, Fuse and Component
 
 Select one non-centreline path and click **Reflect** to reverse it. The light
@@ -296,7 +323,7 @@ surveyed height fixed. It skips Centreline and dropdown edges. A zsetrelative
 or frame Connective adds its signed offset from start to finish and subtracts
 it in reverse. Nodes without a reachable station appear at local zero and are
 counted in the footer. Sloping 3D passage surfaces,
-display of frames and scans, and direct dragging of
+vertical image planes, nested sketch rendering and direct dragging of
 existing points are out of scope for this version.
 
 ## Tests
@@ -304,6 +331,8 @@ existing points are out of scope for this version.
 Run with a debug-capable Godot 4.7 executable from the project directory.
 
 ```sh
+godot --headless --script tests/scans.gd -- res://tests/network.xml
+godot --headless --script tests/scans.gd -- "$HOME/data/cuccexpo/drawings/290/fishfacerazor3.xml"
 godot --headless --script tests/viewer.gd -- res://tests/network.xml
 godot --headless --script tests/drawing.gd -- res://tests/network.xml
 godot --headless --script tests/path_edits.gd -- res://tests/network.xml

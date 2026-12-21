@@ -1,5 +1,6 @@
 extends VBoxContainer
 
+const Scan = preload("../addons/tunnelx/editing/scan.gd")
 const Writer = preload("../addons/tunnelx/xml/writer.gd")
 const Areas = preload("../addons/tunnelx/geometry/areas.gd")
 const AreaFill = preload("../addons/tunnelx/rendering/area_fill.gd")
@@ -38,6 +39,20 @@ var _selection_texture: ImageTexture
 @onready var _fill: ShaderMaterial = world.get_node("AreaFill").material_override
 
 func _ready() -> void:
+	%Images.button_down.connect(_list_images)
+	%Images.item_selected.connect(func(i): _select_image(%Images.get_item_metadata(i)))
+	%Panels.tab_changed.connect(func(tab):
+		if tab == 1:
+			_list_images())
+	%ShowBackground.toggled.connect(func(enabled):
+		%Display.get_popup().set_item_checked(7, enabled)
+		%img._visibility())
+	%AddImage.pressed.connect(_browse_image)
+	%OpenScan.file_selected.connect(_add_image)
+	%ShiftGround.pressed.connect(_shift_ground)
+	%SelectImage.pressed.connect(_frame_transfer.bind(true))
+	%AreaPanel.get_node("FrameCommands/Max").pressed.connect(_centre_image.bind(true))
+	%AreaPanel.get_node("FrameCommands/Centr").pressed.connect(_centre_image.bind(false))
 	%Colour.get_popup().id_pressed.connect(_set_area_colour)
 	%DetailRender.toggled.connect(_detail_preview)
 	_prepare_height_ramp()
@@ -109,6 +124,9 @@ func _ready() -> void:
 	%Thicker.pressed.connect(_stroke.bind(1))
 	%Thinner.pressed.connect(_stroke.bind(-1))
 	%Display.get_popup().id_pressed.connect(func(id):
+		if id == 7:
+			%ShowBackground.button_pressed = not %ShowBackground.button_pressed
+			return
 		if id == 6:
 			_stripe_areas()
 			return
@@ -217,6 +235,8 @@ func _load_file(filename: String) -> void:
 	else:
 		_fit()
 	_source_file = ProjectSettings.globalize_path(filename).simplify_path()
+	%img._directory = _source_file.get_base_dir()
+	_list_images()
 	dialog.current_path = filename
 	%Status.text = "%s paths    ·    %s nodes    ·    %s surveyed    ·    %s without height" % [
 		document.paths.size(), document.positions.size(), document.surveyed.size(),
@@ -233,6 +253,7 @@ func _remember(filename: String) -> void:
 		recent.store_string(filename)
 
 func _start_document(sketch: Sketch, title: String) -> void:
+	%img._reset("")
 	%AreaPanel.hide()
 	%WriteTextDialog.hide()
 	%DetailRender.button_pressed = false
@@ -264,6 +285,9 @@ func _refresh_document(tail_path: Sketch.Stroke = null) -> void:
 	if tail_path:
 		world._rebuild(document, [world._layer(tail_path.style)])
 	else:
+		%img._index(document)
+		if %Panels.current_tab == 1:
+			_list_images()
 		world.display(document)
 		%PlanLabels._load_labels(document)
 		%PlanSymbols._load_symbols(document)
@@ -320,6 +344,7 @@ func _detail_preview(enabled: bool) -> void:
 	world.get_node("Invisible").visible = not enabled
 	world.get_node("Connective").visible = %ConnectiveVisible.button_pressed and not enabled
 	%PlanNodes.visible = %ShowNodes.button_pressed and not enabled
+	%img._visibility()
 	%DrawingPreview.visible = not enabled
 	%PlanLabels._detail = enabled
 	%PlanLabels.queue_redraw()
@@ -513,6 +538,7 @@ func _publish_selection() -> void:
 	%AddSymbols.disabled = %WriteText.disabled
 	%AreaSignal.disabled = %WriteText.disabled
 	_sync_subtype()
+	_image_commands()
 	%Component.disabled = _selected.is_empty() or _draft != null
 	%Reflect.disabled = _draft != null or _selected.size() != 1 or not _groups.is_empty() \
 			or document.paths[_selected[0]].style == "centreline" or not _deletable(document.paths[_selected[0]])
@@ -627,7 +653,8 @@ func _inspect(event: InputEvent) -> void:
 
 func _node_info() -> void:
 	var id: int = %PlanNodes._active
-	%Panels.current_tab = 2
+	if %Panels.current_tab != 1:
+		%Panels.current_tab = 2
 	if id < 0:
 		%PathInfo.text = "Off node. Release and Ctrl-click again to cycle."
 		return
@@ -676,7 +703,8 @@ func _pick_path(pixel: Vector2, toggle: bool) -> void:
 			if point.distance_squared_to(nearest) <= (tolerance + radius) ** 2:
 				candidates.append(id)
 				break
-	%Panels.current_tab = 2
+	if %Panels.current_tab != 1:
+		%Panels.current_tab = 2
 	%PlanNodes._reset()
 	var previous := _last_toggle if toggle else _last_path
 	var next := -1 if candidates.is_empty() else candidates[(candidates.find(previous) + 1) % candidates.size()]
@@ -713,6 +741,7 @@ func _draw_click(point: Vector2, node: int, finish: bool, continuing: bool) -> v
 	if not _draft:
 		_clear_selection()
 		_draft = Draft.new()
+		_image_commands()
 		_draft._begin(document, point, node)
 		# A provisional start is available for closing a loop but is not
 		# part of the document until the path is committed.
@@ -945,6 +974,8 @@ func _apply_styles(styles: Dictionary, ids: Array[int]) -> void:
 		layers[world._layer(path.style)] = true
 		path.style = styles[id]
 		layers[world._layer(path.style)] = true
+	if layers.has("Connective"):
+		%img._index(document)
 	# Style changes keep the same endpoints, coordinates and heights.
 	world._rebuild(document, layers.keys())
 	for id in styles:
@@ -1106,6 +1137,12 @@ func _commit_topology(label: String, edit: Topology) -> void:
 	_history.commit_action()
 
 func _apply_topology(edit: Topology, forward: bool, selection: Array[int], cycle := {}) -> void:
+	var previous := edit._before if forward else edit._after
+	var following := edit._after if forward else edit._before
+	for id in previous:
+		if previous[id] == %img._active:
+			%img._active = following[id]
+			break
 	edit._apply(document, forward)
 	_refresh_document()
 	_selected.assign(selection)
@@ -1128,6 +1165,8 @@ func _action(id: int) -> void:
 			var edit := Topology.new()
 			edit._undercut(document, _selected[0])
 			_commit_topology("Pitch Undercut", edit)
+		7: _shift_ground()
+		8: _browse_image()
 		6:
 			%Action.get_popup().toggle_item_checked(6)
 			_publish_selection()
@@ -1170,6 +1209,8 @@ func _frame_transfer(copy: bool) -> void:
 		panel._copied = text
 	_set_signal("frame", parsed.z, text)
 	panel._open(panel._id, panel._path)
+	if %img._frames.has(panel._path):
+		_select_image(panel._path)
 
 func _set_signal(kind: String, z: float, frame: String) -> void:
 	var id: int = %AreaPanel._id
@@ -1189,7 +1230,88 @@ func _apply_signal(id: int, kind: String, z: float, frame: String) -> void:
 	path._z_relative = z
 	path._frame_xml = frame
 	path._elevation_path = kind == "elev"
+	%img._index(document)
 	if _selected.size() == 1 and _selected[0] == id and not %AreaSignal.disabled:
 		if %AreaPanel.visible or (kind and %NonConnective.visible):
 			_show_signal()
+	_image_commands()
 	_edit_status(false)
+
+func _image_view() -> Rect2:
+	return Rect2(_point(Vector2.ZERO), _point(%Plan.size) - _point(Vector2.ZERO)).abs()
+
+func _list_images() -> void:
+	if document and %Plan.size.x > 0:
+		%img._list(_image_view())
+
+func _image_commands() -> void:
+	var path := document.paths[_selected[0]] if _selected.size() == 1 and not _draft else null
+	var frame: bool = path != null and %img._frames.has(path)
+	%SelectImage.disabled = not frame or not %AreaPanel.visible
+	for button in ["Max", "Centr"]:
+		%AreaPanel.get_node("FrameCommands/" + button).disabled = not frame
+	%ShiftGround.disabled = not %img._loaded or not path or path == %img._active \
+			or path.style == "centreline" or not _deletable(path) or path.points.size() not in [2, 3]
+	%AddImage.disabled = _draft != null or not _selected.is_empty()
+	%Action.get_popup().set_item_disabled(7, %ShiftGround.disabled)
+	%Action.get_popup().set_item_disabled(8, %AddImage.disabled)
+
+func _select_image(path: Sketch.Stroke) -> void:
+	%img._display(path)
+	if not %img._loaded:
+		%Status.text = "Image unavailable. Check the frame’s sfsketch path."
+	_image_commands()
+	_list_images()
+
+func _browse_image() -> void:
+	if not %AddImage.disabled:
+		%OpenScan.popup_centered_ratio(0.75)
+
+func _add_image(filename: String) -> void:
+	if %AddImage.disabled or not %img._load_image(filename):
+		%Status.text = "Cannot open image " + filename
+		return
+	var scan := Scan.new()
+	scan._pixels = %img._size
+	scan._centre(_image_view(), true)
+	var frame := Sketch.Stroke.new()
+	frame.style = "connective"
+	frame._area_signal = "frame"
+	var name := filename.trim_prefix(%img._directory + "/") if %img._directory else filename
+	var encoded := name.xml_escape(true).replace(" ", "&space;").replace("&apos;", "&apostrophe;")
+	frame._frame_xml = scan._write(document, %AreaPanel.DEFAULT_FRAME.replace('sfsketch=""', 'sfsketch="%s"' % encoded))
+	frame.start = 0 if document.positions.is_empty() else int(document.positions.keys().max()) + 1
+	frame.finish = frame.start
+	frame.points = scan._corners()
+	var edit := Topology.new()
+	edit._added.append(frame)
+	edit._node(document, frame.start, frame.points[0], 0.0)
+	%img._active = frame
+	%ShowBackground.button_pressed = true
+	_commit_topology("Add Image", edit)
+	_list_images()
+
+func _centre_image(maximize: bool) -> void:
+	var frame: Sketch.Stroke = %AreaPanel._path
+	_select_image(frame)
+	if not %img._loaded:
+		return
+	var scan: Scan = %img._frames[frame]
+	scan._centre(_image_view(), maximize)
+	_position_image(scan, -1)
+
+func _shift_ground() -> void:
+	if %ShiftGround.disabled:
+		return
+	var guide := _selected[0]
+	var scan: Scan = %img._frames[%img._active]
+	if not scan._shift(document.paths[guide].points):
+		%Status.text = "Cannot rotate or scale from a zero length."
+		return
+	_position_image(scan, guide)
+
+func _position_image(scan: Scan, guide: int) -> void:
+	var edit := Topology.new()
+	scan._position(document, edit, document.paths.find(%img._active), guide, %Motion.get_popup().is_item_checked(0))
+	_commit_topology("Shift Ground", edit)
+	_list_images()
