@@ -112,8 +112,13 @@ static func _mesh(faces: Array) -> ArrayMesh:
 	var stripes := PackedVector2Array()
 	for index in faces.size():
 		var face: Dictionary = faces[index]
+		if not face.get("_visible", true):
+			continue
 		var fraction := inverse_lerp(faces.front().z, faces.back().z, face.z) if faces.front().z != faces.back().z else 0.0
-		var colour := _subset_colour(face.subsets)
+		var colour: Color = face._colour if face.has("_colour") else _subset_colour(face.subsets)
+		# Keep depth ordering independent of the display ramp. The two
+		# ranges [0,1] and [2,3] distinguish alternating stripe colours.
+		var ramp: float = face.get("_fraction", fraction) + 2.0 * (index % 2)
 		var normal := _stripe_normal(index)
 		var centre: Vector2 = (face.bounds.position.floor() + face.bounds.end.ceil()) * 0.5
 		if not face.has("triangles"):
@@ -121,7 +126,7 @@ static func _mesh(faces: Array) -> ArrayMesh:
 		for point in face.triangles:
 			vertices.append(Vector3(point.x, face.z, point.y) * 0.1)
 			colours.append(colour)
-			depths.append(Vector2(fraction, index))
+			depths.append(Vector2(fraction, ramp))
 			stripes.append(Vector2(normal.dot(point - centre), face.effect))
 	if vertices.is_empty():
 		return null

@@ -18,6 +18,8 @@
 [ext_resource type="Script" path="res://editor/background.gd" id="11"]
 [ext_resource type="Shader" path="res://editor/scan.gdshader" id="12"]
 
+[ext_resource type="Script" path="res://editor/subsets.gd" id="13"]
+
 [sub_resource type="QuadMesh" id="Page"]
 
 [sub_resource type="ShaderMaterial" id="ScanMaterial"]
@@ -74,7 +76,7 @@ popup/item_1/id = 1
 unique_name_in_owner = true
 layout_mode = 2
 text = "Display"
-item_count = 8
+item_count = 10
 popup/item_0/text = "Centreline"
 popup/item_0/checkable = 1
 popup/item_0/id = 0
@@ -102,6 +104,13 @@ popup/item_7/text = "Show Background"
 popup/item_7/id = 7
 popup/item_7/checkable = 1
 popup/item_7/checked = true
+popup/item_8/text = "Transitive Subset"
+popup/item_8/id = 8
+popup/item_8/checkable = 1
+popup/item_8/checked = true
+popup/item_9/text = "Inverse Subset"
+popup/item_9/id = 9
+popup/item_9/checkable = 1
 
 [node name="Motion" type="MenuButton" parent="Menus" unique_id=866872541]
 unique_name_in_owner = true
@@ -165,7 +174,7 @@ text = "Import"
 unique_name_in_owner = true
 layout_mode = 2
 text = "Colour"
-item_count = 3
+item_count = 5
 popup/item_0/text = "Default"
 popup/item_0/id = 0
 popup/item_0/checkable = 2
@@ -173,9 +182,15 @@ popup/item_0/checked = true
 popup/item_1/text = "Height"
 popup/item_1/id = 1
 popup/item_1/checkable = 2
-popup/item_2/text = "By Subset"
-popup/item_2/id = 2
+popup/item_2/text = "Proximity"
+popup/item_2/id = 3
 popup/item_2/checkable = 2
+popup/item_3/text = "CNode Weights"
+popup/item_3/id = 4
+popup/item_3/checkable = 2
+popup/item_4/text = "By Subset"
+popup/item_4/id = 2
+popup/item_4/checkable = 2
 
 [node name="Elevation" type="MenuButton" parent="Menus" unique_id=165478620]
 unique_name_in_owner = true
@@ -187,9 +202,17 @@ text = "Elevation"
 [node name="Subset" type="MenuButton" parent="Menus" unique_id=206653650]
 unique_name_in_owner = true
 layout_mode = 2
-tooltip_text = "Unavailable in the viewer"
-disabled = true
 text = "Subset"
+item_count = 4
+popup/item_0/text = "Add to Subset"
+popup/item_0/id = 0
+popup/item_1/text = "Remove from Subset"
+popup/item_1/id = 1
+popup/item_2/text = "Clear subset selection"
+popup/item_2/id = 2
+popup/item_3/text = "Add new paths subset"
+popup/item_3/id = 3
+popup/item_3/checkable = 1
 
 [node name="Help" type="MenuButton" parent="Menus" unique_id=1229404722]
 unique_name_in_owner = true
@@ -578,17 +601,67 @@ size_flags_vertical = 3
 current_tab = 0
 
 [node name="subs" type="VBoxContainer" parent="Workspace/SidePanel/Panels" unique_id=1466621776]
+unique_name_in_owner = true
 layout_mode = 2
+script = ExtResource("13")
 metadata/_tab_index = 0
 
-[node name="Heading" type="Label" parent="Workspace/SidePanel/Panels/subs" unique_id=1587917379]
+[node name="Commands" type="GridContainer" parent="Workspace/SidePanel/Panels/subs"]
 layout_mode = 2
-text = "Subsets used in sketch"
+columns = 2
 
-[node name="Subsets" type="ItemList" parent="Workspace/SidePanel/Panels/subs" unique_id=507035396]
+[node name="SubsetReflect" type="Button" parent="Workspace/SidePanel/Panels/subs/Commands"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Reflect"
+
+[node name="AddSubset" type="Button" parent="Workspace/SidePanel/Panels/subs/Commands"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Add to Subset"
+
+[node name="ClearSubset" type="Button" parent="Workspace/SidePanel/Panels/subs/Commands"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Clear subset selection"
+
+[node name="RemoveSubset" type="Button" parent="Workspace/SidePanel/Panels/subs/Commands"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Remove from Subset"
+
+[node name="Heading" type="Label" parent="Workspace/SidePanel/Panels/subs/Commands"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+text = "subset style:"
+
+horizontal_alignment = 2
+
+[node name="SubsetStyle" type="OptionButton" parent="Workspace/SidePanel/Panels/subs/Commands"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+fit_to_longest_item = false
+clip_text = true
+
+[node name="Subsets" type="Tree" parent="Workspace/SidePanel/Panels/subs" unique_id=507035396]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_vertical = 3
+hide_root = true
+select_mode = 2
+allow_reselect = true
+
+[node name="Membership" type="OptionButton" parent="Workspace/SidePanel/Panels/subs"]
+unique_name_in_owner = true
+layout_mode = 2
+fit_to_longest_item = false
+clip_text = true
 
 [node name="img" type="VBoxContainer" parent="Workspace/SidePanel/Panels" unique_id=855017385]
 unique_name_in_owner = true

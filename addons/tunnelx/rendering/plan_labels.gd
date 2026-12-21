@@ -6,24 +6,29 @@ const Sketch = preload("../document/sketch.gd")
 const _SIZES := {"default": 10, "qm": 14, "step": 17, "note": 4, "passage": 23,
 	"area": 34, "entrance": 30, "cave": 50, "label": 50}
 const _EM := 64
+var _styles
 var _fonts := {}
 var _items := {}
 var _mask: Image
+var _outside := {}
 var _detail := false
 @onready var _camera := get_viewport().get_camera_3d()
 
-func _font(style: String) -> Font:
-	if not _fonts.has(style):
+func _font(style: String, attrs: Dictionary) -> Font:
+	var key := style + str(attrs.get("fontname", "")) + str(attrs.get("fontstyle", ""))
+	if not _fonts.has(key):
 		var font := SystemFont.new()
-		if style in ["step", "qm", "default"]:
+		if attrs.get("fontname", "") == "Serif" or (not attrs and style in ["step", "qm", "default"]):
 			font.font_names = ["Times New Roman", "Liberation Serif", "DejaVu Serif"]
 		else:
 			font.font_names = ["Arial", "Liberation Sans", "DejaVu Sans"]
-		font.font_weight = 700 if style in ["cave", "label"] else 400
-		font.font_italic = style == "area"
+		if attrs.get("fontname", "") not in ["", "Serif"]:
+			font.font_names = PackedStringArray([attrs.fontname]) + font.font_names
+		font.font_weight = 700 if "BOLD" in attrs.get("fontstyle", "") else 400
+		font.font_italic = "ITALIC" in attrs.get("fontstyle", "")
 		font.generate_mipmaps = true
-		_fonts[style] = font
-	return _fonts[style]
+		_fonts[key] = font
+	return _fonts[key]
 
 func _load_labels(doc: Sketch) -> void:
 	_items.clear()
@@ -38,8 +43,14 @@ func _layout(id: int, path: Sketch.Stroke, label: Dictionary) -> void:
 	queue_redraw()
 	if not label or label.style in ["", "survey"] or label.text.strip_edges().is_empty():
 		return
-	var font := _font(label.style)
-	var size: float = _SIZES.get(label.style, 10)
+	var attrs: Dictionary = _styles._lookup(path, "labels", label.style) if _styles else {}
+	if _styles and not attrs:
+		attrs = _styles._lookup(path, "labels", "default")
+	var font := _font(label.style, attrs)
+	var size := float(attrs.get("size", _SIZES.get(label.style, 10)))
+	var colour: Color = _styles._colour(attrs.get("labelcolour", ""), Color.BLACK) if _styles else Color.BLACK
+	if size <= 0:
+		return
 	var factor := size / _EM
 	# Java's line advance is ascent alone. Anchor the entire rectangle at
 	# the first node, with positive relative Y at the top of the rectangle.
@@ -73,7 +84,7 @@ func _layout(id: int, path: Sketch.Stroke, label: Dictionary) -> void:
 		var line: Dictionary = lines[i]
 		line.baseline = origin + Vector2(line.align * (width - line.width), (i + 1) * advance - descent)
 	_items[id] = {"rect": rect, "lines": lines, "factor": factor, "font": font, "arrow": arrow,
-		"box": label.box, "stroke": size * 0.08}
+		"box": label.box, "colour": colour, "stroke": size * 0.08}
 
 func _process(_delta: float) -> void:
 	scale = Vector2.ONE * get_viewport_rect().size.y / (_camera.size * 10.0)
@@ -83,7 +94,11 @@ func _draw() -> void:
 	for id in _items:
 		var item: Dictionary = _items[id]
 		var active := _mask != null and _mask.get_pixel(id % 256, id >> 8).r > 0.5
-		var ink := Color.BLACK if _detail else (Color.MAGENTA if active else Color("548500"))
+		var ink: Color = item.colour if _detail else (Color.MAGENTA if active else Color("548500"))
+		if id in _outside and not active:
+			if _detail:
+				continue
+			ink = Color(0.6, 0.6, 0.9)
 		if item.box:
 			draw_rect(item.rect, ink, false, item.stroke, true)
 		if item.arrow:

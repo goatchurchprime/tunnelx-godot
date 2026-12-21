@@ -141,7 +141,11 @@ func _draw() -> void:
 	for id in _items:
 		var active := mask != null and mask.get_pixel(id % 256, id >> 8).r > 0.5
 		var ink := Color(0.0, 0.1, 0.8) if id in _laid_out else Color(0.3, 0.3, 0.6, 0.77)
-		if get_parent()._detail:
+		if id in get_parent()._outside and not active:
+			if get_parent()._detail:
+				continue
+			ink = Color(0.6, 0.6, 0.9)
+		elif get_parent()._detail:
 			ink = Color.BLACK
 		elif active:
 			ink = Color.MAGENTA

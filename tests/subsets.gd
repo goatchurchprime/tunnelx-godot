@@ -1,0 +1,154 @@
+extends SceneTree
+
+const Writer = preload("../addons/tunnelx/xml/writer.gd")
+const Reader = preload("../addons/tunnelx/xml/reader.gd")
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+func _click(tree: Tree, item: TreeItem, ctrl := false) -> void:
+	item.uncollapse_tree()
+	tree.scroll_to_item(item)
+	await process_frame
+	await process_frame
+	var point := tree.get_item_area_rect(item).get_center()
+	assert(tree.get_item_at_position(point) == item)
+	var click := InputEventMouseButton.new()
+	click.position = tree.global_position + Vector2(point)
+	click.global_position = click.position
+	click.ctrl_pressed = ctrl
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	root.push_input(click)
+	click.pressed = false
+	root.push_input(click)
+	await process_frame
+
+func _run() -> void:
+	root.size = Vector2i(1280, 800)
+	var scene = load("res://editor/Main.tscn").instantiate()
+	root.add_child(scene)
+	await process_frame
+	var doc = scene.document
+	var panel = scene.get_node("%subs")
+	var styles = panel._styles
+	var fish: bool = doc.paths.size() == 11212
+	var first := "farrazor" if fish else "test wall"
+	var saved := Writer._encode(doc)
+	print("Tree ", panel._items.size(), " names ", panel._names.size(), " styles ", styles._choices)
+	assert(panel._items[first].get_parent().get_text(0) == "_Unattributed_")
+	assert(panel._items.red.get_parent() == panel._items.visiblesets)
+	var index := 0
+	while first not in doc.paths[index]._subsets:
+		index += 1
+	var path = doc.paths[index]
+	scene._selected.assign([index])
+	scene._publish_selection()
+	var list = panel._list
+	var pos := 1
+	while list.get_item_metadata(pos) != first:
+		pos += 1
+	list.item_selected.emit(pos)
+	assert(panel._direct == PackedStringArray([first]))
+	assert(panel._matches(path))
+	var hits: int = doc.paths.filter(func(p): return panel._matches(p)).size()
+	print("Members ",hits)
+	assert(hits == (1045 if fish else 1))
+	scene.get_node("%Display").get_popup().id_pressed.emit(9)
+	assert(not panel._matches(path))
+	scene.get_node("%Display").get_popup().id_pressed.emit(9)
+	scene.get_node("%RemoveSubset").pressed.emit()
+	assert(first not in path._subsets)
+	assert(scene._selected.is_empty())
+	var target := "user://subset-%d.xml" % doc.paths.size()
+	scene._save_copy("user://removed-%d.xml" % doc.paths.size())
+	var copy = Reader.new().read("user://removed-%d.xml" % doc.paths.size())
+	assert(copy.paths[index]._subsets == path._subsets)
+	scene._history.undo()
+	assert(Writer._encode(doc) == saved)
+	scene.get_node("%ClearSubset").pressed.emit()
+	await _click(panel._tree, panel._items.visiblesets)
+	await process_frame
+	print("Parent ",panel._direct," -> ",panel._included.size())
+	assert("red" in panel._included)
+	await _click(panel._tree, panel._items[first], true)
+	assert(panel._direct.size() == 2 and first in panel._direct)
+	scene.get_node("%Display").get_popup().id_pressed.emit(8)
+	assert("red" not in panel._included)
+	scene._clear_subset_selection()
+	await _click(panel._tree, panel._items.red)
+	await process_frame
+	scene._selected.assign([index, (index + 1) % doc.paths.size()])
+	scene._publish_selection()
+	scene.get_node("%AddSubset").pressed.emit()
+	assert("red" in path._subsets)
+	scene._set_area_colour(2)
+	assert(scene._mask.get_pixel(index % 256, index >> 8).g > 0.6)
+	scene._save_copy(target)
+	copy = Reader.new().read(target)
+	assert(copy.paths[index]._subsets == path._subsets)
+	scene._history.undo()
+	assert(Writer._encode(doc) == saved)
+	scene.get_node("%Subset").get_popup().id_pressed.emit(3)
+	scene._draw_click(Vector2.ZERO, -1, false, false)
+	scene._draw_click(Vector2(1, 1), -1, true, false)
+	assert(doc.paths[-1]._subsets == PackedStringArray(["red"]))
+	scene._history.undo()
+	scene._clear_subset_selection()
+	var weight: Dictionary = styles._lookup(path, "lines", "wall")
+	print("base250 wall ",weight.get("strokewidth")," labels ",styles._label_names())
+	assert(weight.strokewidth == "0.65")
+	panel._style.item_selected.emit(styles._choices.find("base500"))
+	assert(styles._active == "base500")
+	assert("label" not in styles._label_names())
+	assert(scene.get_node("%SymbolPanel")._group.selected == styles._choices.find("base500"))
+	assert(styles._lookup(path, "lines", "wall").strokewidth != weight.strokewidth)
+	scene._selected.assign([index])
+	scene._publish_selection()
+	for mode in [1, 3, 4, 2, 0]:
+		scene._set_area_colour(mode)
+		assert(scene._area_colour == mode)
+	assert(Writer._encode(doc) == saved)
+	if fish:
+		scene._clear_selection()
+		var images = scene.get_node("%Images")
+		scene._list_images()
+		assert(images.get_item_text(0) == "Subset colours 67")
+		images.item_selected.emit(0)
+		assert(panel._mapping.size() == 67)
+		assert(scene.get_node("%AreaPanel").visible)
+		scene._clear_selection()
+		scene._update_areas()
+		scene._set_area_colour(2)
+		var coloured := 0
+		for face in scene._areas:
+			if face._colour != styles._area_colour("default"):
+				coloured += 1
+		assert(coloured > 100)
+		print("Mapped areas ",coloured)
+		await _click(panel._tree, panel._items.red)
+		assert(panel._included.size() == 1)
+		scene.get_node("%Display").get_popup().id_pressed.emit(8)
+		assert(panel._included.size() == 23)
+		scene._clear_subset_selection()
+		scene._set_area_colour(1)
+		var previous: float = scene._colours._high
+		scene.camera.focus = Vector3(187,0,-407)
+		scene.camera.size = 68
+		scene.camera._update_pose()
+		for i in 4:
+			await process_frame
+		assert(scene._colours._high < previous)
+		assert(scene._colours._high > scene._colours._low)
+		scene._set_area_colour(0)
+		scene._selected_area = 0
+		scene._publish_selection()
+		var members: Array = scene._membership_targets()
+		scene._clear_subset_selection()
+		await _click(panel._tree, panel._items.red)
+		scene.get_node("%AddSubset").pressed.emit()
+		assert(members.all(func(p): return "red" in p._subsets))
+		scene._history.undo()
+		assert(Writer._encode(doc) == saved)
+	print("Subset selection, style, membership, undo and reload passed ", ProjectSettings.globalize_path(target))
+	quit()

@@ -3,6 +3,7 @@ extends RefCounted
 const _Areas = preload("../geometry/areas.gd")
 const _Reader = preload("reader.gd")
 var _groups := {}
+var _mapping := {}
 var _choices := []
 var _directory := ""
 var _sketches := {}
@@ -52,14 +53,25 @@ func _read_styles(file: String) -> void:
 			"importgroupsubsetattr":
 				var imported: Dictionary = _groups.get(attrs.groupsubsetname, {})
 				for key in imported:
-					var target: Dictionary = group.get_or_add(key, {"rules": {}})
-					target.rules.merge(imported[key].rules, true)
-					if imported[key].has("upper"):
-						target.upper = imported[key].upper
+					var target: Dictionary = group.get_or_add(key, {"rules": {}, "labels": {}, "lines": {}, "variables": {}})
+					for table in ["rules", "labels", "lines", "variables"]:
+						target[table].merge(imported[key][table], true)
+					for field in ["upper", "area"]:
+						if imported[key].has(field):
+							target[field] = imported[key][field]
 			"subsetattr":
-				subset = group.get_or_add(attrs.name, {"rules": {}})
+				subset = group.get_or_add(attrs.name, {"rules": {}, "labels": {}, "lines": {}, "variables": {}})
+				if attrs.has("areacolour"):
+					subset.area = attrs.areacolour
 				if attrs.has("uppersubset"):
 					subset.upper = attrs.uppersubset
+			"setvariable":
+				if subset:
+					subset.variables[attrs.name] = attrs.value
+			"labelfcol":
+				subset.labels[attrs.labelstylename] = attrs
+			"linestylecol":
+				subset.lines[attrs.linestyle] = attrs
 			"symbolaut":
 				rule = {"parts": [], "action": attrs.get("buttonaction", "overwrite"),
 					"source": file.get_file() + " / " + group_name + " / " + attrs.name,
@@ -71,9 +83,8 @@ func _read_styles(file: String) -> void:
 func _rules(path) -> Dictionary:
 	var group: Dictionary = _groups.get(_active, {})
 	var key := "default"
-	for tag in path._subsets:
-		if tag in group:
-			key = tag
+	for tag in _attributes(path):
+		key = tag
 	var rules := {}
 	var seen := {}
 	while key in group and not seen.has(key):
@@ -107,3 +118,62 @@ func _sketch(key: String) -> Dictionary:
 			footprint = outer.back().points
 		_sketches[key] = {"axis": axis, "strokes": strokes, "footprint": footprint}
 	return _sketches[key]
+
+func _attributes(path) -> Array:
+	var group: Dictionary = _groups.get(_active, {})
+	var result := []
+	for tag in path._subsets:
+		var mapped: String = _mapping.get(tag, "")
+		var key: String = mapped if mapped else tag
+		if key in group:
+			result.append(key)
+	return result
+
+func _area_colour(key: String) -> Color:
+	var group: Dictionary = _groups.get(_active, {})
+	var seen := {}
+	while key in group and key not in seen:
+		seen[key] = true
+		var value: String = group[key].get("area", "")
+		if value == "none":
+			return Color.TRANSPARENT
+		if value.begins_with("#"):
+			# TunnelX writes alpha before RGB.
+			return _colour(value, Color.TRANSPARENT)
+		key = group[key].get("upper", "")
+	return Color(0.8, 0.9, 0.9, 0.4)
+
+func _label_names() -> Array:
+	var names := {}
+	for subset in _groups.get(_active, {}).values():
+		names.merge(subset.labels)
+	names.erase("survey")
+	var keys := names.keys()
+	keys.sort()
+	return keys
+
+func _lookup(path, table: String, key: String) -> Dictionary:
+	var group: Dictionary = _groups.get(_active, {})
+	var tags := _attributes(path)
+	var name: String = tags.back() if tags else "default"
+	var variables := {}
+	var visited := {}
+	var result := {}
+	while name in group and not visited.has(name):
+		visited[name] = true
+		var subset: Dictionary = group[name]
+		variables.merge(subset.variables)
+		if not result and key in subset[table]:
+			result = subset[table][key].duplicate()
+		name = subset.get("upper", "")
+	for field in result:
+		if result[field] in variables:
+			result[field] = variables[result[field]]
+	return result
+
+static func _colour(value: String, fallback: Color) -> Color:
+	if value == "none":
+		return Color.TRANSPARENT
+	if not value.begins_with("#"):
+		return fallback
+	return Color(value.substr(3) + value.substr(1, 2)) if value.length() == 9 else Color(value)

@@ -25,9 +25,11 @@ const _DETAIL := {
 	"detail": [Color.BLACK, 0.31, 0, 0],
 }
 var _detail := false
+var _styles
 var bounds: AABB
 
 class Batch:
+	var _styles
 	var _detail := false
 	var vertices := PackedVector3Array()
 	var colours := PackedColorArray()
@@ -48,13 +50,27 @@ class Batch:
 		if _detail and key in _DETAIL:
 			style = _DETAIL[key]
 			unit = 0.625
+		var rule := {}
+		if _detail and _styles:
+			rule = _styles._lookup(path, "lines", key)
+			if rule:
+				var colour: Color = _styles._colour(rule.get("strokecolour", ""), Color.BLACK)
+				if colour.a == 0:
+					return
+				var gap := float(rule.get("spikegap", 0))
+				var blank := float(rule.get("gapleng", 0))
+				style = [colour, float(rule.get("strokewidth", style[1])), gap, blank]
+				unit = 0.625
+				if boundary:
+					style[2] = gap + 1.0 if blank > 0 else 0.0
+					style[3] = 1.0 if blank > 0 else 0.0
 		var attributes := PackedFloat32Array([style[1] / unit, style[2] / unit, style[3] / unit, path_id])
 		# Java drawDottedPath starts the ceiling with half a blank, then
 		# alternates 2.5 units of ink and 1.0 blank. Ticks centre on the ink.
 		var ceiling := key == "ceilingbound"
-		var interval := 3.5 if ceiling else 2.5
+		var interval := float(rule.get("spikegap", 2.5)) + (1.0 if ceiling else 0.0)
 		var tick := interval / 2.0
-		var tick_length := 1.5 if ceiling else 2.5
+		var tick_length := float(rule.get("spikeheight", 1.5 if ceiling else 2.5))
 		var previous := Vector3(points[0].x, start, points[0].y) * 0.1
 		var distance := 0.0
 		for i in range(1, points.size()):
@@ -69,7 +85,7 @@ class Batch:
 				if ceiling:
 					# The stroke shader normally centres ink at distance zero.
 					span.x += (interval / 2.0) * 0.1
-				while tick <= distance:
+				while interval > 0 and tick_length > 0 and tick <= distance:
 					var pos := previous.lerp(next, (tick - offset) / (distance - offset))
 					var right := Vector2(-along.y, along.x)
 					var tip := pos + Vector3(right.x, 0, right.y) * tick_length * 0.1
@@ -125,6 +141,7 @@ func _rebuild(doc: Sketch, layers: Array) -> void:
 	for layer in layers:
 		batches[layer] = Batch.new()
 		batches[layer]._detail = _detail
+		batches[layer]._styles = _styles
 	for path_id in doc.paths.size():
 		var path := doc.paths[path_id]
 		var batch: Batch = batches.get(_layer(path.style))

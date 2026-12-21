@@ -15,10 +15,9 @@ void vertex() {
 }
 
 void fragment() {
-	int id = int(round(UV.y));
 	vec4 fill = vec4(0.8, 0.9, 0.9, 0.4);
 	if (colour_mode == 1) {
-		fill = vec4(texture(height_ramp, vec2(UV.x, 0.5)).rgb, 96.0 / 255.0);
+		fill = vec4(texture(height_ramp, vec2(mod(UV.y, 2.0), 0.5)).rgb, 96.0 / 255.0);
 	} else if (colour_mode == 2) {
 		fill = COLOR;
 	}
@@ -31,7 +30,7 @@ void fragment() {
 		float aa = max(fwidth(UV2.x), 0.00001);
 		float ink = clamp((stroke_width * 0.5 - d) / aa + 0.5, 0.0, 1.0);
 		ink = mix(ink, 0.2, smoothstep(period * 0.5, period, aa));
-		fill = mix(fill, vec4(0.0, float(id % 2), 1.0, 1.0), ink);
+		fill = mix(fill, vec4(0.0, step(1.5, UV.y), 1.0, 1.0), ink);
 	}
 	ALBEDO = fill.rgb;
 	ALPHA = fill.a;

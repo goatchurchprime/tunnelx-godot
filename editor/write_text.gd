@@ -8,6 +8,7 @@ const Sketch = preload("../addons/tunnelx/document/sketch.gd")
 @onready var _grid := $Fields/Position/Anchor
 @onready var _x := $Fields/Position/Offsets/X
 @onready var _y := $Fields/Position/Offsets/Y
+var _styles
 var _previous := ""
 var _pending := false
 var _path: Sketch.Stroke
@@ -25,7 +26,9 @@ func _open(id: int, path: Sketch.Stroke) -> void:
 	var name_code: String = label.get("style", "")
 	if name_code.is_empty():
 		name_code = "default"
-	var styles := ["default", "area", "cave", "entrance", "label", "note", "passage", "qm", "step"]
+	var styles: Array = _styles._label_names() if _styles else []
+	if not _styles or _styles._choices.is_empty():
+		styles = ["default", "area", "cave", "entrance", "label", "note", "passage", "qm", "step"]
 	if name_code not in styles:
 		styles.append(name_code)
 	_style.clear()

@@ -26,8 +26,10 @@ void vertex() {
 	ivec2 mask_size = textureSize(selection_mask, 0);
 	ivec2 cell = ivec2(id % mask_size.x, id / mask_size.x);
 	bool active_path = id < 0 || id == selected_path;
+	vec4 mark = vec4(0.0);
 	if (id >= 0 && cell.y < mask_size.y) {
-		active_path = active_path || texelFetch(selection_mask, cell, 0).r > 0.5;
+		mark = texelFetch(selection_mask, cell, 0);
+		active_path = active_path || mark.r > 0.5;
 	}
 	float width_px = width_m * abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y * 0.5;
 	// Keep subpixel paths legible in the overview.
@@ -55,7 +57,12 @@ void vertex() {
 		clip.z = clip.w * 0.99999;
 	}
 	POSITION = clip;
-	ink = active_path ? vec3(1.0, 0.0, 1.0) : COLOR.rgb;
+	// The red channel reserves 1 for selection, 1/4 for a colour
+	// override and 2/5 for paths outside a detailed subset preview.
+	ink = active_path ? vec3(1.0, 0.0, 1.0) : (mark.r > 0.1 ? mark.gba : COLOR.rgb);
+	if (!active_path && mark.r > 0.35) {
+		POSITION = vec4(2.0, 2.0, 2.0, 1.0);
+	}
 }
 
 void fragment() {

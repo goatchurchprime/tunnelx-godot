@@ -44,7 +44,7 @@ static func _path_bytes(doc: Sketch, path: Sketch.Stroke) -> PackedByteArray:
 	# TunnelX puts pathcodes, station names, labels, symbols, frame settings,
 	# subsets and import provenance before the first point. Keep their bytes.
 	if xml and path.start == xml.start and path.finish == xml.finish and path.style == xml.style \
-			and path.points == xml.points and path._subsets == xml.subsets \
+			and path.points == xml.points \
 			and doc.surveyed.get(path.start) == doc._original_z.get(path.start) \
 			and doc.surveyed.get(path.finish) == doc._original_z.get(path.finish):
 		return _with_codes(doc, path, xml.begin, xml.end)
@@ -57,8 +57,8 @@ static func _path_bytes(doc: Sketch, path: Sketch.Stroke) -> PackedByteArray:
 		bytes.append_array(_with_codes(doc, path, 0, 0))
 		bytes.append_array("\n\t\t".to_utf8_buffer())
 	var lines := PackedStringArray()
-	for name in path._subsets:
-		if not xml or name not in xml.subsets:
+	if not xml:
+		for name in path._subsets:
 			var encoded := name.xml_escape(true).replace(" ", "&space;").replace("&apos;", "&apostrophe;")
 			lines.append('<sketchsubset subname="%s"/>' % encoded)
 	for i in path.points.size():
@@ -102,7 +102,8 @@ static func _with_codes(doc: Sketch, path: Sketch.Stroke, start: int, end: int) 
 	var text_changed: bool = path._label != xml.get("label", {})
 	var symbols_changed: bool = path._symbols != xml.get("symbols", PackedStringArray())
 	var area_changed: bool = [path._area_signal, path._z_relative, path._frame_xml] != xml.get("area", ["", 0.0, ""])
-	if not text_changed and not symbols_changed and not area_changed:
+	var subsets_changed: bool = not xml.is_empty() and path._subsets != xml.subsets
+	if not text_changed and not symbols_changed and not area_changed and not subsets_changed:
 		return doc._source.slice(start, end)
 	var body := doc._source.find(62, xml.begin) + 1 if xml else start
 	var insert: int = xml.get("codes_body", body)
@@ -123,17 +124,30 @@ static func _with_codes(doc: Sketch, path: Sketch.Stroke, start: int, end: int) 
 		for span in ranges:
 			edits.append([span.x, span.y, tags.to_utf8_buffer()])
 			tags = ""
-	var wrap := not xml.has("codes_body") and not xml.has("text_begin") and not xml.has("symbol_ranges") and not xml.has("area_begin")
+	if edits and not xml.has("codes_body") and not xml.has("text_begin") and not xml.has("symbol_ranges") and not xml.has("area_begin"):
+		var codes := "\n\t\t<pathcodes>".to_utf8_buffer()
+		for edit in edits:
+			codes.append_array(edit[2])
+		codes.append_array("</pathcodes>".to_utf8_buffer())
+		edits = [[insert, insert, codes]]
+	if subsets_changed:
+		# Preserve the order of memberships. Java uses the first for edge
+		# colouring and the last for style lookup.
+		var spans: Array = xml.get("subset_ranges", [])
+		for i in spans.size():
+			edits.append([spans[i].x, spans[i].y, PackedByteArray()])
+		var tags := ""
+		for name in path._subsets:
+			var encoded := name.xml_escape(true).replace(" ", "&space;").replace("&apos;", "&apostrophe;")
+			tags += '<sketchsubset subname="%s"/>\n\t\t' % encoded
+		if tags:
+			edits.append([xml.first_point, xml.first_point, tags.to_utf8_buffer()])
 	edits.sort_custom(func(a, b): return a[0] < b[0] or (a[0] == b[0] and a[1] < b[1]))
 	var result := PackedByteArray()
 	for edit in edits:
 		result.append_array(doc._source.slice(start, edit[0]))
-		if wrap and edit == edits.front():
-			result.append_array("\n\t\t<pathcodes>".to_utf8_buffer())
 		result.append_array(edit[2])
 		start = edit[1]
-	if wrap:
-		result.append_array("</pathcodes>".to_utf8_buffer())
 	result.append_array(doc._source.slice(start, end))
 	return result
 

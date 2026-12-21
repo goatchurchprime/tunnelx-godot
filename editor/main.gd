@@ -15,6 +15,9 @@ var _area_paths: Array[Sketch.Stroke] = []
 var _area_styles := PackedStringArray()
 var _selected_area := -1
 var _area_colour := 0
+var _colours := preload("plan_colours.gd").new()
+var _last_view := Rect2()
+var _tints: Image
 var _draft: Draft
 var _split_hit := {}
 var _groups := []
@@ -39,6 +42,21 @@ var _selection_texture: ImageTexture
 @onready var _fill: ShaderMaterial = world.get_node("AreaFill").material_override
 
 func _ready() -> void:
+	%Subsets.multi_selected.connect(func(_item, _column, _selected_now): _subset_selection())
+	%Membership.item_selected.connect(func(i):
+		%subs._jump(i)
+		_subset_selection())
+	%SubsetStyle.item_selected.connect(_change_subset_style)
+	%SubsetReflect.pressed.connect(_reflect)
+	%AddSubset.pressed.connect(_change_membership.bind(true))
+	%RemoveSubset.pressed.connect(_change_membership.bind(false))
+	%ClearSubset.pressed.connect(_clear_subset_selection)
+	%Subset.get_popup().id_pressed.connect(func(id):
+		match id:
+			0, 1: _change_membership(id == 0)
+			2: _clear_subset_selection()
+			3: %Subset.get_popup().toggle_item_checked(3)
+	)
 	%Images.button_down.connect(_list_images)
 	%Images.item_selected.connect(func(i): _select_image(%Images.get_item_metadata(i)))
 	%Panels.tab_changed.connect(func(tab):
@@ -124,6 +142,10 @@ func _ready() -> void:
 	%Thicker.pressed.connect(_stroke.bind(1))
 	%Thinner.pressed.connect(_stroke.bind(-1))
 	%Display.get_popup().id_pressed.connect(func(id):
+		if id in [8, 9]:
+			%Display.get_popup().toggle_item_checked(id)
+			_subset_selection()
+			return
 		if id == 7:
 			%ShowBackground.button_pressed = not %ShowBackground.button_pressed
 			return
@@ -265,19 +287,23 @@ func _start_document(sketch: Sketch, title: String) -> void:
 	_title = title
 	%Title.text = title
 	document = sketch
+	%subs._setup(document, %PlanSymbols._styles)
+	%AreaPanel._copied = ""
+	if _area_colour >= 3:
+		_area_colour = 0
+		_colours._values.clear()
+		_fill.set_shader_parameter("colour_mode", 0)
+		for i in %Colour.get_popup().item_count:
+			%Colour.get_popup().set_item_checked(i, i == 0)
+	%PlanLabels._styles = %PlanSymbols._styles
+	%PlanLabels._outside.clear()
+	world._styles = %PlanSymbols._styles
+	%WriteTextDialog._styles = %PlanSymbols._styles
 	Elevation.derive(document)
 	_draft = null
 	_refresh_document()
 	if sketch.paths.size() and not world.get_node("Paths").mesh and not world.get_node("Centreline").mesh:
 		%ConnectiveVisible.button_pressed = true
-	var names := {}
-	for path in document.paths:
-		for subset in path._subsets:
-			names[subset] = true
-	%Subsets.clear()
-	for subset in names:
-		%Subsets.add_item(subset)
-	%Subsets.sort_items_by_text()
 
 func _refresh_document(tail_path: Sketch.Stroke = null) -> void:
 	_refresh_preview()
@@ -294,7 +320,8 @@ func _refresh_document(tail_path: Sketch.Stroke = null) -> void:
 	%PlanNodes._load_nodes(document.positions)
 	var rows := maxi(1, ceili(document.paths.size() / 256.0))
 	if not _mask or _mask.get_height() != rows:
-		_mask = Image.create(256, rows, false, Image.FORMAT_R8)
+		_tints = null
+		_mask = Image.create(256, rows, false, Image.FORMAT_RGBA8)
 		_selection_texture = ImageTexture.create_from_image(_mask)
 		world.get_node("Paths").material_override.set_shader_parameter("selection_mask", _selection_texture)
 	_clear_selection()
@@ -337,7 +364,7 @@ func _detail_preview(enabled: bool) -> void:
 	ink.set_shader_parameter("not_dotted", not enabled and %Display.get_popup().is_item_checked(4))
 	ink.set_shader_parameter("width_m", 0.0625 if enabled else %PlanNodes._width * 0.1)
 	if document:
-		world._rebuild(document, ["Paths"])
+		world._rebuild(document, ["Paths", "Centreline"])
 	%Update.get_popup().set_item_checked(3, enabled)
 	%InvisibleVisible.set_pressed_no_signal(not enabled)
 	%Display.get_popup().set_item_checked(2, not enabled)
@@ -347,11 +374,17 @@ func _detail_preview(enabled: bool) -> void:
 	%img._visibility()
 	%DrawingPreview.visible = not enabled
 	%PlanLabels._detail = enabled
+	if document:
+		_recolour()
+		if _area_colour == 1:
+			_refresh_fills()
 	%PlanLabels.queue_redraw()
 	%PlanSymbols.queue_redraw()
 	if enabled:
 		_end_stripes()
 		_clear_selection()
+	elif document:
+		_publish_selection()
 
 func _layers() -> Array[CheckBox]:
 	return [%CentrelineVisible, %ConnectiveVisible, %InvisibleVisible, %ShowNodes]
@@ -372,6 +405,9 @@ func _sync_layers() -> void:
 	if not document:
 		return
 	%PlanNodes._reset()
+	_recolour()
+	if _area_colour == 1:
+		_refresh_fills()
 	_collect_visible_nodes()
 	for id in _selected.duplicate():
 		if not _visible_path(document.paths[id]):
@@ -382,7 +418,7 @@ func _sync_layers() -> void:
 func _collect_visible_nodes() -> void:
 	var ids := {}
 	for path in document.paths:
-		if _visible_path(path):
+		if _visible_path(path) and %subs._matches(path):
 			ids[path.start] = true
 			ids[path.finish] = true
 	if _draft and not document.positions.has(_draft._start):
@@ -432,11 +468,55 @@ func _prepare_height_ramp() -> void:
 	_fill.set_shader_parameter("height_ramp", ramp)
 
 func _set_area_colour(mode: int) -> void:
+	if mode >= 3:
+		var origin: int = %PlanNodes._active
+		if origin < 0 and _selected:
+			origin = document.paths[_selected.back()].start
+		if origin < 0:
+			%Status.text = "Select a path or node to measure from."
+			return
+		_colours._proximity(document, origin, mode == 4)
 	_area_colour = mode
-	for i in 3:
-		%Colour.get_popup().set_item_checked(i, i == mode)
-	_fill.set_shader_parameter("colour_mode", mode)
-	_show_areas(world.get_node("AreaFill").visible)
+	var menu: PopupMenu = %Colour.get_popup()
+	for i in menu.item_count:
+		menu.set_item_checked(i, menu.get_item_id(i) == mode)
+	_fill.set_shader_parameter("colour_mode", 1 if mode >= 3 else mode)
+	_recolour()
+	_refresh_fills()
+	_publish_selection()
+
+func _process(_delta: float) -> void:
+	if _area_colour != 1 or not document:
+		return
+	var view := _image_view()
+	if view != _last_view:
+		_last_view = view
+	elif view != _colours._view:
+		# Reuse the area walks and triangulations once the camera settles.
+		_recolour()
+		_refresh_fills()
+		_publish_selection()
+
+func _recolour() -> void:
+	if not _mask:
+		return
+	if _area_colour == 1:
+		_colours._height_range(document, _image_view(), func(path): return _visible_path(path) and %subs._matches(path))
+	_tints = null
+	%PlanLabels._outside.clear()
+	if _area_colour == 0 and %subs._included.is_empty():
+		return
+	_tints = Image.create(256, _mask.get_height(), false, Image.FORMAT_RGBA8)
+	_tints.fill(Color.BLACK)
+	for id in document.paths.size():
+		var path := document.paths[id]
+		if not %subs._matches(path):
+			%PlanLabels._outside[id] = true
+			_tints.set_pixel(id % 256, id >> 8, Color(0.4 if world._detail else 0.25, 0.6, 0.6, 0.9))
+		elif _area_colour:
+			var colour := _colours._path_colour(document, path, _area_colour, %PlanSymbols._styles)
+			if colour.a:
+				_tints.set_pixel(id % 256, id >> 8, Color(0.25, colour.r, colour.g, colour.b))
 
 func _stripe_areas() -> void:
 	if _areas.is_empty():
@@ -466,10 +546,12 @@ func _clear_areas() -> void:
 	%AreaKey.hide()
 
 func _refresh_fills() -> void:
+	for face in _areas:
+		_colours._face(face, _area_paths, _area_colour, %subs)
 	world.get_node("AreaFill").mesh = AreaFill._mesh(_areas)
 	if _areas:
-		%AreaKey/Low.text = "%.1f m" % (_areas.front().z * 0.1)
-		%AreaKey/High.text = "%.1f m" % (_areas.back().z * 0.1)
+		%AreaKey/Low.text = "%.1f m" % (_colours._low * 0.1)
+		%AreaKey/High.text = "%.1f m" % (_colours._high * 0.1)
 	_show_areas(world.get_node("AreaFill").visible)
 
 func _update_areas() -> void:
@@ -519,6 +601,9 @@ func _update_z() -> void:
 	if document:
 		Elevation.derive(document)
 		world.display(document)
+		_recolour()
+		_refresh_fills()
+		_publish_selection()
 		%Status.text = "Updated Node Z for %d of %d nodes" % [document.heights.size(), document.positions.size()]
 
 func _clear_selection() -> void:
@@ -542,6 +627,8 @@ func _publish_selection() -> void:
 	%Component.disabled = _selected.is_empty() or _draft != null
 	%Reflect.disabled = _draft != null or _selected.size() != 1 or not _groups.is_empty() \
 			or document.paths[_selected[0]].style == "centreline" or not _deletable(document.paths[_selected[0]])
+	%SubsetReflect.disabled = %Reflect.disabled
+	_membership_controls()
 	%Action.get_popup().set_item_disabled(4, %Reflect.disabled)
 	%Fuse.disabled = %Component.disabled
 	%Action.get_popup().set_item_disabled(2, %Fuse.disabled)
@@ -560,7 +647,10 @@ func _publish_selection() -> void:
 	ink.set_shader_parameter("selected_path", _selected.back() if _selected else -1)
 	var endpoints := {}
 	if _mask:
-		_mask.fill(Color.BLACK)
+		if _tints:
+			_mask.copy_from(_tints)
+		else:
+			_mask.fill(Color.BLACK)
 		for id in _selected:
 			_mask.set_pixel(id % 256, id >> 8, Color.WHITE)
 			var path := document.paths[id]
@@ -571,9 +661,7 @@ func _publish_selection() -> void:
 					endpoints[node] = Color.MAGENTA
 		if _selected_area >= 0:
 			var face: Dictionary = _areas[_selected_area]
-			var members := {}
-			for edge in face.walk + face.roots:
-				members[_area_paths[absi(edge) - 1]] = true
+			var members := _area_members(face)
 			for id in document.paths.size():
 				if members.has(document.paths[id]):
 					_mask.set_pixel(id % 256, id >> 8, Color.WHITE)
@@ -653,7 +741,7 @@ func _inspect(event: InputEvent) -> void:
 
 func _node_info() -> void:
 	var id: int = %PlanNodes._active
-	if %Panels.current_tab != 1:
+	if %Panels.current_tab not in [0, 1]:
 		%Panels.current_tab = 2
 	if id < 0:
 		%PathInfo.text = "Off node. Release and Ctrl-click again to cycle."
@@ -671,11 +759,12 @@ func _pick_area(pixel: Vector2) -> void:
 	var hits: Array[int] = []
 	for i in _areas.size():
 		var face: Dictionary = _areas[i]
-		if face.bounds.has_point(point) and Geometry2D.is_point_in_polygon(point, face.points):
+		if face.get("_visible", true) and face.bounds.has_point(point) and Geometry2D.is_point_in_polygon(point, face.points):
 			hits.append(i)
 	if hits:
 		_selected_area = hits[(hits.find(previous) + 1) % hits.size()]
-		%Panels.current_tab = 2
+		if %Panels.current_tab != 0:
+			%Panels.current_tab = 2
 		_publish_selection()
 
 func _pick_path(pixel: Vector2, toggle: bool) -> void:
@@ -688,6 +777,8 @@ func _pick_path(pixel: Vector2, toggle: bool) -> void:
 	var candidates: Array[int] = []
 	for id in document.paths.size():
 		var path := document.paths[id]
+		if world._detail and id in %PlanLabels._outside:
+			continue
 		if %PlanSymbols._items.has(id) and %PlanSymbols._hit(id, point, tolerance):
 			candidates.append(id)
 			continue
@@ -703,7 +794,7 @@ func _pick_path(pixel: Vector2, toggle: bool) -> void:
 			if point.distance_squared_to(nearest) <= (tolerance + radius) ** 2:
 				candidates.append(id)
 				break
-	if %Panels.current_tab != 1:
+	if %Panels.current_tab not in [0, 1]:
 		%Panels.current_tab = 2
 	%PlanNodes._reset()
 	var previous := _last_toggle if toggle else _last_path
@@ -754,6 +845,8 @@ func _draw_click(point: Vector2, node: int, finish: bool, continuing: bool) -> v
 		if not path:
 			%Status.text = "Add another point before finishing this path."
 			return
+		if %Subset.get_popup().is_item_checked(3):
+			path._subsets = %subs._direct.duplicate()
 		var created: Array[int] = []
 		for id in [path.start, path.finish]:
 			if not document.positions.has(id) and not created.has(id):
@@ -863,14 +956,12 @@ func _rebuild_palette() -> void:
 
 func _symbol_library(directory: String) -> void:
 	%SymbolPanel._library(%PlanSymbols, directory)
-	_rebuild_palette()
-	%PlanSymbols._load_symbols(document)
+	%subs._setup(document, %PlanSymbols._styles)
+	_refresh_style()
 	_show_symbols()
 
 func _symbol_group(index: int) -> void:
-	%PlanSymbols._styles._active = %SymbolPanel._group.get_item_metadata(index)
-	_rebuild_palette()
-	%PlanSymbols._load_symbols(document)
+	_change_subset_style(index, true)
 	_show_symbols()
 
 func _change_symbols(key: String) -> void:
@@ -1207,6 +1298,7 @@ func _frame_transfer(copy: bool) -> void:
 		return
 	if copy:
 		panel._copied = text
+		_use_mapping(%subs._mappings(text))
 	_set_signal("frame", parsed.z, text)
 	panel._open(panel._id, panel._path)
 	if %img._frames.has(panel._path):
@@ -1231,6 +1323,9 @@ func _apply_signal(id: int, kind: String, z: float, frame: String) -> void:
 	path._frame_xml = frame
 	path._elevation_path = kind == "elev"
 	%img._index(document)
+	if frame or %AreaPanel.visible:
+		%subs._build(document)
+		_list_images()
 	if _selected.size() == 1 and _selected[0] == id and not %AreaSignal.disabled:
 		if %AreaPanel.visible or (kind and %NonConnective.visible):
 			_show_signal()
@@ -1256,7 +1351,22 @@ func _image_commands() -> void:
 	%Action.get_popup().set_item_disabled(7, %ShiftGround.disabled)
 	%Action.get_popup().set_item_disabled(8, %AddImage.disabled)
 
+func _use_mapping(mapping: Dictionary) -> void:
+	if %subs._mapping == mapping:
+		return
+	%subs._mapping = mapping
+	%PlanSymbols._styles._mapping = mapping
+	%subs._build(document)
+	_refresh_style()
+
 func _select_image(path: Sketch.Stroke) -> void:
+	if path in %img._colour_frames:
+		_commit_subtype()
+		_clear_selection()
+		_use_mapping(%img._colour_frames[path])
+		_selected.append(document.paths.find(path))
+		_publish_selection()
+		return
 	%img._display(path)
 	if not %img._loaded:
 		%Status.text = "Image unavailable. Check the frame’s sfsketch path."
@@ -1315,3 +1425,118 @@ func _position_image(scan: Scan, guide: int) -> void:
 	scan._position(document, edit, document.paths.find(%img._active), guide, %Motion.get_popup().is_item_checked(0))
 	_commit_topology("Shift Ground", edit)
 	_list_images()
+
+func _change_subset_style(index: int, from_symbols := false) -> void:
+	_commit_subtype()
+	if not from_symbols:
+		_clear_selection()
+	var styles = %PlanSymbols._styles
+	styles._active = styles._choices[index]
+	%SubsetStyle.select(index)
+	%SymbolPanel._group.select(index)
+	%subs._build(document)
+	_refresh_style()
+
+func _refresh_style() -> void:
+	_rebuild_palette()
+	%PlanSymbols._load_symbols(document)
+	%PlanLabels._load_labels(document)
+	if world._detail:
+		world._rebuild(document, ["Paths", "Centreline"])
+	_subset_selection()
+
+func _clear_subset_selection() -> void:
+	%Subsets.deselect_all()
+	_subset_selection()
+
+func _subset_selection() -> void:
+	if not document or %subs._building:
+		return
+	var popup: PopupMenu = %Display.get_popup()
+	%subs._read_selection(popup.is_item_checked(8), popup.is_item_checked(9))
+	_recolour()
+	_collect_visible_nodes()
+	_refresh_fills()
+	_publish_selection()
+
+func _area_members(face: Dictionary) -> Dictionary:
+	if face.has("_members") and _area_paths == document.paths:
+		return face._members
+	var members := {}
+	for edge in face.walk + face.roots:
+		members[_area_paths[absi(edge) - 1]] = true
+	# Follow Connectives away from the angle until the next wall junction.
+	var links := Topology._incident(document)
+	var pending := []
+	for edge in face.roots:
+		var root := _area_paths[absi(edge) - 1]
+		pending.append(root)
+	while pending:
+		var path: Sketch.Stroke = pending.pop_back()
+		for node in [path.start, path.finish]:
+			var ids: Array = links.get(node, [])
+			if ids.any(func(i): return document.paths[i].style not in ["connective", "centreline"]):
+				continue
+			for id in ids:
+				var p := document.paths[id]
+				if p.style == "connective" and p._area_signal != "dropdown" and not members.has(p):
+					members[p] = true
+					pending.append(p)
+	if _area_paths == document.paths:
+		face._members = members
+	return members
+
+func _membership_targets() -> Array:
+	if _selected_area >= 0:
+		var members := _area_members(_areas[_selected_area])
+		return document.paths.filter(func(p): return members.has(p))
+	return _selected.map(func(id): return document.paths[id])
+
+func _membership_controls() -> void:
+	var paths := _membership_targets()
+	%subs._membership(paths)
+	var disabled: bool = _draft != null or %subs._direct.is_empty() or paths.is_empty()
+	%AddSubset.disabled = disabled
+	%RemoveSubset.disabled = disabled
+	%Subset.get_popup().set_item_disabled(0, disabled)
+	%Subset.get_popup().set_item_disabled(1, disabled)
+
+func _change_membership(add: bool) -> void:
+	if %AddSubset.disabled:
+		return
+	_commit_subtype()
+	var key: String = %subs._direct[0]
+	var before := {}
+	var after := {}
+	for path in _membership_targets():
+		if path._subsets.has(key) == add:
+			continue
+		before[path] = path._subsets
+		var tags: PackedStringArray = path._subsets.duplicate()
+		if add:
+			tags.append(key)
+		else:
+			tags.remove_at(tags.find(key))
+		after[path] = tags
+	if not after:
+		return
+	_begin_edit("Add to Subset" if add else "Remove from Subset")
+	_history.add_do_method(_apply_membership.bind(after))
+	_history.add_undo_method(_apply_membership.bind(before))
+	_history.commit_action()
+
+func _apply_membership(changes: Dictionary) -> void:
+	for path in changes:
+		path._subsets = changes[path]
+	_clear_selection()
+	if %PlanSymbols._laid_out:
+		%PlanSymbols._load_symbols(document)
+	for id in document.paths.size():
+		var path := document.paths[id]
+		if changes.has(path) and path.style == "connective":
+			%PlanLabels._layout(id, path, path._label)
+			%PlanSymbols._layout(id, path)
+	if world._detail:
+		world._rebuild(document, ["Paths", "Centreline"])
+	_subset_selection()
+	_edit_status(false)

@@ -23,6 +23,8 @@ func read(filename: String) -> Sketch:
 				doc._original_z = doc.surveyed.duplicate()
 				error = ""
 				return doc
+			if xml.get_node_name() == "sketchsubset" and path and path._subsets:
+				path._xml.subset_ranges[-1].y = source.find(62, xml.get_node_offset()) + 1
 			if xml.get_node_name() == "pcarea" and path:
 				path._xml.area_end = source.find(62, xml.get_node_offset()) + 1
 			if xml.get_node_name() == "pcsymbol" and path and path._symbols:
@@ -119,10 +121,14 @@ func read(filename: String) -> Sketch:
 					path._elevation_path = path._area_signal == "elev"
 			"sketchsubset":
 				if path != null:
+					var start := source.find(60, xml.get_node_offset())
+					path._xml.get_or_add("subset_ranges", []).append(Vector2i(start, source.find(62, start) + 1))
 					path._subsets.append(xml.get_named_attribute_value_safe("subname").replace("&space;", " ").replace("&apostrophe;", "'"))
 			"cl_stations":
 				if path != null:
 					path._elevation_centreline = xml.has_attribute("elev")
+					if path._elevation_centreline:
+						path._xml.elev = xml.get_named_attribute_value("elev")
 					path.tail = xml.get_named_attribute_value_safe("tail")
 					path.head = xml.get_named_attribute_value_safe("head")
 			"pt":

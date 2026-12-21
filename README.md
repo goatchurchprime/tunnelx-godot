@@ -57,7 +57,7 @@ can create a separate node.
 | Write Text | Edit the label on one selected Connective |
 | Shift + right click | Select an area and cycle through overlapping areas |
 | Display → Stripe Areas | Hatch areas in blue and cyan until motion |
-| Colour → Default / Height / By Subset | Change the area fills without retracing |
+| Colour → Default / Height / Proximity / CNode Weights / By Subset | Change the path and area colours without retracing |
 | Display → Areas | Hide or show computed fills and the height scale |
 | Update Node Z | Recalculate node heights from the centreline |
 
@@ -156,6 +156,50 @@ ordinary node movement. Incomplete elevation structures are rejected.
 Each Fuse is one undoable edit. Undo also restores the guide, and another undo
 removes it if drawing it was the preceding edit. No operation runs Update Node Z.
 
+## Subsets and colours
+
+Open **subs**. The upper branches come from the selected subset style.
+Expand `_Unattributed_` for the drawing’s own names. Ctrl-click to select
+multiple branches. **Display → Transitive Subset** includes descendants
+by default. **Inverse Subset** reverses the match. Clear subset selection
+restores the full drawing. Other paths stay pale blue in the editor so
+you can still pick them. Detail Render omits them. Only nodes with matching
+paths and areas with a fully matching boundary are shown.
+
+Right-click a path, Ctrl-right-click further paths or Shift-right-click an
+area. The bottom list shows common memberships and marks partial ones with
+**Part**. Choose an entry to jump to it in the tree. **Add to Subset** and
+**Remove from Subset** use the first directly selected name in tree order.
+An area edit includes its connected Connectives. **Subset → Add new paths
+subset** assigns all directly selected names to new paths. Back undoes
+membership edits. Changes are written to the paths on Save As.
+
+On fishfacerazor3, choose **img → Subset colours 67** to load the drawing’s
+frame mapping. Return to **subs**, expand **visiblesets** and a colour to
+see its mapped names in parentheses. Choose **Update Areas** and **Colour →
+By Subset**. Choosing a mapping changes only the view. Editing a frame and
+pressing Copy also applies its mapping.
+
+The **subset style** selector uses selectable groups in the TunnelX
+fontcolours files. It refreshes the hierarchy, symbol buttons, Write Text
+styles, label sizes and Detail Render line weights. The editor retains its
+own stroke controls. Style changes discard the old symbol layout. Run
+Update Symbol Lay when ready. The style selector in Add symbols is linked
+to the same choice.
+
+The Colour menu provides five modes.
+
+- **Default** uses editing colours and pale grey fills.
+- **Height** rescales the depth palette to the mean endpoint heights of
+  visible paths after a pan or zoom. The footer shows the range in metres.
+- **Proximity** uses shortest paths from the selected node or path start,
+  with zero cost for dropdowns and ten times the length for Centrelines.
+- **CNode Weights** uses the squared ratio of the nearest survey station
+  distance to each node distance, capped at one. Select either distance mode
+  again after editing to recalculate from the new selection.
+- **By Subset** uses the first resolved path attribute for darker edges and
+  the last attribute shared by the reduced boundary for area fills.
+
 ## Labels and Write Text
 
 Right-click the text or its Connective to open **Write Text** automatically. To add
@@ -173,10 +217,10 @@ The arrow points straight to the finish, even if the path has bends. Box
 encloses the whole block. A line beginning with `%right%`, `%centre%`,
 `%center%` or `%left%` sets alignment for that and subsequent lines.
 
-The plan uses built-in sizes based on CUCC and TunnelX styles with system
-font fallbacks. Widths can differ from Java. Unknown styles retain their
-names and use the default size. The full external stylesheet system and
-typesetting commands for tables and scale bars are not implemented.
+The plan reads font settings from the selected style with system font
+fallbacks. Widths can differ from Java. Unknown styles retain their names
+and fall back to default. Typesetting commands for tables and scale bars
+are not implemented.
 Survey text is kept in the XML and excluded from label editing.
 
 ## Symbols
@@ -196,10 +240,10 @@ the drawing. Hover over a button to see its action, source group, subset,
 sketch files and scale.
 
 **Editor 1:1** uses the standard base250 symbol definitions in sketch units.
-Zoom never switches typesetting rules. Other groups preview symbol sizes only.
+Zoom never switches typesetting rules. Other groups use their own definitions.
 The choice belongs to this view and is never saved in the sketch. Group
 imports, upper subsets and nested symbol attributes are resolved for symbols.
-Custom poster styles, variable expansion and frame remapping are outside this preview.
+The loader resolves direct variable references. Nested poster composition and arbitrary expressions are outside this preview.
 
 ## Update Symbol Lay
 
@@ -253,9 +297,7 @@ Shift-right-click highlights the boundary walk and attached Connectives in magen
 The info tab shows the height, boundary count and shared subsets. Path editing
 commands remain inactive. Repeat to cycle from lower to higher passages.
 
-Default uses TunnelX’s translucent pale grey. Height cycles twice through
-the Java depth palette. By Subset uses the last standard planecolours name
-shared by all boundary paths. Unrecognised or custom styles fall back to grey.
+Height cycles twice through the Java depth palette.
 Display → Stripe Areas gives each area a different hatch angle. Stripes stay
 until the pointer moves over the drawing or you pan, zoom, fit or reset the
 view. Stroke >> and Stroke << also change the stripe spacing.
@@ -263,12 +305,11 @@ view. Stroke >> and Stroke << also change the stripe spacing.
 Invisible paths are always visible in the editor. Detail Render toggles a
 basic preview that hides Invisible paths, Connectives, node markers and drawing
 overlays. Esc or a drawing click returns to editing. The preview uses the
-current geometry and draws labels and symbols in black. It does not run layout.
-The path preview uses the standard base250 dimensions from fontcolours_b.xml.
+current geometry and the active style. It does not run layout.
+With base250 from fontcolours_b.xml the following conventions apply.
 Pitch Bound has continuous ink with repeated right-hand ticks. Ceiling Bound
 has a tick at the centre of each dash. Estimated Wall uses short black dashes.
-These dimensions are fixed in drawing coordinates while previewing. Other
-print styles and frame overrides are outside this preview.
+These dimensions are fixed in drawing coordinates while previewing.
 
 At a node, the walk turns from the incoming path to the next bounding path in
 angular order. It collects Connectives within that angle, regardless of where
@@ -277,8 +318,7 @@ Dead ends cancel on the way back. The exterior and rock areas are discarded.
 Pitch holes keep their outlines. A repeated bridge to an inner contour cancels
 under the even–odd fill rule.
 
-In Height mode the footer gives the low and high mean boundary heights in metres relative to
-the sketch offset. The mean includes one destination node per directed path in
+The area height includes one destination node per directed path in
 the reduced walk. A missing height contributes zero. Higher areas blend over lower
 ones, with path strokes visible over the fill. These are flat plan fills.
 
@@ -342,7 +382,9 @@ godot --headless --script tests/topology.gd -- res://tests/network.xml
 godot --headless --script tests/roundtrip.gd -- res://tests/network.xml
 godot --headless --script tests/labels.gd -- res://tests/network.xml
 godot --headless --script tests/labels.gd -- "$HOME/data/cuccexpo/drawings/290/fishfacerazor3.xml"
-# Symbol tests require the standard sibling TunnelX symbols folder.
+# Subset and symbol tests require the standard sibling TunnelX symbols folder.
+godot --headless --script tests/subsets.gd -- res://tests/network.xml
+godot --headless --script tests/subsets.gd -- "$HOME/data/cuccexpo/drawings/290/fishfacerazor3.xml"
 godot --headless --script tests/symbols.gd -- res://tests/network.xml
 godot --headless --script tests/symbols.gd -- "$HOME/data/cuccexpo/drawings/290/fishfacerazor3.xml"
 godot --headless --script tests/symbol_layout.gd -- res://tests/network.xml
