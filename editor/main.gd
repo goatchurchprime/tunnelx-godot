@@ -360,6 +360,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 func _detail_preview(enabled: bool) -> void:
 	world._detail = enabled
+	if enabled:
+		world._order_layers(_areas, _area_paths)
+	else:
+		world._layers.clear()
 	var ink: ShaderMaterial = world.get_node("Paths").material_override
 	ink.set_shader_parameter("not_dotted", not enabled and %Display.get_popup().is_item_checked(4))
 	ink.set_shader_parameter("width_m", 0.0625 if enabled else %PlanNodes._width * 0.1)
@@ -376,8 +380,7 @@ func _detail_preview(enabled: bool) -> void:
 	%PlanLabels._detail = enabled
 	if document:
 		_recolour()
-		if _area_colour == 1:
-			_refresh_fills()
+		_refresh_fills()
 	%PlanLabels.queue_redraw()
 	%PlanSymbols.queue_redraw()
 	if enabled:
@@ -504,7 +507,8 @@ func _recolour() -> void:
 		_colours._height_range(document, _image_view(), func(path): return _visible_path(path) and %subs._matches(path))
 	_tints = null
 	%PlanLabels._outside.clear()
-	if _area_colour == 0 and %subs._included.is_empty():
+	var tint_edges: bool = world._detail and _area_colour == 2
+	if not tint_edges and %subs._included.is_empty():
 		return
 	_tints = Image.create(256, _mask.get_height(), false, Image.FORMAT_RGBA8)
 	_tints.fill(Color.BLACK)
@@ -513,8 +517,8 @@ func _recolour() -> void:
 		if not %subs._matches(path):
 			%PlanLabels._outside[id] = true
 			_tints.set_pixel(id % 256, id >> 8, Color(0.4 if world._detail else 0.25, 0.6, 0.6, 0.9))
-		elif _area_colour:
-			var colour := _colours._path_colour(document, path, _area_colour, %PlanSymbols._styles)
+		elif tint_edges:
+			var colour := _colours._path_colour(path, %PlanSymbols._styles)
 			if colour.a:
 				_tints.set_pixel(id % 256, id >> 8, Color(0.25, colour.r, colour.g, colour.b))
 
@@ -539,6 +543,7 @@ func _show_areas(enabled: bool) -> void:
 
 func _clear_areas() -> void:
 	_areas.clear()
+	world._layers.clear()
 	_area_paths.clear()
 	_area_styles.clear()
 	_end_stripes()
@@ -548,7 +553,9 @@ func _clear_areas() -> void:
 func _refresh_fills() -> void:
 	for face in _areas:
 		_colours._face(face, _area_paths, _area_colour, %subs)
-	world.get_node("AreaFill").mesh = AreaFill._mesh(_areas)
+	world.get_node("AreaFill").mesh = AreaFill._mesh(_areas, world._detail)
+	if world._detail and world._order_layers(_areas, _area_paths):
+		world._rebuild(document, ["Paths", "Centreline"])
 	if _areas:
 		%AreaKey/Low.text = "%.1f m" % (_colours._low * 0.1)
 		%AreaKey/High.text = "%.1f m" % (_colours._high * 0.1)

@@ -27,6 +27,31 @@ const _DETAIL := {
 var _detail := false
 var _styles
 var bounds: AABB
+var _layers := {}
+
+# OneSketch paints the shadow at the first incident area. Ink waits for
+# both endpoints to complete, including all adjoining areas at a junction.
+func _order_layers(faces: Array, paths: Array) -> bool:
+	var nodes := {}
+	var layers := {}
+	var step := 1.0 / (faces.size() + 1.0)
+	for i in faces.size():
+		var face: Dictionary = faces[i]
+		for edge in face.walk:
+			var path = paths[absi(edge) - 1]
+			for node in [path.start, path.finish]:
+				var span: Vector2 = nodes.get(node, Vector2(i + 1, 0))
+				span.y = i + 1
+				nodes[node] = span
+			layers[path] = Vector2.ZERO
+	for path in layers:
+		var a: Vector2 = nodes[path.start]
+		var b: Vector2 = nodes[path.finish]
+		layers[path] = Vector2(minf(a.x, b.x) - 0.25, maxf(a.y, b.y) + 0.25) * step
+	if layers == _layers:
+		return false
+	_layers = layers
+	return true
 
 class Batch:
 	var _styles
@@ -37,6 +62,10 @@ class Batch:
 	var distances := PackedVector2Array()
 	var styles := PackedFloat32Array()
 	var indices := PackedInt32Array()
+	var _layers := {}
+	var _depths := PackedFloat32Array()
+	var _depth := 0.0
+	var _shadow := false
 
 	func add(path: Sketch.Stroke, start: float, finish: float, path_id: int) -> void:
 		var points := path.points
@@ -64,6 +93,12 @@ class Batch:
 				if boundary:
 					style[2] = gap + 1.0 if blank > 0 else 0.0
 					style[3] = 1.0 if blank > 0 else 0.0
+		var layers: Vector2 = _layers.get(path, Vector2.ZERO)
+		_depth = layers.y if layers.y else 0.000001
+		var shadow_width := float(rule.get("shadowstrokewidth", 0))
+		var shadow_colour := Color.TRANSPARENT
+		if layers.x and shadow_width > 0:
+			shadow_colour = _styles._colour(rule.get("shadowstrokecolour", ""), Color.TRANSPARENT)
 		var attributes := PackedFloat32Array([style[1] / unit, style[2] / unit, style[3] / unit, path_id])
 		# Java drawDottedPath starts the ceiling with half a blank, then
 		# alternates 2.5 units of ink and 1.0 blank. Ticks centre on the ink.
@@ -81,6 +116,13 @@ class Batch:
 			var along := (points[i] - points[i - 1]).normalized()
 			var span := Vector2(offset, distance - offset) * 0.1
 			var colour: Color = style[0]
+			if shadow_colour.a:
+				_shadow = true
+				_depth = layers.x
+				_segment(previous, next, along, span, shadow_colour,
+						PackedFloat32Array([shadow_width / unit, 0, 0, path_id]))
+				_shadow = false
+				_depth = layers.y
 			if _detail and boundary:
 				if ceiling:
 					# The stroke shader normally centres ink at distance zero.
@@ -107,6 +149,9 @@ class Batch:
 			directions.append(along)
 			distances.append(span)
 			styles.append_array(attributes)
+			if _detail:
+				_depths.append(_depth)
+				_depths.append(float(_shadow))
 		indices.append_array(PackedInt32Array([base, base+1, base+2, base+2, base+1, base+3]))
 
 	func apply(target: MeshInstance3D) -> void:
@@ -122,8 +167,11 @@ class Batch:
 		arrays[Mesh.ARRAY_CUSTOM0] = styles
 		arrays[Mesh.ARRAY_INDEX] = indices
 		var mesh := ArrayMesh.new()
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {},
-				Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
+		var flags := Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
+		if _detail:
+			arrays[Mesh.ARRAY_CUSTOM1] = _depths
+			flags |= Mesh.ARRAY_CUSTOM_RG_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, flags)
 		target.mesh = mesh
 
 static func _layer(style: String) -> String:
@@ -142,6 +190,8 @@ func _rebuild(doc: Sketch, layers: Array) -> void:
 		batches[layer] = Batch.new()
 		batches[layer]._detail = _detail
 		batches[layer]._styles = _styles
+		if _detail:
+			batches[layer]._layers = _layers
 	for path_id in doc.paths.size():
 		var path := doc.paths[path_id]
 		var batch: Batch = batches.get(_layer(path.style))

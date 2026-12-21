@@ -31,6 +31,15 @@ void vertex() {
 		mark = texelFetch(selection_mask, cell, 0);
 		active_path = active_path || mark.r > 0.5;
 	}
+	// Detail batches share the area shader's paint order. A shadow
+	// keeps its own colour even when its path is selected or tinted.
+	bool shadow = CUSTOM1.y > 0.5;
+	if (CUSTOM1.x > 0.0) {
+		clip.z = mix(CLIP_SPACE_FAR, 1.0, 0.01 + CUSTOM1.x * 0.09) * clip.w;
+	}
+	if (shadow) {
+		active_path = false;
+	}
 	float width_px = width_m * abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y * 0.5;
 	// Keep subpixel paths legible in the overview.
 	float radius = max(CUSTOM0.x * width_px * 0.5, active_path ? 1.0 : 0.5);
@@ -59,7 +68,7 @@ void vertex() {
 	POSITION = clip;
 	// The red channel reserves 1 for selection, 1/4 for a colour
 	// override and 2/5 for paths outside a detailed subset preview.
-	ink = active_path ? vec3(1.0, 0.0, 1.0) : (mark.r > 0.1 ? mark.gba : COLOR.rgb);
+	ink = active_path ? vec3(1.0, 0.0, 1.0) : (!shadow && mark.r > 0.1 && mark.r < 0.5 ? mark.gba : COLOR.rgb);
 	if (!active_path && mark.r > 0.35) {
 		POSITION = vec4(2.0, 2.0, 2.0, 1.0);
 	}

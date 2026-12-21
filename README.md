@@ -4,6 +4,7 @@ Open project.godot with Godot 4.7 and press F6 on editor/Main.tscn or F5 from an
 Choose a TunnelX sketch XML, drop one onto the window, or supply an absolute filename.
 
 ```sh
+godot --headless --import  # Once on a fresh checkout to import the editor icons
 godot --path . -- "$HOME/data/cuccexpo/drawings/290/fishfacerazor3.xml"
 ```
 
@@ -57,7 +58,7 @@ can create a separate node.
 | Write Text | Edit the label on one selected Connective |
 | Shift + right click | Select an area and cycle through overlapping areas |
 | Display → Stripe Areas | Hatch areas in blue and cyan until motion |
-| Colour → Default / Height / Proximity / CNode Weights / By Subset | Change the path and area colours without retracing |
+| Colour → Default / Height / Proximity / CNode Weights / By Subset | Change area colours and Detail Render ink without retracing |
 | Display → Areas | Hide or show computed fills and the height scale |
 | Update Node Z | Recalculate node heights from the centreline |
 
@@ -176,8 +177,8 @@ membership edits. Changes are written to the paths on Save As.
 
 On fishfacerazor3, choose **img → Subset colours 67** to load the drawing’s
 frame mapping. Return to **subs**, expand **visiblesets** and a colour to
-see its mapped names in parentheses. Choose **Update Areas** and **Colour →
-By Subset**. Choosing a mapping changes only the view. Editing a frame and
+see its mapped names in parentheses. Choose **Update Areas** and leave **Colour → Default** selected for
+coloured areas with the usual Detail Render ink. Choosing a mapping changes only the view. Editing a frame and
 pressing Copy also applies its mapping.
 
 The **subset style** selector uses selectable groups in the TunnelX
@@ -189,7 +190,8 @@ to the same choice.
 
 The Colour menu provides five modes.
 
-- **Default** uses editing colours and pale grey fills.
+- **Default** keeps the editor line colours and uses the shared subset fill,
+  normally pale grey until a mapping is applied.
 - **Height** rescales the depth palette to the mean endpoint heights of
   visible paths after a pan or zoom. The footer shows the range in metres.
 - **Proximity** uses shortest paths from the selected node or path start,
@@ -197,8 +199,14 @@ The Colour menu provides five modes.
 - **CNode Weights** uses the squared ratio of the nearest survey station
   distance to each node distance, capped at one. Select either distance mode
   again after editing to recalculate from the new selection.
-- **By Subset** uses the first resolved path attribute for darker edges and
-  the last attribute shared by the reduced boundary for area fills.
+- **By Subset** additionally tints edges in Detail Render using the first
+  resolved path attribute. Editor lines keep their line type colours.
+
+Detail Render uses the last attribute shared by the reduced boundary for
+the area mask and fill. Higher passages lighten lower ones through the
+style’s translucent mask. Styles such as baseBW4000 also draw a wide white
+stroke beneath walls and estimated walls. Shared junctions wait for their
+adjoining fills before the final ink is drawn.
 
 ## Labels and Write Text
 

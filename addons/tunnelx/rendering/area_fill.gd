@@ -105,14 +105,14 @@ static func _stripe_normal(index: int) -> Vector2:
 		step *= 0.5
 	return Vector2(sin(angle), -cos(angle))
 
-static func _mesh(faces: Array) -> ArrayMesh:
+static func _mesh(faces: Array, detail := false) -> ArrayMesh:
 	var vertices := PackedVector3Array()
 	var colours := PackedColorArray()
 	var depths := PackedVector2Array()
 	var stripes := PackedVector2Array()
 	for index in faces.size():
 		var face: Dictionary = faces[index]
-		if not face.get("_visible", true):
+		if not face.get("_visible", true) or (detail and face.effect != 0):
 			continue
 		var fraction := inverse_lerp(faces.front().z, faces.back().z, face.z) if faces.front().z != faces.back().z else 0.0
 		var colour: Color = face._colour if face.has("_colour") else _subset_colour(face.subsets)
@@ -123,11 +123,18 @@ static func _mesh(faces: Array) -> ArrayMesh:
 		var centre: Vector2 = (face.bounds.position.floor() + face.bounds.end.ceil()) * 0.5
 		if not face.has("triangles"):
 			face.triangles = _triangles(face.points)
-		for point in face.triangles:
-			vertices.append(Vector3(point.x, face.z, point.y) * 0.1)
-			colours.append(colour)
-			depths.append(Vector2(fraction, ramp))
-			stripes.append(Vector2(normal.dot(point - centre), face.effect))
+		# Java paints a translucent mask immediately before each quality fill.
+		# Use the area rank for depth so even equal-height crossings are ordered.
+		var depth := (index + 1.0) / (faces.size() + 1.0) if detail else fraction
+		var mask: Color = face.get("_mask_colour", Color.TRANSPARENT)
+		for undercoat in [true, false]:
+			if undercoat and (not detail or not mask.a):
+				continue
+			for point in face.triangles:
+				vertices.append(Vector3(point.x, face.z, point.y) * 0.1)
+				colours.append(mask if undercoat else colour)
+				depths.append(Vector2(depth, ramp))
+				stripes.append(Vector2(normal.dot(point - centre), -1 if undercoat else face.effect))
 	if vertices.is_empty():
 		return null
 	var arrays := []

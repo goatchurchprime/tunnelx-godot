@@ -84,20 +84,13 @@ static func _links(doc: Sketch) -> Dictionary:
 		links.get_or_add(p.finish, []).append([p.start, distance])
 	return links
 
-static func _ramp(fraction: float) -> Color:
-	return Color.from_hsv(0.6 * (1.0 - float(int(fraction * 400) % 200) / 200.0) + 0.06, 1, 1)
-
-func _path_colour(doc: Sketch, path: Sketch.Stroke, mode: int, styles) -> Color:
-	if mode == 2:
-		var attrs: Array = styles._attributes(path)
-		if attrs:
-			var colour: Color = styles._area_colour(attrs[0])
-			if colour.a:
-				return colour.darkened(0.3)
-	elif mode == 1 and doc.heights.has(path.start) and doc.heights.has(path.finish):
-		return _ramp(_height((doc.heights[path.start] + doc.heights[path.finish]) * 0.5))
-	elif mode >= 3 and path.start in _values and path.finish in _values:
-		return _ramp((_values[path.start] + _values[path.finish]) * 0.5)
+# Only OnePath.paintWquality honours the explicit By Subset edge override.
+func _path_colour(path: Sketch.Stroke, styles) -> Color:
+	var attrs: Array = styles._attributes(path)
+	if attrs:
+		var colour: Color = styles._area_colour(attrs[0])
+		if colour.a:
+			return colour.darkened(0.3)
 	return Color.TRANSPARENT
 
 func _face(face: Dictionary, paths: Array, mode: int, panel) -> void:
@@ -129,5 +122,7 @@ func _face(face: Dictionary, paths: Array, mode: int, panel) -> void:
 			total += _values[node]
 			count += 1
 	face.subsets = tags
-	face._colour = styles._area_colour(shared.back() if shared else "default")
+	var key: String = shared.back() if shared else "default"
+	face._colour = styles._area_colour(key)
+	face._mask_colour = styles._area_colour(key, "mask")
 	face._fraction = _height(face.z) if mode == 1 else (total / count if count else 0.0)

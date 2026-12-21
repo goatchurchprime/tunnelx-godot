@@ -20,14 +20,13 @@
 
 [ext_resource type="Script" path="res://editor/subsets.gd" id="13"]
 
+[ext_resource type="Theme" path="res://editor/Paper.tres" id="14"]
+
 [sub_resource type="QuadMesh" id="Page"]
 
 [sub_resource type="ShaderMaterial" id="ScanMaterial"]
 resource_local_to_scene = true
 shader = ExtResource("12")
-
-[sub_resource type="Theme" id="Compact"]
-default_font_size = 13
 
 [sub_resource type="ButtonGroup" id="Styles"]
 
@@ -42,7 +41,7 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-theme = SubResource("Compact")
+theme = ExtResource("14")
 theme_override_constants/separation = 0
 script = ExtResource("1")
 

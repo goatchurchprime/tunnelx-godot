@@ -127,4 +127,44 @@ func _run() -> void:
 		assert(pixels.get_pixelv(centre + Vector2i(x, 128)).is_equal_approx(Color.BLACK))
 		assert(pixels.get_pixelv(centre + Vector2i(x + 10, 128)).is_equal_approx(Color.WHITE))
 	print("Stroke rendering, boundary ticks, dash spacing and solid drawing preview passed")
+	await _crossing(world, camera, sketch, centre)
 	quit()
+
+func _crossing(world, camera, sketch, centre: Vector2i) -> void:
+	# Two separate passages cross in plan. The upper wall should erase
+	# a narrow strip of lower ink and the upper fill should lighten the rest.
+	var styles := preload("../addons/tunnelx/xml/symbol_styles.gd").new()
+	styles._groups["test"] = {"default": {"variables": {}, "lines": {"wall": {
+		"strokewidth": "7", "shadowstrokewidth": "14", "shadowstrokecolour": "#ffffffff"}}}}
+	styles._active = "test"
+	world._styles = styles
+	camera.size = root.size.y / 20.0
+	sketch.paths.clear()
+	var faces := []
+	for i in 2:
+		var wall := preload("../addons/tunnelx/document/sketch.gd").Stroke.new()
+		wall.style = "wall"
+		wall.start = i * 2
+		wall.finish = i * 2 + 1
+		var axis := Vector2.RIGHT if i == 0 else Vector2.DOWN
+		wall.points = PackedVector2Array([-axis * 80, axis * 80])
+		sketch.paths.append(wall)
+		var box := Rect2(-80, 0, 160, 80) if i == 0 else Rect2(0, -80, 80, 160)
+		faces.append({"walk": [i + 1], "bounds": box, "z": float(i), "effect": 0,
+			"points": PackedVector2Array([box.position, Vector2(box.end.x, box.position.y),
+				box.end, Vector2(box.position.x, box.end.y)]),
+			"_colour": Color(1, 0, 0, 0.5) if i == 0 else Color(0, 0, 1, 0.5),
+			"_mask_colour": Color(1, 1, 1, 0.5)})
+	world._order_layers(faces, sketch.paths)
+	world.display(sketch)
+	world.get_node("AreaFill").mesh = preload("../addons/tunnelx/rendering/area_fill.gd")._mesh(faces, true)
+	await RenderingServer.frame_post_draw
+	var image := root.get_texture().get_image()
+	assert(image.get_pixelv(centre).is_equal_approx(Color.BLACK))
+	assert(image.get_pixelv(centre + Vector2i(-10, 0)).is_equal_approx(Color.WHITE))
+	assert(image.get_pixelv(centre + Vector2i(-20, 0)).is_equal_approx(Color.BLACK))
+	var lower_ink := image.get_pixelv(centre + Vector2i(20, 0))
+	var overlap := image.get_pixelv(centre + Vector2i(20, 20))
+	assert(absf(lower_ink.r - 0.25) < 0.02 and absf(lower_ink.b - 0.75) < 0.02)
+	assert(absf(overlap.g - 0.375) < 0.02 and absf(overlap.b - 0.875) < 0.02)
+	print("Detail area mask, wall outline and crossing order passed")

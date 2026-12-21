@@ -56,11 +56,13 @@ func _read_styles(file: String) -> void:
 					var target: Dictionary = group.get_or_add(key, {"rules": {}, "labels": {}, "lines": {}, "variables": {}})
 					for table in ["rules", "labels", "lines", "variables"]:
 						target[table].merge(imported[key][table], true)
-					for field in ["upper", "area"]:
+					for field in ["upper", "area", "mask"]:
 						if imported[key].has(field):
 							target[field] = imported[key][field]
 			"subsetattr":
 				subset = group.get_or_add(attrs.name, {"rules": {}, "labels": {}, "lines": {}, "variables": {}})
+				if attrs.has("areamaskcolour"):
+					subset.mask = attrs.areamaskcolour
 				if attrs.has("areacolour"):
 					subset.area = attrs.areacolour
 				if attrs.has("uppersubset"):
@@ -129,19 +131,19 @@ func _attributes(path) -> Array:
 			result.append(key)
 	return result
 
-func _area_colour(key: String) -> Color:
+func _area_colour(key: String, field := "area") -> Color:
 	var group: Dictionary = _groups.get(_active, {})
 	var seen := {}
 	while key in group and key not in seen:
 		seen[key] = true
-		var value: String = group[key].get("area", "")
+		var value: String = group[key].get(field, "")
 		if value == "none":
 			return Color.TRANSPARENT
 		if value.begins_with("#"):
 			# TunnelX writes alpha before RGB.
 			return _colour(value, Color.TRANSPARENT)
 		key = group[key].get("upper", "")
-	return Color(0.8, 0.9, 0.9, 0.4)
+	return Color(0.8, 0.9, 0.9, 0.4) if field == "area" else Color(1, 1, 1, 0.55)
 
 func _label_names() -> Array:
 	var names := {}

@@ -7,7 +7,7 @@ uniform float stroke_width = 0.625;
 uniform sampler2D height_ramp : filter_nearest, repeat_disable;
 
 // Triangles are batched from low to high. Blend them in that order behind
-// the opaque path strokes, including where passages overlap in plan.
+// strokes in the editor. Detail strokes share this depth range.
 void vertex() {
 	vec4 clip = PROJECTION_MATRIX * MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
 	clip.z = mix(CLIP_SPACE_FAR, 1.0, 0.01 + UV.x * 0.09) * clip.w;
@@ -15,11 +15,10 @@ void vertex() {
 }
 
 void fragment() {
-	vec4 fill = vec4(0.8, 0.9, 0.9, 0.4);
-	if (colour_mode == 1) {
+	vec4 fill = COLOR;
+	// A negative effect marks the style's mask underneath the colour.
+	if (colour_mode == 1 && UV2.y >= 0.0 && COLOR.a > 0.0) {
 		fill = vec4(texture(height_ramp, vec2(mod(UV.y, 2.0), 0.5)).rgb, 96.0 / 255.0);
-	} else if (colour_mode == 2) {
-		fill = COLOR;
 	}
 	if (round(UV2.y) == 2.0) {
 		fill.a = 0.0;

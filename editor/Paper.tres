@@ -1,0 +1,192 @@
+[gd_resource type="Theme" format=3]
+
+[ext_resource type="Texture2D" path="res://editor/Down.svg" id="Down"]
+[ext_resource type="Texture2D" path="res://editor/Right.svg" id="Right"]
+
+[sub_resource type="StyleBoxFlat" id="Button"]
+content_margin_left = 5.0
+content_margin_top = 4.0
+content_margin_right = 5.0
+content_margin_bottom = 4.0
+bg_color = Color(0.973, 0.973, 0.973, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.675, 0.694, 0.714, 1)
+
+[sub_resource type="StyleBoxFlat" id="Disabled"]
+content_margin_left = 5.0
+content_margin_top = 4.0
+content_margin_right = 5.0
+content_margin_bottom = 4.0
+bg_color = Color(0.925, 0.925, 0.925, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.788, 0.804, 0.816, 1)
+
+[sub_resource type="StyleBoxFlat" id="Hover"]
+content_margin_left = 5.0
+content_margin_top = 4.0
+content_margin_right = 5.0
+content_margin_bottom = 4.0
+bg_color = Color(0.878, 0.937, 0.992, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.447, 0.588, 0.718, 1)
+
+[sub_resource type="StyleBoxFlat" id="Selected"]
+content_margin_left = 5.0
+content_margin_top = 4.0
+content_margin_right = 5.0
+content_margin_bottom = 4.0
+bg_color = Color(0.729, 0.843, 0.945, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.329, 0.486, 0.62, 1)
+
+[sub_resource type="StyleBoxFlat" id="Paper"]
+content_margin_left = 4.0
+content_margin_top = 4.0
+content_margin_right = 4.0
+content_margin_bottom = 4.0
+bg_color = Color(1.0, 1.0, 1.0, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.671, 0.698, 0.725, 1)
+
+[sub_resource type="StyleBoxFlat" id="Menu"]
+content_margin_left = 5.0
+content_margin_top = 4.0
+content_margin_right = 5.0
+content_margin_bottom = 4.0
+bg_color = Color(0.945, 0.945, 0.945, 1)
+
+[sub_resource type="StyleBoxFlat" id="Highlight"]
+content_margin_left = 0.0
+content_margin_top = 0.0
+content_margin_right = 0.0
+content_margin_bottom = 0.0
+bg_color = Color(0.765, 0.875, 0.976, 1)
+
+[sub_resource type="StyleBoxFlat" id="Over"]
+content_margin_left = 0.0
+content_margin_top = 0.0
+content_margin_right = 0.0
+content_margin_bottom = 0.0
+bg_color = Color(0.89, 0.941, 0.988, 1)
+
+[sub_resource type="StyleBoxFlat" id="Track"]
+content_margin_left = 5.0
+content_margin_top = 5.0
+content_margin_right = 5.0
+content_margin_bottom = 5.0
+bg_color = Color(0.898, 0.898, 0.898, 1)
+
+[sub_resource type="StyleBoxFlat" id="Thumb"]
+content_margin_left = 5.0
+content_margin_top = 5.0
+content_margin_right = 5.0
+content_margin_bottom = 5.0
+bg_color = Color(0.576, 0.616, 0.651, 1)
+
+[resource]
+default_font_size = 13
+Button/colors/font_color = Color(0.082, 0.098, 0.11, 1)
+Button/colors/font_hover_color = Color(0.082, 0.098, 0.11, 1)
+Button/colors/font_focus_color = Color(0.082, 0.098, 0.11, 1)
+Button/colors/font_pressed_color = Color(0.082, 0.098, 0.11, 1)
+Button/colors/font_hover_pressed_color = Color(0.082, 0.098, 0.11, 1)
+Button/colors/font_disabled_color = Color(0.471, 0.49, 0.51, 1)
+Button/styles/normal = SubResource("Button")
+Button/styles/disabled = SubResource("Disabled")
+Button/styles/pressed = SubResource("Selected")
+Button/styles/hover = SubResource("Hover")
+CheckBox/colors/font_color = Color(0.082, 0.098, 0.11, 1)
+CheckBox/colors/font_hover_color = Color(0.082, 0.098, 0.11, 1)
+CheckBox/colors/font_focus_color = Color(0.082, 0.098, 0.11, 1)
+CheckBox/colors/font_pressed_color = Color(0.082, 0.098, 0.11, 1)
+CheckBox/colors/font_hover_pressed_color = Color(0.082, 0.098, 0.11, 1)
+CheckBox/colors/font_disabled_color = Color(0.471, 0.49, 0.51, 1)
+CheckBox/colors/checkbox_checked_color = Color(0.208, 0.353, 0.467, 1)
+CheckBox/colors/checkbox_unchecked_color = Color(0.208, 0.353, 0.467, 1)
+CheckBox/styles/hover = SubResource("Over")
+CheckBox/styles/hover_pressed = SubResource("Highlight")
+MenuButton/colors/font_color = Color(0.082, 0.098, 0.11, 1)
+MenuButton/colors/font_hover_color = Color(0.082, 0.098, 0.11, 1)
+MenuButton/colors/font_focus_color = Color(0.082, 0.098, 0.11, 1)
+MenuButton/colors/font_pressed_color = Color(0.082, 0.098, 0.11, 1)
+MenuButton/colors/font_hover_pressed_color = Color(0.082, 0.098, 0.11, 1)
+MenuButton/colors/font_disabled_color = Color(0.471, 0.49, 0.51, 1)
+MenuButton/styles/normal = SubResource("Menu")
+MenuButton/styles/disabled = SubResource("Menu")
+MenuButton/styles/pressed = SubResource("Selected")
+MenuButton/styles/hover = SubResource("Hover")
+OptionButton/colors/font_color = Color(0.082, 0.098, 0.11, 1)
+OptionButton/colors/font_hover_color = Color(0.082, 0.098, 0.11, 1)
+OptionButton/colors/font_focus_color = Color(0.082, 0.098, 0.11, 1)
+OptionButton/colors/font_pressed_color = Color(0.082, 0.098, 0.11, 1)
+OptionButton/colors/font_hover_pressed_color = Color(0.082, 0.098, 0.11, 1)
+OptionButton/colors/font_disabled_color = Color(0.471, 0.49, 0.51, 1)
+OptionButton/styles/normal = SubResource("Button")
+OptionButton/styles/disabled = SubResource("Disabled")
+OptionButton/styles/pressed = SubResource("Selected")
+OptionButton/styles/hover = SubResource("Hover")
+Label/colors/font_color = Color(0.082, 0.098, 0.11, 1)
+TabContainer/colors/font_selected_color = Color(0.082, 0.098, 0.11, 1)
+TabContainer/colors/font_unselected_color = Color(0.082, 0.098, 0.11, 1)
+TabContainer/colors/font_hovered_color = Color(0.082, 0.098, 0.11, 1)
+TabContainer/styles/panel = SubResource("Paper")
+TabContainer/styles/tab_selected = SubResource("Paper")
+TabContainer/styles/tab_hovered = SubResource("Hover")
+TabContainer/styles/tab_unselected = SubResource("Disabled")
+TabContainer/styles/tabbar_background = SubResource("Menu")
+Tree/colors/font_color = Color(0.082, 0.098, 0.11, 1)
+Tree/colors/font_selected_color = Color(0.082, 0.098, 0.11, 1)
+Tree/colors/font_hovered_color = Color(0.082, 0.098, 0.11, 1)
+Tree/colors/font_hovered_selected_color = Color(0.082, 0.098, 0.11, 1)
+Tree/colors/font_hovered_dimmed_color = Color(0.082, 0.098, 0.11, 1)
+Tree/styles/panel = SubResource("Paper")
+Tree/styles/selected = SubResource("Highlight")
+Tree/styles/selected_focus = SubResource("Highlight")
+Tree/styles/hovered = SubResource("Over")
+Tree/styles/hovered_dimmed = SubResource("Over")
+Tree/styles/hovered_selected = SubResource("Highlight")
+Tree/styles/hovered_selected_focus = SubResource("Highlight")
+OptionButton/icons/arrow = ExtResource("Down")
+Tree/icons/arrow = ExtResource("Down")
+Tree/icons/arrow_collapsed = ExtResource("Right")
+LineEdit/colors/font_color = Color(0.082, 0.098, 0.11, 1)
+LineEdit/colors/caret_color = Color(0.082, 0.098, 0.11, 1)
+LineEdit/colors/font_selected_color = Color(0.082, 0.098, 0.11, 1)
+LineEdit/colors/font_readonly_color = Color(0.345, 0.365, 0.384, 1)
+LineEdit/colors/font_uneditable_color = Color(0.345, 0.365, 0.384, 1)
+LineEdit/colors/font_placeholder_color = Color(0.345, 0.365, 0.384, 1)
+LineEdit/colors/selection_color = Color(0.729, 0.843, 0.945, 1)
+LineEdit/styles/normal = SubResource("Paper")
+LineEdit/styles/read_only = SubResource("Disabled")
+TextEdit/colors/font_color = Color(0.082, 0.098, 0.11, 1)
+TextEdit/colors/caret_color = Color(0.082, 0.098, 0.11, 1)
+TextEdit/colors/font_selected_color = Color(0.082, 0.098, 0.11, 1)
+TextEdit/colors/font_readonly_color = Color(0.345, 0.365, 0.384, 1)
+TextEdit/colors/font_uneditable_color = Color(0.345, 0.365, 0.384, 1)
+TextEdit/colors/font_placeholder_color = Color(0.345, 0.365, 0.384, 1)
+TextEdit/colors/selection_color = Color(0.729, 0.843, 0.945, 1)
+TextEdit/styles/normal = SubResource("Paper")
+TextEdit/styles/read_only = SubResource("Disabled")
+VScrollBar/styles/scroll = SubResource("Track")
+VScrollBar/styles/grabber = SubResource("Thumb")
+VScrollBar/styles/grabber_highlight = SubResource("Thumb")
+VScrollBar/styles/grabber_pressed = SubResource("Thumb")
+HScrollBar/styles/scroll = SubResource("Track")
+HScrollBar/styles/grabber = SubResource("Thumb")
+HScrollBar/styles/grabber_highlight = SubResource("Thumb")
+HScrollBar/styles/grabber_pressed = SubResource("Thumb")
