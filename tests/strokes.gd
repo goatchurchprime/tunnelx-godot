@@ -57,7 +57,7 @@ func _run() -> void:
 	assert(pixels.get_pixelv(centre + Vector2i(-200, 103)).is_equal_approx(Color.MAGENTA))
 	assert(pixels.get_pixelv(centre + Vector2i(-200, 105)).is_equal_approx(Color.WHITE))
 	assert(pixels.get_pixelv(centre + Vector2i(-176, 100)).is_equal_approx(Color.WHITE))
-	# Swap the selected estimated wall for a live draft and compare all pixels.
+	# Drafts stay solid at Detail width across both fixed and moving segments.
 	var preview := preload("res://editor/drawing_preview.gd").new()
 	view.add_child(preview)
 	preview.material_override = ink
@@ -67,7 +67,9 @@ func _run() -> void:
 	world.display(sketch)
 	await RenderingServer.frame_post_draw
 	var draft_pixels := root.get_texture().get_image()
-	assert(draft_pixels.get_data() == pixels.get_data())
+	for x in range(-198, 199):
+		assert(draft_pixels.get_pixelv(centre + Vector2i(x, 100)).is_equal_approx(Color.MAGENTA))
+	assert(draft_pixels.get_pixelv(centre + Vector2i(-180, 103)).is_equal_approx(Color.WHITE))
 	preview.mesh = null
 	sketch.paths.clear()
 	var pitch := wall
@@ -96,7 +98,14 @@ func _run() -> void:
 	sketch.paths[0].points = PackedVector2Array([Vector2.ZERO])
 	world.display(sketch)
 	await RenderingServer.frame_post_draw
-	assert(root.get_texture().get_image().get_data() == pixels.get_data())
+	draft_pixels = root.get_texture().get_image()
+	for x in range(-318, 319):
+		assert(draft_pixels.get_pixelv(centre + Vector2i(x, -80)).is_equal_approx(Color.MAGENTA))
+	assert(draft_pixels.get_pixelv(centre + Vector2i(0, -45)).is_equal_approx(Color.WHITE))
+	for style in ["ceilingbound", "connective", "wall"]:
+		preview._render(pitch.points.slice(0, 2), style)
+		await RenderingServer.frame_post_draw
+		assert(root.get_texture().get_image().get_data() == draft_pixels.get_data())
 	preview.mesh = null
 	sketch.paths[0] = pitch
 	ink.set_shader_parameter("selected_path", -1)
@@ -117,5 +126,5 @@ func _run() -> void:
 	for x in range(-300, 301, 20):
 		assert(pixels.get_pixelv(centre + Vector2i(x, 128)).is_equal_approx(Color.BLACK))
 		assert(pixels.get_pixelv(centre + Vector2i(x + 10, 128)).is_equal_approx(Color.WHITE))
-	print("Stroke rendering, boundary ticks, dash spacing and preview parity passed")
+	print("Stroke rendering, boundary ticks, dash spacing and solid drawing preview passed")
 	quit()

@@ -301,7 +301,8 @@ pitch and ceiling boundaries purple and cyan, Centrelines red, Invisible
 paths green and Connectives yellow-green. Connectives are visible by default.
 Estimated Wall, Pitch Bound, Ceiling Bound and Connectives start dashed.
 Display → Not dotted makes them solid in the editor. Dashes continue around
-bends and scale with stroke width. A selected or unfinished Pitch Bound or
+bends and scale with stroke width. While drawing, the whole unfinished path
+uses a solid magenta Detail line. A finished, selected Pitch Bound or
 Ceiling Bound has one magenta tick on the right at the end of its first
 segment. Reflect reverses the tick direction. The scale bar measures projected distance.
 
