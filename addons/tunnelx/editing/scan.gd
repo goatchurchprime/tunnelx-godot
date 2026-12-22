@@ -9,10 +9,9 @@ var _angle := 0.0
 var _down := 1.0
 var _pixels := Vector2.ZERO
 
-# Java reads sketchLocOffset as floats, but keeps the frame translation
-# in doubles. Subtract before converting local coordinates to Vector2.
-static func _offset(doc: Sketch) -> Vector2:
-	return Vector2(doc.offset[0], -doc.offset[1]) if doc.offset.size() >= 2 else Vector2.ZERO
+# Keep projected coordinates as doubles. Only local differences fit Vector2.
+static func _offset(doc: Sketch) -> PackedFloat64Array:
+	return PackedFloat64Array([doc.offset[0], -doc.offset[1]]) if doc.offset.size() >= 2 else PackedFloat64Array([0, 0])
 
 func _read(doc: Sketch, path: Sketch.Stroke) -> bool:
 	var xml := XMLParser.new()
@@ -24,8 +23,8 @@ func _read(doc: Sketch, path: Sketch.Stroke) -> bool:
 	if _name.get_extension().to_lower() not in ["jpg", "jpeg", "png", "webp", "bmp"] or xml.get_named_attribute_value_safe("sfelevvertplane"):
 		return false
 	var offset := _offset(doc)
-	_origin = Vector2((xml.get_named_attribute_value_safe("sfxtrans").to_float() - offset.x) * 10.0,
-			(xml.get_named_attribute_value_safe("sfytrans").to_float() - offset.y) * 10.0)
+	_origin = Vector2((xml.get_named_attribute_value_safe("sfxtrans").to_float() - offset[0]) * 10.0,
+			(xml.get_named_attribute_value_safe("sfytrans").to_float() - offset[1]) * 10.0)
 	_angle = -deg_to_rad(xml.get_named_attribute_value_safe("sfrotatedeg").to_float())
 	_down = xml.get_named_attribute_value_safe("sfscaledown").to_float()
 	_pixels = Vector2(xml.get_named_attribute_value_safe("sfpixwidth").to_int(),
@@ -104,7 +103,7 @@ func _shift(points: PackedVector2Array) -> bool:
 func _write(doc: Sketch, text: String) -> String:
 	var offset := _offset(doc)
 	var fields := {
-		"sfxtrans": offset.x + _origin.x / 10.0, "sfytrans": offset.y + _origin.y / 10.0,
+		"sfxtrans": offset[0] + _origin.x / 10.0, "sfytrans": offset[1] + _origin.y / 10.0,
 		"sfscaledown": _down, "sfrotatedeg": -rad_to_deg(_angle),
 		"sfpixwidth": int(_pixels.x), "sfpixheight": int(_pixels.y),
 	}

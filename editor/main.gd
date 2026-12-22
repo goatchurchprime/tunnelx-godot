@@ -1255,6 +1255,8 @@ func _apply_topology(edit: Topology, forward: bool, selection: Array[int], cycle
 			%img._active = following[id]
 			break
 	edit._apply(document, forward)
+	if edit._added and edit._added[0].style == "centreline":
+		%subs._build(document)
 	_refresh_document()
 	_selected.assign(selection)
 	if not cycle.is_empty():

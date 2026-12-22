@@ -27,8 +27,8 @@ func _run() -> void:
 		print("Local image references resolved ", found, " / ", panel._frames.size())
 		var frame = panel._frames.keys()[0]
 		var scan: Scan = panel._frames[frame]
-		# Java's pframesketchtrans, independent of the old path rectangle.
-		assert(scan._origin.distance_to(Vector2(1630.48177, -1437.74434)) < 0.001)
+		# Subtract the XML doubles before narrowing to local coordinates.
+		assert(scan._origin.distance_to(Vector2(1630.50677, -1437.74434)) < 0.001)
 		assert(scan._name.ends_with("2007#40/plan2.JPG"))
 		if not scan._resolve(panel._directory):
 			print("Fishface scan unavailable locally")

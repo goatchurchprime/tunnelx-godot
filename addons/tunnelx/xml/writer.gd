@@ -4,7 +4,7 @@ const Sketch = preload("../document/sketch.gd")
 const HEADER = """<?xml version='1.0' encoding='us-ascii'?>
 
 <tunnelxml tunnelversion="TunnelX Godot" tunnelproject="" tunneluser="" tunneldate="">
-<sketch splined="0" locoffsetx="0" locoffsety="0" locoffsetz="0" realpaperscale="1.0">
+<sketch splined="0" locoffsetx="%s" locoffsety="%s" locoffsetz="%s" realpaperscale="1.0">
 	"""
 const FOOTER = "\n</sketch>\n</tunnelxml>\n"
 
@@ -26,7 +26,24 @@ static func _save(doc: Sketch, filename: String) -> Error:
 
 static func _encode(doc: Sketch) -> PackedByteArray:
 	var imported := not doc._source.is_empty()
-	var bytes := doc._source.slice(0, doc._header_end) if imported else HEADER.to_utf8_buffer()
+	var origin := ["0", "0", "0"]
+	for axis in mini(3, doc.offset.size()):
+		origin[axis] = String.num(doc.offset[axis], 14)
+	var bytes := doc._source.slice(0, doc._header_end) if imported else (HEADER % origin).to_utf8_buffer()
+	if imported and doc.offset.size() == 3:
+		# A survey-only sketch may be saved before importing its first legs.
+		# Preserve the exact spelling of every unchanged header attribute.
+		var header := bytes.get_string_from_utf8()
+		for i in 3:
+			var key := "locoffset" + "xyz"[i]
+			var pattern := RegEx.create_from_string("\\b" + key + """\\s*=\\s*["']([^"']*)["']""")
+			var found := pattern.search(header)
+			if found and found.get_string(1).to_float() != doc.offset[i]:
+				header = header.left(found.get_start(1)) + origin[i] + header.substr(found.get_end(1))
+				bytes = header.to_utf8_buffer()
+			elif not found and doc.offset[i] != 0:
+				header = header.insert(header.find("<sketch") + 7, ' %s="%s"' % [key, origin[i]])
+				bytes = header.to_utf8_buffer()
 	for i in doc.paths.size():
 		var path := doc.paths[i]
 		var xml := path._xml
@@ -54,12 +71,17 @@ static func _path_bytes(doc: Sketch, path: Sketch.Stroke) -> PackedByteArray:
 		var body := doc._source.find(62, xml.begin) + 1
 		bytes.append_array(_with_codes(doc, path, body, xml.first_point))
 	else:
-		bytes.append_array(_with_codes(doc, path, 0, 0))
+		if path.style == "centreline" and path.tail and path.head:
+			var stations := '<pathcodes><cl_stations tail="%s" head="%s"/><pctext style="" nodeposxrel="-1.0" nodeposyrel="-1.0"></pctext></pathcodes>' % [
+				_escape(path.tail), _escape(path.head)]
+			bytes.append_array(("\n\t\t" + stations).to_utf8_buffer())
+		else:
+			bytes.append_array(_with_codes(doc, path, 0, 0))
 		bytes.append_array("\n\t\t".to_utf8_buffer())
 	var lines := PackedStringArray()
 	if not xml:
 		for name in path._subsets:
-			var encoded := name.xml_escape(true).replace(" ", "&space;").replace("&apos;", "&apostrophe;")
+			var encoded := _escape(name)
 			lines.append('<sketchsubset subname="%s"/>' % encoded)
 	for i in path.points.size():
 		var point := path.points[i]
@@ -73,11 +95,15 @@ static func _path_bytes(doc: Sketch, path: Sketch.Stroke) -> PackedByteArray:
 	return bytes
 
 # TunnelX splits XML tokens at whitespace and uses its own named escapes.
-static func _text_element(label: Dictionary) -> PackedByteArray:
-	if label.is_empty():
-		return PackedByteArray()
+static func _escape(value: String) -> String:
+	# A whole survey may contain millions of characters. Bound the cost
+	# of string concatenation while escaping each chunk.
+	var parts := PackedStringArray()
 	var text := ""
-	for c in label.text:
+	for c in value:
+		if text.length() > 2048:
+			parts.append(text)
+			text = ""
 		match c:
 			" ": text += "&space;"
 			"\n": text += "&newline;"
@@ -93,6 +119,13 @@ static func _text_element(label: Dictionary) -> PackedByteArray:
 					text += "&#%d;" % code
 				else:
 					text += c.xml_escape(true)
+	parts.append(text)
+	return "".join(parts)
+
+static func _text_element(label: Dictionary) -> PackedByteArray:
+	if label.is_empty():
+		return PackedByteArray()
+	var text := _escape(label.text)
 	return ('<pctext style="%s" nodeposxrel="%s" nodeposyrel="%s" arrowpres="%d" boxpres="%d">%s</pctext>' % [
 		label.style.xml_escape(true), str(label.x), str(label.y), int(label.arrow), int(label.box), text]).to_utf8_buffer()
 
@@ -138,7 +171,7 @@ static func _with_codes(doc: Sketch, path: Sketch.Stroke, start: int, end: int) 
 			edits.append([spans[i].x, spans[i].y, PackedByteArray()])
 		var tags := ""
 		for name in path._subsets:
-			var encoded := name.xml_escape(true).replace(" ", "&space;").replace("&apos;", "&apostrophe;")
+			var encoded := _escape(name)
 			tags += '<sketchsubset subname="%s"/>\n\t\t' % encoded
 		if tags:
 			edits.append([xml.first_point, xml.first_point, tags.to_utf8_buffer()])

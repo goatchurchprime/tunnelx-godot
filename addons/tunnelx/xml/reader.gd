@@ -125,14 +125,14 @@ func read(filename: String) -> Sketch:
 				if path != null:
 					var start := source.find(60, xml.get_node_offset())
 					path._xml.get_or_add("subset_ranges", []).append(Vector2i(start, source.find(62, start) + 1))
-					path._subsets.append(xml.get_named_attribute_value_safe("subname").replace("&space;", " ").replace("&apostrophe;", "'"))
+					path._subsets.append(_attribute_text(xml.get_named_attribute_value_safe("subname")))
 			"cl_stations":
 				if path != null:
 					path._elevation_centreline = xml.has_attribute("elev")
 					if path._elevation_centreline:
 						path._xml.elev = xml.get_named_attribute_value("elev")
-					path.tail = xml.get_named_attribute_value_safe("tail")
-					path.head = xml.get_named_attribute_value_safe("head")
+					path.tail = _attribute_text(xml.get_named_attribute_value_safe("tail"))
+					path.head = _attribute_text(xml.get_named_attribute_value_safe("head"))
 			"pt":
 				if path == null:
 					continue
@@ -174,3 +174,9 @@ static func _frame_text(raw: String) -> String:
 			text += "\n " + attr.get_string()
 	var body := raw.substr(end + 1).trim_suffix("</pcarea>").strip_edges().replace("\r\n", "\n")
 	return text + ">\n" + (body + "\n" if body else "") + "</sketchframe>"
+
+
+# XMLParser already unescapes standard XML entities in attributes.
+static func _attribute_text(value: String) -> String:
+	return value.replace("&space;", " ").replace("&tab;", "\t").replace("&newline;", "\n") \
+		.replace("&apostrophe;", "'").replace("&backslash;", "\\")

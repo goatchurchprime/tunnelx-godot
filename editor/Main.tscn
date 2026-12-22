@@ -22,6 +22,8 @@
 
 [ext_resource type="Theme" path="res://editor/Paper.tres" id="14"]
 
+[ext_resource type="Script" path="res://editor/survex.gd" id="15"]
+
 [sub_resource type="QuadMesh" id="Page"]
 
 [sub_resource type="ShaderMaterial" id="ScanMaterial"]
@@ -164,9 +166,40 @@ popup/item_4/id = 4
 [node name="Import" type="MenuButton" parent="Menus" unique_id=132349512]
 unique_name_in_owner = true
 layout_mode = 2
-tooltip_text = "Unavailable in the viewer"
-disabled = true
 text = "Import"
+script = ExtResource("15")
+item_count = 6
+popup/item_0/text = "Import Survex File"
+popup/item_0/id = 0
+popup/item_1/text = "Import Centreline"
+popup/item_1/id = 1
+popup/item_2/text = "Include splays"
+popup/item_2/id = 2
+popup/item_2/checkable = 1
+popup/item_3/text = "*title Subsets"
+popup/item_3/id = 3
+popup/item_3/checkable = 1
+popup/item_3/checked = true
+popup/item_4/text = "*date Subsets"
+popup/item_4/id = 4
+popup/item_4/checkable = 1
+popup/item_5/text = "Locate cavern…"
+popup/item_5/id = 5
+
+[node name="Open" type="FileDialog" parent="Menus/Import"]
+title = "Import Survex File"
+file_mode = 0
+access = 2
+filters = PackedStringArray("*.svx ; Survex survey")
+
+[node name="Executable" type="FileDialog" parent="Menus/Import"]
+title = "Locate the Survex cavern executable"
+file_mode = 0
+access = 2
+
+[node name="Report" type="AcceptDialog" parent="Menus/Import"]
+title = "Import Centreline"
+dialog_autowrap = true
 
 [node name="Colour" type="MenuButton" parent="Menus" unique_id=1478399731]
 unique_name_in_owner = true
