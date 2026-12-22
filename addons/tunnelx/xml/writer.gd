@@ -31,7 +31,7 @@ static func _encode(doc: Sketch) -> PackedByteArray:
 		var path := doc.paths[i]
 		var xml := path._xml
 		if i > 0:
-			if xml and xml.gap < xml.begin:
+			if xml:
 				bytes.append_array(doc._source.slice(xml.gap, xml.begin))
 			else:
 				bytes.append_array("\n\t".to_utf8_buffer())

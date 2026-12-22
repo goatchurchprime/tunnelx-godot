@@ -19,6 +19,15 @@ func _run() -> void:
 	dialog.hide()
 	dialog.file_selected.emit(target)
 	assert(FileAccess.get_file_as_bytes(target) == FileAccess.get_file_as_bytes(args[0]))
+	# Short whitespace gaps and adjacent elements are both legal.
+	var compact := "<tunnelxml><sketch>"
+	var stroke := '<skpath from="0" to="1" linestyle="wall"><pt X="0" Y="0"/><pt X="1" Y="1"/></skpath>'
+	compact += stroke + "\n\t" + stroke + stroke + "</sketch></tunnelxml>"
+	var sample := FileAccess.open("user://compact.xml", FileAccess.WRITE)
+	sample.store_string(compact)
+	sample.close()
+	var parsed = Reader.new().read("user://compact.xml")
+	assert(scene.Writer._encode(parsed) == compact.to_utf8_buffer())
 	var reflect = scene.get_node("%Reflect")
 	scene._selected.assign([0])
 	scene._publish_selection()

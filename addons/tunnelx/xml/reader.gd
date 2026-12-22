@@ -78,7 +78,9 @@ func read(filename: String) -> Sketch:
 				path.start = a.to_int()
 				path.finish = b.to_int()
 				path.style = xml.get_named_attribute_value_safe("linestyle")
-				var offset := xml.get_node_offset()
+				# XMLParser can report the preceding newline and tab as part
+				# of the next element. Keep that gap separate from the path.
+				var offset := source.find(60, xml.get_node_offset())
 				if doc.paths.is_empty():
 					doc._header_end = offset
 				path._xml = {
