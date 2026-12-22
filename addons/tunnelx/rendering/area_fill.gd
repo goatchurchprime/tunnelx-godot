@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Sketch = preload("../document/sketch.gd")
+
 # Tessellate the even-odd path in horizontal bands. An edge spans [low, high).
 # Opposite traversals of a bridge cancel in pairs, leaving inner rings open.
 static func _triangles(points: PackedVector2Array) -> PackedVector2Array:
@@ -146,3 +148,117 @@ static func _mesh(faces: Array, detail := false) -> ArrayMesh:
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	return mesh
+
+# World-space fill in sketch-local metres. Keep the plan mesh and its cached
+# paint order independent of this geometry.
+static func sloping_mesh(doc: Sketch, faces: Array) -> ArrayMesh:
+	var vertices := PackedVector3Array()
+	var colours := PackedColorArray()
+	for face in faces:
+		if not face.get("_visible", true) or face.effect != 0:
+			continue
+		var contour := _contour(doc, face.boundary)
+		if contour.size() < 3:
+			continue
+		var colour: Color = face._colour if face.has("_colour") else _subset_colour(face.subsets)
+		var start := vertices.size()
+		_append_surface(vertices, contour)
+		for i in range(start, vertices.size()):
+			vertices[i] *= 0.1
+			colours.append(colour)
+	if vertices.is_empty():
+		return null
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_COLOR] = colours
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+
+# Compute in the stroke's original direction, including on reversed walks,
+# so a shared edge has the same rounding and arc-length parameter both ways.
+static func _contour(doc: Sketch, boundary: Array) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	for step in boundary:
+		var path := doc.paths[absi(step) - 1]
+		if not doc.heights.has(path.start) or not doc.heights.has(path.finish):
+			return PackedVector3Array()
+		var points := path.points
+		var lengths := PackedFloat64Array([0.0])
+		for i in range(1, points.size()):
+			lengths.append(lengths[i - 1] + points[i].distance_to(points[i - 1]))
+		var a: float = doc.heights[path.start]
+		var b: float = doc.heights[path.finish]
+		for k in points.size() - 1:
+			var i := k if step > 0 else points.size() - 1 - k
+			var h := lerpf(a, b, lengths[i] / lengths[-1]) if lengths[-1] else a
+			out.append(Vector3(points[i].x, h, points[i].y))
+	return out
+
+
+static func _append_surface(out: PackedVector3Array, contour: PackedVector3Array) -> void:
+	var points := PackedVector2Array()
+	var heights := {}
+	for p in contour:
+		var xy := Vector2(p.x, p.z)
+		points.append(xy)
+		heights[xy] = p.y
+	# Simple outlines can use the boundary vertices directly. A bridge to
+	# an inner ring repeats vertices and needs even-odd tessellation.
+	if heights.size() == points.size():
+		var indices := Geometry2D.triangulate_polygon(points)
+		if not indices.is_empty():
+			for i in indices:
+				out.append(contour[i])
+			return
+	_append_bands(out, points, heights)
+
+
+# A cut through a path takes its height from that segment. At a split or
+# merge the opposite band must include the same intermediate corner(s)
+# along its horizontal edge, otherwise the two surfaces open up in 3D.
+static func _append_bands(out: PackedVector3Array, points: PackedVector2Array, heights: Dictionary) -> void:
+	var rows := {}
+	for p in points:
+		rows.get_or_add(p.y, {})[p.x] = true
+	for y in rows:
+		var xs: Array = rows[y].keys()
+		xs.sort()
+		rows[y] = xs
+	var tris := _triangles(points)
+	for p in tris:
+		if heights.has(p):
+			continue
+		# The 2D tessellator emits float32 coordinates, so select the
+		# closest intersection at the cut rather than testing collinearity.
+		var best := INF
+		for i in points.size():
+			var a := points[i - 1]
+			var b := points[i]
+			if a.y == b.y or p.y < minf(a.y, b.y) or p.y > maxf(a.y, b.y):
+				continue
+			var t := inverse_lerp(a.y, b.y, p.y)
+			var error := absf(lerpf(a.x, b.x, t) - p.x)
+			if error < best:
+				best = error
+				heights[p] = lerpf(heights[a], heights[b], t)
+	for i in range(0, tris.size(), 3):
+		var first := tris[i].y == tris[i + 1].y
+		var a := tris[i]
+		var b := tris[i + 1 if first else i + 2]
+		var apex := tris[i + 2 if first else i + 1]
+		var top := Vector3(apex.x, heights[apex], apex.y)
+		var previous := Vector3(a.x, heights[a], a.y)
+		for x in rows.get(a.y, []):
+			if x > a.x and x < b.x:
+				var next := Vector3(x, heights[Vector2(x, a.y)], a.y)
+				out.append(previous if first else next)
+				out.append(next if first else previous)
+				out.append(top)
+				previous = next
+		var end := Vector3(b.x, heights[b], b.y)
+		out.append(previous if first else end)
+		out.append(end if first else previous)
+		out.append(top)

@@ -8,6 +8,23 @@ const _AMBIGUOUS := 2147483647
 # a gap in the correspondence rather than guessing which branch to replace.
 # Both keys and values index the original, unfiltered Sketch.paths arrays.
 static func match_paths(base: Sketch, detail: Sketch) -> Dictionary:
+	return _match(base, detail, {})
+
+
+# Only endpoints of retained legs qualify. Ambiguous names, repeated shots
+# and conflicting equates must not seed an elevation correction.
+static func match_nodes(base: Sketch, detail: Sketch) -> Dictionary:
+	var nodes := {}
+	var paths := _match(base, detail, nodes)
+	var result := {}
+	for i in paths:
+		var path := detail.paths[i]
+		result[path.start] = nodes[path.start]
+		result[path.finish] = nodes[path.finish]
+	return result
+
+
+static func _match(base: Sketch, detail: Sketch, nodes: Dictionary) -> Dictionary:
 	var names := {}
 	var suffixes := {}
 	var incident := {}
@@ -27,7 +44,6 @@ static func match_paths(base: Sketch, detail: Sketch) -> Dictionary:
 			if a.contains(".") and b.contains("."):
 				_index(suffixes, a, b, index)
 
-	var nodes := {}
 	var pending := []
 	var result := {}
 	var claimed := {}

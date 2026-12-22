@@ -32,6 +32,7 @@ func _initialize():
 	_leg(detail, 14, 15, "1623.cave.d", "1623.cave.anonymous_station_1")
 	_leg(detail, 11, 12, "cave.a", "cave.b")._elevation_centreline = true
 	assert(CentrelineMatch.match_paths(base, detail) == {2: 1, 1: 2, 0: 3})
+	assert(CentrelineMatch.match_nodes(base, detail) == {11: 1, 12: 2, 13: 3, 14: 4})
 	assert(base.paths.size() == 5 and detail.paths[0].head == "other.c")
 	# A second plausible continuation must not depend on iteration order.
 	_leg(base, 2, 6, "1623.cave.b", "1623.cave.f")
@@ -39,11 +40,13 @@ func _initialize():
 	assert(CentrelineMatch.match_paths(base, detail) == {2: 1})
 	_leg(base, 7, 8, "1624.cave.a", "1624.cave.b")
 	assert(CentrelineMatch.match_paths(base, detail).is_empty())
+	assert(CentrelineMatch.match_nodes(base, detail).is_empty())
 	detail.paths[2].head = "1623.cave.a"
 	detail.paths[2].tail = "1623.cave.b"
 	assert(CentrelineMatch.match_paths(base, detail) == {2: 1})
 	_leg(base, 2, 1, "1623.cave.b", "1623.cave.a")
 	assert(CentrelineMatch.match_paths(base, detail).is_empty())
+	assert(CentrelineMatch.match_nodes(base, detail).is_empty())
 
 	# Equated detail endpoints must agree on a single base junction.
 	base = Sketch.new()
@@ -53,11 +56,13 @@ func _initialize():
 	_leg(detail, 0, 1, "a", "b")
 	_leg(detail, 1, 3, "c", "d")
 	assert(CentrelineMatch.match_paths(base, detail).is_empty())
+	assert(CentrelineMatch.match_nodes(base, detail).is_empty())
 	# Repeated detail shots must not claim a single base shot twice.
 	detail = Sketch.new()
 	_leg(detail, 0, 1, "a", "b")
 	_leg(detail, 1, 0, "b", "a")
 	assert(CentrelineMatch.match_paths(base, detail).is_empty())
+	assert(CentrelineMatch.match_nodes(base, detail).is_empty())
 
 	var files := OS.get_cmdline_user_args()
 	if files:

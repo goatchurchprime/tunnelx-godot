@@ -34,7 +34,32 @@ func _pick(scene, point: Vector2) -> void:
 	click.position = scene.camera.unproject_position(Vector3(point.x, 0, point.y) * 0.1)
 	scene._inspect(click)
 
+func _slopes() -> void:
+	var doc := Sketch.new()
+	for point in [Vector2.ZERO, Vector2(10, 10), Vector2(10, 0), Vector2(0, 10)]:
+		doc.positions[doc.positions.size()] = point
+	doc.heights = {0: 0.0, 1: 30.0, 2: 5.0, 3: 20.0}
+	_path(doc, 0, 1)
+	doc.paths[0].points.insert(1, Vector2(0, 2))
+	_path(doc, 1, 2)
+	_path(doc, 2, 0)
+	_path(doc, 0, 3)
+	_path(doc, 3, 1)
+	var forward := Fill._contour(doc, [1, 2, 3])
+	var reverse := Fill._contour(doc, [-1, 4, 5])
+	assert(forward[1] == reverse[1])
+	assert(is_equal_approx(forward[1].y, 30.0 * 2 / (2 + sqrt(164))))
+	assert(Fill.sloping_mesh(doc, []) == null)
+	for boundary in [[1, 2, 3], [-1, 4, 5]]:
+		var face := {"boundary": boundary, "subsets": PackedStringArray(), "effect": 0}
+		var mesh := Fill.sloping_mesh(doc, [face])
+		var vertices: PackedVector3Array = mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		assert(vertices.has(forward[1] * 0.1))
+		assert(not face.has("triangles"))
+
+
 func _run() -> void:
+	_slopes()
 	# An inner square attached by a two-way bridge, with a rock signal.
 	var doc := Sketch.new()
 	var points := [Vector2(0,0), Vector2(0,10), Vector2(10,10), Vector2(10,0),
@@ -53,6 +78,19 @@ func _run() -> void:
 	assert(faces.size() == 1 and faces[0].z == 10)
 	assert(faces[0].boundary.size() == 10 and faces[0].roots.is_empty())
 	assert(_coverage(faces[0].points) == 64)
+	# A sloped plane with a hole. Band cuts must follow the same plane
+	# and the world mesh must not change the cached plan geometry.
+	for i in 8:
+		doc.heights[i] = points[i].x + 2 * points[i].y
+	var plan: PackedVector3Array = Fill._mesh(faces).surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	var vertices: PackedVector3Array = Fill.sloping_mesh(doc, faces).surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	var area := 0.0
+	for i in range(0, vertices.size(), 3):
+		area += absf((vertices[i+1] - vertices[i]).cross(vertices[i+2] - vertices[i]).y) / 2
+	for v in vertices:
+		assert(is_equal_approx(v.y, v.x + 2 * v.z))
+	assert(is_equal_approx(area, 0.64))
+	assert(plan == Fill._mesh(faces).surface_get_arrays(0)[Mesh.ARRAY_VERTEX])
 	doc.paths[9]._area_signal = "hole"
 	faces = Areas._derive(doc)
 	assert(faces.size() == 2)
