@@ -159,11 +159,27 @@ func _run() -> void:
 		assert(scene._colours._high < previous)
 		assert(scene._colours._high > scene._colours._low)
 		scene._set_area_colour(0)
-		scene._selected_area = 0
-		scene._publish_selection()
-		var members: Array = scene._membership_targets()
-		scene._clear_subset_selection()
 		await _click(panel._tree, panel._items.red)
+		scene._fit()
+		# Pick inside a triangle from a passage excluded by the active filter.
+		var click := InputEventMouseButton.new()
+		click.button_index = MOUSE_BUTTON_RIGHT
+		click.pressed = true
+		click.shift_pressed = true
+		for face in scene._areas:
+			if face._visible or face.effect != 0 or face.triangles.is_empty():
+				continue
+			var t: PackedVector2Array = face.triangles
+			var point := (t[0] + t[1] + t[2]) / 3.0
+			click.position = scene.camera.unproject_position(Vector3(point.x, 0, point.y) * 0.1)
+			if not Rect2(Vector2.ZERO, scene.get_node("%Plan").size).has_point(click.position):
+				continue
+			scene._inspect(click)
+			if scene._selected_area >= 0 and not scene._areas[scene._selected_area]._visible:
+				break
+		assert(scene._selected_area >= 0 and not scene._areas[scene._selected_area]._visible)
+		var members: Array = scene._membership_targets()
+		assert(panel._direct == PackedStringArray(["red"]) and not members.is_empty())
 		scene.get_node("%AddSubset").pressed.emit()
 		assert(members.all(func(p): return "red" in p._subsets))
 		scene._history.undo()

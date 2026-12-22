@@ -775,7 +775,8 @@ func _pick_area(pixel: Vector2) -> void:
 	var hits: Array[int] = []
 	for i in _areas.size():
 		var face: Dictionary = _areas[i]
-		if face.get("_visible", true) and face.bounds.has_point(point) and Geometry2D.is_point_in_polygon(point, face.points):
+		# A hidden fill can still be picked for Add to Subset.
+		if face.bounds.has_point(point) and Geometry2D.is_point_in_polygon(point, face.points):
 			hits.append(i)
 	if hits:
 		_selected_area = hits[(hits.find(previous) + 1) % hits.size()]
