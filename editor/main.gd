@@ -631,10 +631,10 @@ func _clear_selection() -> void:
 
 func _publish_selection() -> void:
 	%WriteText.disabled = _draft != null or _selected.size() != 1 \
-			or document.paths[_selected[0]].style != "connective" \
-			or document.paths[_selected[0]]._label.get("style") == "survey"
-	%AddSymbols.disabled = %WriteText.disabled
-	%AreaSignal.disabled = %WriteText.disabled
+			or document.paths[_selected[0]].style != "connective"
+	var survey: bool = not %WriteText.disabled and document.paths[_selected[0]]._label.get("style") == "survey"
+	%AddSymbols.disabled = %WriteText.disabled or survey
+	%AreaSignal.disabled = %WriteText.disabled or survey
 	_sync_subtype()
 	_image_commands()
 	%Component.disabled = _selected.is_empty() or _draft != null

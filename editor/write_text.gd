@@ -35,6 +35,12 @@ func _open(id: int, path: Sketch.Stroke) -> void:
 	for style in styles:
 		_style.add_item(style)
 	_style.select(styles.find(name_code))
+	# Survey Connectives hold source code, with no printed label or anchor.
+	var survey := name_code == "survey"
+	$Fields/Position.visible = not survey
+	$Fields/Options/Clear.visible = not survey
+	_style.disabled = survey
+	_text.wrap_mode = TextEdit.LINE_WRAPPING_NONE if survey else TextEdit.LINE_WRAPPING_BOUNDARY
 	_previous = label.get("text", "")
 	_text.text = _previous
 	_text.clear_undo_history()
@@ -47,6 +53,11 @@ func _open(id: int, path: Sketch.Stroke) -> void:
 
 # Java's DocAUpdate checks the inserted range, including pasted text.
 func _at_boundary() -> bool:
+	# Avoid comparing millions of characters per keystroke. Focus loss,
+	# selection changes, Save As and Import Centreline commit survey edits.
+	if _path._label.get("style") == "survey":
+		_pending = true
+		return false
 	var current: String = _text.text
 	if current == _previous:
 		return false
@@ -72,6 +83,10 @@ func _anchor(index: int) -> void:
 	_y.set_value_no_signal(1 - floori(index / 3.0))
 
 func _value() -> Dictionary:
+	if _path._label.get("style") == "survey":
+		var survey := _path._label.duplicate()
+		survey.text = _text.text
+		return survey
 	if _text.text.strip_edges().is_empty():
 		return {}
 	return {"text": _text.text, "style": _style.get_item_text(_style.selected),

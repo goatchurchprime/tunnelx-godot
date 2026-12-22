@@ -75,6 +75,19 @@ func _run() -> void:
 	var menu = scene.get_node("%Import")
 	menu.get_node("Open").file_selected.emit(root_file)
 	assert(scene.document.paths.size() == 1 and scene.document.paths[0]._label.text == text)
+	var panel = scene.get_node("%WriteTextDialog")
+	assert(panel.is_visible_in_tree() and panel._text.text == text)
+	assert(panel._style.get_item_text(panel._style.selected) == "survey")
+	assert(not scene.get_node("%WriteText").disabled)
+	assert(not panel.get_node("Fields/Position").visible)
+	panel._text.insert_text_at_caret("; edited in Write Text\n")
+	text = "; edited in Write Text\n" + text
+	await process_frame
+	scene._clear_selection()
+	assert(scene.document.paths[0]._label.text == text)
+	scene._history.undo()
+	assert(scene.document.paths[0]._label.text == text.trim_prefix("; edited in Write Text\n"))
+	scene._history.redo()
 	# The embedded survey must work with no remaining access to the source tree.
 	_write(legs, "*include main\n")
 	var cycle := Source.new()
@@ -84,6 +97,9 @@ func _run() -> void:
 	scene._load_file(saved)
 	var doc = scene.document
 	assert(doc.paths[0]._label.text == text)
+	scene._selected.assign([0])
+	scene._publish_selection()
+	assert(panel.is_visible_in_tree() and panel._text.text == text)
 	var before := Writer._encode(doc)
 	menu.get_popup().set_item_checked(4, true)
 	menu.get_popup().id_pressed.emit(1)
