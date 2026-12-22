@@ -14,7 +14,11 @@ func _ready() -> void:
 func _exit_tree() -> void:
 	# UndoRedo is an Object and needs explicit disposal.
 	for row in _list.get_root().get_children():
-		row.get_metadata(0).history.free()
+		var history: UndoRedo = row.get_metadata(0).history
+		# Disposal clears the stack and can emit version_changed after the
+		# active drawing's history has already been released.
+		history.set_block_signals(true)
+		history.free()
 
 func _activate_selected() -> void:
 	var row := _list.get_selected()

@@ -341,6 +341,7 @@ func _switch_sketch(row: TreeItem) -> void:
 	_history = state.history
 	if not returning:
 		_history.version_changed.connect(_update_title)
+		_history.version_changed.connect(%Downsketch._clear)
 		Elevation.derive(document)
 	_saved_version = state.get("saved", _history.get_version())
 	_update_title()
@@ -409,6 +410,7 @@ func _restore_layout(state: Dictionary) -> void:
 		symbols.queue_redraw()
 
 func _refresh_document(tail_path: Sketch.Stroke = null) -> void:
+	%Downsketch._clear()
 	_detail_preview(false)
 	_refresh_preview()
 	# An append or tail removal preserves all other shader path IDs.
@@ -455,7 +457,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			KEY_F: _fit()
 			KEY_P: camera.plan()
 			KEY_ESCAPE:
-				if world._detail:
+				if not %Downsketch._lines.is_empty():
+					%Downsketch._clear()
+				elif world._detail:
 					_detail_preview(false)
 				elif _draft:
 					_back()
@@ -470,6 +474,7 @@ func _detail_preview(enabled: bool) -> void:
 	# Keep the editor meshes ready for the next background redraw. Godot
 	# retains the single rendered frame in the Plan viewport until then.
 	if enabled:
+		%Downsketch._clear()
 		if not world._detail:
 			for layer in ["Paths", "Centreline", "AreaFill"]:
 				_editor_meshes[layer] = world.get_node(layer).mesh
@@ -807,6 +812,8 @@ func _inspect(event: InputEvent) -> void:
 			_detail_preview(false)
 			_end_stripes()
 		elif event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
+			if event.button_index == MOUSE_BUTTON_LEFT:
+				%Downsketch._clear()
 			_commit_subtype()
 			_detail_preview(false)
 	var nodes := %PlanNodes
@@ -1250,6 +1257,11 @@ func _apply_delete(removed: Dictionary, positions: Dictionary, removed_heights: 
 		for id in descending:
 			document.paths.remove_at(id)
 	document.positions = positions.duplicate()
+	for path in removed.values():
+		if path.style == "centreline":
+			%subs._names.clear()
+			%subs._build(document)
+			break
 	_refresh_document()
 	if restoring:
 		_selected.assign(removed.keys())
@@ -1345,7 +1357,17 @@ func _apply_topology(edit: Topology, forward: bool, selection: Array[int], cycle
 			%img._active = following[id]
 			break
 	edit._apply(document, forward)
-	if edit._added and edit._added[0].style == "centreline":
+	var rebuild := not edit._added.is_empty() and edit._added[0].style == "centreline"
+	for path in edit._added:
+		if path._subsets or path._frame_xml:
+			rebuild = true
+			break
+	for id in previous:
+		if previous[id]._subsets != following[id]._subsets:
+			rebuild = true
+			break
+	if rebuild:
+		%subs._names.clear()
 		%subs._build(document)
 	_refresh_document()
 	_selected.assign(selection)

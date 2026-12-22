@@ -27,8 +27,11 @@ func _command(id: int) -> void:
 	match id:
 		0: $Open.popup_centered_ratio(0.75)
 		1: _import_centreline()
-		2, 3, 4: get_popup().toggle_item_checked(id)
+		2, 3, 4, 8, 9, 10: get_popup().toggle_item_checked(id)
 		5: $Executable.popup_centered_ratio(0.75)
+		6, 7, 11:
+			if _available():
+				%Downsketch._command(id)
 
 func _available() -> bool:
 	if not _editor.document or _editor._draft:

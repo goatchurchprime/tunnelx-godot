@@ -69,8 +69,10 @@ func _build(doc: Sketch) -> void:
 		if upper in group and not parent:
 			root.remove_child(_items[key])
 			_items[upper].add_child(_items[key])
-	for key in ["_Unattributed_", "_Dates_", "_XSections_", "_Framerefs_", "_SurvexStruct_", "_CentrelineCut_"]:
+	for key in ["_Unattributed_", "_Dates_", "_XSections_", "_Framerefs_", "_SurvexStruct_"]:
 		_folders[key] = _item(root, key)
+	# This reserved name is an assignable subset, not a folder.
+	_item(root, "_CentrelineCut_")
 	var sections := {}
 	var refs := {}
 	for path in doc.paths:
@@ -83,7 +85,7 @@ func _build(doc: Sketch) -> void:
 	sorted = _names.keys()
 	sorted.sort()
 	for key in sorted:
-		if key in group:
+		if key in group or key == "_CentrelineCut_":
 			continue
 		var folder := "_Unattributed_"
 		if key.begins_with("__date__ "):

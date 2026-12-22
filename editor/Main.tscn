@@ -26,6 +26,8 @@
 
 [ext_resource type="Script" path="res://editor/sketches.gd" id="16"]
 
+[ext_resource type="Script" path="res://editor/downsketch.gd" id="17"]
+
 [sub_resource type="QuadMesh" id="Page"]
 
 [sub_resource type="ShaderMaterial" id="ScanMaterial"]
@@ -172,7 +174,7 @@ unique_name_in_owner = true
 layout_mode = 2
 text = "Import"
 script = ExtResource("15")
-item_count = 6
+item_count = 12
 popup/item_0/text = "Import Survex File"
 popup/item_0/id = 0
 popup/item_1/text = "Import Centreline"
@@ -189,6 +191,25 @@ popup/item_4/id = 4
 popup/item_4/checkable = 1
 popup/item_5/text = "Locate cavern…"
 popup/item_5/id = 5
+
+popup/item_6/text = "Select Downsketch Centreline"
+popup/item_6/id = 6
+popup/item_7/text = "Preview Down Sketch"
+popup/item_7/id = 7
+popup/item_8/text = "Exclude Centrelines"
+popup/item_8/id = 8
+popup/item_8/checkable = 1
+popup/item_8/checked = true
+popup/item_9/text = "Import Cen-Subsets"
+popup/item_9/id = 9
+popup/item_9/checkable = 1
+popup/item_9/checked = true
+popup/item_10/text = "Clear Cen-Subsets"
+popup/item_10/id = 10
+popup/item_10/checkable = 1
+popup/item_10/checked = true
+popup/item_11/text = "Import Down Sketch"
+popup/item_11/id = 11
 
 [node name="Open" type="FileDialog" parent="Menus/Import"]
 title = "Import Survex File"
@@ -858,6 +879,10 @@ script = ExtResource("8")
 [node name="PlanNodes" type="Node2D" parent="Workspace/Drawing/Plan"]
 unique_name_in_owner = true
 script = ExtResource("4")
+
+[node name="Downsketch" type="Node2D" parent="Workspace/Drawing/Plan"]
+unique_name_in_owner = true
+script = ExtResource("17")
 
 [node name="Scale" type="Control" parent="Workspace/Drawing/Plan" unique_id=985146221]
 layout_mode = 3

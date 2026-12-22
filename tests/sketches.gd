@@ -101,5 +101,8 @@ func _run() -> void:
 	assert(_list.get_root().get_child_count() == 2)
 	_scene._draw_click(Vector2(3, 3), -1, true, false)
 	assert(other.paths.size() == 2 and second.get_text(0).begins_with("* "))
+	# Close while editing the first row, before the second history is freed.
+	_scene._request_file(start)
+	assert(_scene.document == doc)
 	print("Sketch selection, activation, undo, views, Save As and draft restoration passed")
 	quit()
