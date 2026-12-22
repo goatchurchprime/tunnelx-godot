@@ -24,6 +24,8 @@
 
 [ext_resource type="Script" path="res://editor/survex.gd" id="15"]
 
+[ext_resource type="Script" path="res://editor/sketches.gd" id="16"]
+
 [sub_resource type="QuadMesh" id="Page"]
 
 [sub_resource type="ShaderMaterial" id="ScanMaterial"]
@@ -798,14 +800,25 @@ layout_mode = 2
 button_pressed = true
 text = "Show Nodes"
 
-[node name="tilt" type="VBoxContainer" parent="Workspace/SidePanel/Panels" unique_id=497568118]
+[node name="sketches" type="VBoxContainer" parent="Workspace/SidePanel/Panels" unique_id=497568118]
+unique_name_in_owner = true
 visible = false
 layout_mode = 2
+script = ExtResource("16")
 metadata/_tab_index = 5
 
-[node name="Unavailable" type="Label" parent="Workspace/SidePanel/Panels/tilt" unique_id=1132168241]
+[node name="Hint" type="Label" parent="Workspace/SidePanel/Panels/sketches"]
 layout_mode = 2
-text = "Unavailable in the viewer"
+theme_override_font_sizes/font_size = 12
+text = "Click to select a source. Double-click to edit."
+autowrap_mode = 2
+
+[node name="List" type="Tree" parent="Workspace/SidePanel/Panels/sketches"]
+layout_mode = 2
+size_flags_vertical = 3
+columns = 2
+hide_root = true
+select_mode = 1
 
 [node name="Drawing" type="SubViewportContainer" parent="Workspace" unique_id=882436561]
 layout_mode = 2
@@ -916,9 +929,3 @@ title = "Save Sketch As"
 file_mode = 4
 access = 2
 filters = PackedStringArray("*.xml ; TunnelX drawings")
-
-[node name="Discard" type="ConfirmationDialog" parent="."]
-unique_name_in_owner = true
-title = "Replace drawing?"
-dialog_text = "This sketch has unsaved drawing changes. Replacing it will discard them."
-ok_button_text = "Discard changes"

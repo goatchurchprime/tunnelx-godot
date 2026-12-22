@@ -24,11 +24,10 @@ var _split_hit := {}
 var _groups := []
 var _group_index := 0
 var _guide := -1
-var _history := UndoRedo.new()
+var _history: UndoRedo
 var _saved_version := 0
 var _source_file := ""
 var _current_file := ""
-var _pending_file := ""
 var _title := ""
 var document: Sketch
 var _selected: Array[int] = []
@@ -119,8 +118,6 @@ func _ready() -> void:
 		else:
 			_save_as())
 	%SaveFile.file_selected.connect(_save_copy)
-	_history.version_changed.connect(_update_title)
-	%Discard.confirmed.connect(_replace_document)
 	%Back.pressed.connect(_back)
 	%BackAlt.pressed.connect(_back)
 	%View.get_popup().id_pressed.connect(func(id):
@@ -196,20 +193,17 @@ func _set_not_dotted(enabled: bool) -> void:
 
 func _request_file(filename: String) -> void:
 	_commit_subtype()
-	_pending_file = filename
-	if _draft or _history.get_version() != _saved_version:
-		%Discard.popup_centered()
-	else:
-		_replace_document()
-
-func _replace_document() -> void:
-	if _pending_file.is_empty():
+	if filename.is_empty():
 		_new_sketch()
+		return
+	var row: TreeItem = %sketches._find_file(filename)
+	if row:
+		_switch_sketch(row)
 	else:
-		_load_file(_pending_file)
+		_load_file(filename)
 
 func _new_sketch() -> void:
-	_start_document(Sketch.new(), "Untitled")
+	_start_document(Sketch.new(), %sketches._untitled())
 	camera.plan()
 	camera.frame(AABB(Vector3(-10, 0, -10), Vector3(20, 0, 20)))
 	_select_style(5)
@@ -240,13 +234,16 @@ func _save_copy(filename: String) -> void:
 	if filename == _source_file or (folder and _source_file and folder.is_equivalent(filename, _source_file)):
 		%Status.text = "Choose another filename to keep the original drawing."
 		return
+	var other: TreeItem = %sketches._find_file(filename)
+	if other and other != %sketches._editing:
+		%Status.text = "That filename belongs to another open sketch."
+		return
 	var error := Writer._save(document, filename)
 	if error != OK:
 		%Status.text = "Could not save %s (%s)" % [filename, error_string(error)]
 		return
 	_saved_version = _history.get_version()
 	_title = filename.get_file()
-	_update_title()
 	_remember(filename)
 	dialog.current_path = filename
 	%Status.text = "Saved " + filename
@@ -281,6 +278,7 @@ func _load_file(filename: String) -> void:
 
 func _remember(filename: String) -> void:
 	_current_file = filename
+	_update_title()
 	if DisplayServer.get_name() == "headless":
 		return
 	var recent := FileAccess.open("user://last_sketch", FileAccess.WRITE)
@@ -288,35 +286,127 @@ func _remember(filename: String) -> void:
 		recent.store_string(filename)
 
 func _start_document(sketch: Sketch, title: String) -> void:
-	%img._reset("")
+	var row: TreeItem = %sketches._add(sketch, title)
+	_switch_sketch(row)
+
+func _store_sketch(state: Dictionary) -> void:
+	_commit_subtype()
+	_detail_preview(false)
+	state.saved = _saved_version
+	state.source = _source_file
+	state.focus = camera.focus
+	state.size = camera.size
+	state.extent = camera.extent
+	state.yaw = camera.yaw
+	state.tilt = camera.tilt
+	state.draft = _draft
+	state.line = %LineStyle.selected
+	state.directory = %img._directory
+	state.scan = %img._active
+	state.style = %PlanSymbols._styles._active
+	state.subsets = %subs._direct.duplicate()
+	state.mapping = %subs._mapping.duplicate()
+	state.areas = _areas
+	state.paths = _area_paths
+	state.styles = _area_styles
+	state.colour = _area_colour
+	state.colours = _colours
+	state.fills = world.get_node("AreaFill").visible
+	# Retain explicitly generated symbol placements without running layout again.
+	var symbols := %PlanSymbols
+	state.layout = {}
+	if symbols._laid_out:
+		state.layout = {"items": symbols._items.duplicate(), "bounds": symbols._bounds.duplicate(),
+			"trimmed": symbols._trimmed.duplicate(), "counts": symbols._laid_out.duplicate()}
+
+func _switch_sketch(row: TreeItem) -> void:
+	if row == %sketches._editing:
+		row.select(0)
+		return
+	if %sketches._editing:
+		_store_sketch(%sketches._editing.get_metadata(0))
+	%sketches._mark(row)
+	var state: Dictionary = row.get_metadata(0)
+	var returning := state.has("saved")
 	%AreaPanel.hide()
 	%WriteTextDialog.hide()
-	_detail_preview(false)
-	_clear_areas()
-	_history.clear_history()
-	_saved_version = _history.get_version()
-	_source_file = ""
-	_current_file = ""
-	_title = title
-	%Title.text = title
-	document = sketch
-	%subs._setup(document, %PlanSymbols._styles)
+	%SymbolPanel.hide()
 	%AreaPanel._copied = ""
-	if _area_colour == 1 or _area_colour >= 3:
-		_area_colour = 0
-		_colours._values.clear()
-		_fill.set_shader_parameter("colour_mode", 0)
-		for i in %Colour.get_popup().item_count:
-			%Colour.get_popup().set_item_checked(i, i == 0)
-	%PlanLabels._styles = %PlanSymbols._styles
-	%PlanLabels._outside.clear()
-	world._styles = %PlanSymbols._styles
-	%WriteTextDialog._styles = %PlanSymbols._styles
-	Elevation.derive(document)
-	_draft = null
-	_refresh_document()
-	if sketch.paths.size() and not world.get_node("Paths").mesh and not world.get_node("Centreline").mesh:
+	%img._reset(state.get("directory", ""))
+	%img._active = state.get("scan")
+	document = state.doc
+	_title = state.title
+	_current_file = state.file
+	_source_file = state.get("source", "")
+	_history = state.history
+	if not returning:
+		_history.version_changed.connect(_update_title)
+		Elevation.derive(document)
+	_saved_version = state.get("saved", _history.get_version())
+	_update_title()
+	_draft = state.get("draft")
+	if returning:
+		camera.focus = state.focus
+		camera.size = state.size
+		camera.extent = state.extent
+		camera.yaw = state.yaw
+		camera.tilt = state.tilt
+		camera._update_pose()
+		_select_style(state.line)
+	_restore_subsets(state)
+	_restore_layout(state)
+	if _draft:
+		if not document.positions.has(_draft._start):
+			%PlanNodes._preview_start(_draft._start, _draft._points[0])
+		%PlanNodes._endpoints = {_draft._start: Color("ff80ff")}
+	if document.paths.size() and not world.get_node("Paths").mesh and not world.get_node("Centreline").mesh:
 		%ConnectiveVisible.button_pressed = true
+	if returning:
+		if _current_file:
+			_remember(_current_file)
+		_edit_status(false)
+
+func _restore_subsets(state: Dictionary) -> void:
+	var styles = %PlanSymbols._styles
+	if state.get("style", "") in styles._choices and styles._active != state.style:
+		styles._active = state.style
+		%SymbolPanel._group.select(styles._choices.find(state.style))
+		_rebuild_palette()
+	%subs._setup(document, styles)
+	if state.get("subsets") or state.get("mapping"):
+		%subs._direct = state.subsets.duplicate()
+		%subs._mapping = state.mapping.duplicate()
+		styles._mapping = %subs._mapping
+		%subs._build(document)
+		var popup: PopupMenu = %Display.get_popup()
+		%subs._read_selection(popup.is_item_checked(8), popup.is_item_checked(9))
+	%PlanLabels._styles = styles
+	%PlanLabels._outside.clear()
+	world._styles = styles
+	%WriteTextDialog._styles = styles
+
+func _restore_layout(state: Dictionary) -> void:
+	_areas = state.get("areas", [])
+	var empty_paths: Array[Sketch.Stroke] = []
+	_area_paths = state.get("paths", empty_paths)
+	_area_styles = state.get("styles", PackedStringArray())
+	_area_colour = state.get("colour", 0)
+	_colours = state.colours if state.has("colours") else preload("plan_colours.gd").new()
+	_end_stripes()
+	world._layers.clear()
+	_fill.set_shader_parameter("colour_mode", 1 if _area_colour >= 3 else _area_colour)
+	for i in %Colour.get_popup().item_count:
+		%Colour.get_popup().set_item_checked(i, %Colour.get_popup().get_item_id(i) == _area_colour)
+	_refresh_document()
+	_refresh_fills()
+	_show_areas(state.get("fills", true))
+	if state.get("layout"):
+		var symbols := %PlanSymbols
+		symbols._items = state.layout.items
+		symbols._bounds = state.layout.bounds
+		symbols._trimmed = state.layout.trimmed
+		symbols._laid_out = state.layout.counts
+		symbols.queue_redraw()
 
 func _refresh_document(tail_path: Sketch.Stroke = null) -> void:
 	_detail_preview(false)
@@ -351,7 +441,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			_save_as()
 			return
 		if event.ctrl_pressed and event.keycode == KEY_Z:
-			if event.shift_pressed and not _draft:
+			if event.shift_pressed and not _draft and _history:
 				_detail_preview(false)
 				_history.redo()
 			else:
@@ -553,15 +643,6 @@ func _show_areas(enabled: bool) -> void:
 	%AreaKey.visible = enabled and _area_colour == 1 and not _areas.is_empty()
 	if not enabled and _selected_area >= 0:
 		_clear_selection()
-
-func _clear_areas() -> void:
-	_areas.clear()
-	world._layers.clear()
-	_area_paths.clear()
-	_area_styles.clear()
-	_end_stripes()
-	world.get_node("AreaFill").mesh = null
-	%AreaKey.hide()
 
 func _refresh_fills() -> void:
 	for face in _areas:
@@ -765,7 +846,7 @@ func _inspect(event: InputEvent) -> void:
 
 func _node_info() -> void:
 	var id: int = %PlanNodes._active
-	if %Panels.current_tab not in [0, 1]:
+	if %Panels.current_tab not in [0, 1, 5]:
 		%Panels.current_tab = 2
 	if id < 0:
 		%PathInfo.text = "Off node. Release and Ctrl-click again to cycle."
@@ -788,7 +869,7 @@ func _pick_area(pixel: Vector2) -> void:
 			hits.append(i)
 	if hits:
 		_selected_area = hits[(hits.find(previous) + 1) % hits.size()]
-		if %Panels.current_tab != 0:
+		if %Panels.current_tab not in [0, 5]:
 			%Panels.current_tab = 2
 		_publish_selection()
 
@@ -819,7 +900,7 @@ func _pick_path(pixel: Vector2, toggle: bool) -> void:
 			if point.distance_squared_to(nearest) <= (tolerance + radius) ** 2:
 				candidates.append(id)
 				break
-	if %Panels.current_tab not in [0, 1]:
+	if %Panels.current_tab not in [0, 1, 5]:
 		%Panels.current_tab = 2
 	%PlanNodes._reset()
 	var previous := _last_toggle if toggle else _last_path
@@ -923,7 +1004,9 @@ func _begin_edit(label: String) -> void:
 	_history.create_action(label)
 
 func _update_title() -> void:
-	%Title.text = _title if _history.get_version() == _saved_version else _title + "  *"
+	var changed := _history.get_version() != _saved_version
+	%Title.text = _title + "  *" if changed else _title
+	%sketches._update(_title, _current_file, changed)
 
 func _edit_status(check_boundaries := true) -> void:
 	if check_boundaries:
@@ -931,6 +1014,8 @@ func _edit_status(check_boundaries := true) -> void:
 	%Status.text = "%d paths   ·   %d nodes" % [document.paths.size(), document.positions.size()]
 
 func _back() -> void:
+	if not document:
+		return
 	_detail_preview(false)
 	_commit_subtype()
 	if not _draft:
@@ -1170,9 +1255,6 @@ func _apply_delete(removed: Dictionary, positions: Dictionary, removed_heights: 
 		_selected.assign(removed.keys())
 		_publish_selection()
 	_edit_status()
-
-func _exit_tree() -> void:
-	_history.free()
 
 func _reset_groups() -> void:
 	_groups = []
