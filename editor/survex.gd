@@ -86,8 +86,26 @@ func _open_survey(filename: String) -> void:
 	# Stage the S off-screen. Only replace the drawing after cavern and
 	# the merge have succeeded, without opening the full text in between.
 	var doc := Sketch.new()
-	Centreline._survey(doc, text, Vector2(-75, -50))._apply(doc, true)
+	Centreline._survey(doc, text, Vector2.ZERO)._apply(doc, true)
 	_process_survey(doc, text, filename)
+
+# Set the size once, when creating the sketch. The S remains an ordinary
+# Connective in drawing units through zoom, editing and XML round trips.
+func _place_survey(doc: Sketch, edit) -> void:
+	var bounds := Rect2(edit._added[0].points[0], Vector2.ZERO)
+	for node in edit._new_nodes.values():
+		bounds = bounds.expand(node[0])
+	var path := doc.paths[0]
+	var shape := Rect2(path.points[0], Vector2.ZERO)
+	for point in path.points:
+		shape = shape.expand(point)
+	# Leave a gap of one S radius to the left of the first column of stations.
+	var height := maxf(1.0, 0.08 * maxf(bounds.size.x, bounds.size.y))
+	var corner := bounds.position - Vector2(0.75 * height, 0)
+	for i in path.points.size():
+		path.points[i] = corner + (path.points[i] - shape.position) * (height / shape.size.y)
+	doc.positions[path.start] = path.points[0]
+	doc.positions[path.finish] = path.points[-1]
 
 func _process_survey(doc: Sketch, text: String, filename: String) -> void:
 	var menu := get_popup()
@@ -105,6 +123,7 @@ func _process_survey(doc: Sketch, text: String, filename: String) -> void:
 		_message(merge._error)
 		return
 	if filename:
+		_place_survey(doc, edit)
 		var title := filename.get_file().get_basename() + "-sketch.xml"
 		_editor._start_document(doc, title)
 		_editor._saved_version = -1 # Even after undoing the legs the S is unsaved.
@@ -122,7 +141,9 @@ func _process_survey(doc: Sketch, text: String, filename: String) -> void:
 	history.add_do_method(_editor._apply_topology.bind(edit, true, edit._result))
 	history.add_undo_method(_editor._apply_topology.bind(edit, false, _editor._selected.duplicate()))
 	history.commit_action()
-	if first:
+	if filename:
+		_editor._fit()
+	elif first:
 		_editor.camera.frame(_editor.world.get_node("Centreline").get_aabb())
 	%Status.text = "%d new legs · %d already present · %d anonymous omitted · %s%s" % [
 		edit._added.size(), merge._duplicates, merge._anonymous, image._crs if image._crs else "local coordinates",

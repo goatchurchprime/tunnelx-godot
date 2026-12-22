@@ -174,6 +174,20 @@ func _run() -> void:
 	assert(scene.document.paths[0]._label.style == "survey")
 	assert("a b 1 2 3" in scene.document.paths[0]._label.text)
 	assert(scene.document.surveyed.size() == 3 and scene.world.get_node("Centreline").mesh)
+	var marker = scene.document.paths[0]
+	var view: Rect2 = scene._image_view()
+	var corner := Vector2.INF
+	for station in scene.document.surveyed:
+		corner = corner.min(scene.document.positions[station])
+	for point in marker.points:
+		assert(view.has_point(point) and point.x < corner.x)
+	assert(is_equal_approx(marker.points[4].y, corner.y))
+	assert(marker.points[0] == scene.document.positions[marker.start])
+	assert(marker.points[-1] == scene.document.positions[marker.finish])
+	var top: Vector2 = marker.points[4]
+	scene._pick_path(scene.camera.unproject_position(Vector3(top.x, 0, top.y) * 0.1), false)
+	assert(scene._selected == [0] and panel.visible and panel._text.text == marker._label.text)
+	scene._clear_selection()
 	assert(scene._title == "main-sketch.xml" and scene._current_file.is_empty())
 	scene._save_as()
 	assert(scene.get_node("%SaveFile").current_file == "main-sketch.xml")
