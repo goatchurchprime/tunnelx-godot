@@ -75,7 +75,21 @@ func _import_centreline() -> void:
 	if survey < 0:
 		_message("Use Import Survex File first or select a survey Connective.")
 		return
-	var text: String = doc.paths[survey]._label.text
+	_process_survey(doc, doc.paths[survey]._label.text, "")
+
+func _open_survey(filename: String) -> void:
+	var source := Source.new()
+	var text := source._expand(filename)
+	if source._error:
+		_message(source._error)
+		return
+	# Stage the S off-screen. Only replace the drawing after cavern and
+	# the merge have succeeded, without opening the full text in between.
+	var doc := Sketch.new()
+	Centreline._survey(doc, text, Vector2(-75, -50))._apply(doc, true)
+	_process_survey(doc, text, filename)
+
+func _process_survey(doc: Sketch, text: String, filename: String) -> void:
 	var menu := get_popup()
 	var splays := menu.is_item_checked(2)
 	var solver := Cavern.new()
@@ -90,6 +104,15 @@ func _import_centreline() -> void:
 	if not edit:
 		_message(merge._error)
 		return
+	if filename:
+		var title := filename.get_file().get_basename() + "-sketch.xml"
+		_editor._start_document(doc, title)
+		_editor._saved_version = -1 # Even after undoing the legs the S is unsaved.
+		_editor.camera.plan()
+		_editor._select_style(5)
+		%ConnectiveVisible.button_pressed = true
+		%OpenSurvex.current_path = filename
+		%SaveFile.current_dir = ProjectSettings.globalize_path(filename).get_base_dir()
 	var first := doc.surveyed.is_empty()
 	%CentrelineVisible.button_pressed = true
 	_editor._begin_edit("Import Centreline")

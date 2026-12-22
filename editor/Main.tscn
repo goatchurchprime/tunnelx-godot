@@ -55,13 +55,15 @@ theme_override_constants/separation = 0
 unique_name_in_owner = true
 layout_mode = 2
 text = "File"
-item_count = 3
+item_count = 4
 popup/item_0/text = "Open…"
 popup/item_0/id = 0
-popup/item_1/text = "New sketch"
-popup/item_1/id = 1
-popup/item_2/text = "Save As…"
-popup/item_2/id = 2
+popup/item_1/text = "Open Survex…"
+popup/item_1/id = 3
+popup/item_2/text = "New sketch"
+popup/item_2/id = 1
+popup/item_3/text = "Save As…"
+popup/item_3/id = 2
 
 [node name="View" type="MenuButton" parent="Menus" unique_id=2112163648]
 unique_name_in_owner = true
@@ -899,8 +901,14 @@ unique_name_in_owner = true
 title = "Open a File"
 file_mode = 0
 access = 2
-filters = PackedStringArray("*.xml ; TunnelX drawings")
+filters = PackedStringArray("*.xml ; TunnelX drawings", "*.svx ; Survex surveys")
 
+[node name="OpenSurvex" type="FileDialog" parent="."]
+unique_name_in_owner = true
+title = "Open Survex"
+file_mode = 0
+access = 2
+filters = PackedStringArray("*.svx ; Survex surveys")
 
 [node name="SaveFile" type="FileDialog" parent="."]
 unique_name_in_owner = true

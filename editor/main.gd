@@ -112,6 +112,8 @@ func _ready() -> void:
 	%File.get_popup().id_pressed.connect(func(id):
 		if id == 0:
 			_browse()
+		elif id == 3:
+			%OpenSurvex.popup_centered_ratio(0.75)
 		elif id == 1:
 			_request_file("")
 		else:
@@ -175,6 +177,7 @@ func _ready() -> void:
 		%StyleButtons.get_child(i - 1).pressed.connect(_change_style.bind(i))
 	%Plan.get_parent().gui_input.connect(_inspect)
 	dialog.file_selected.connect(_request_file)
+	%OpenSurvex.file_selected.connect(_request_file)
 	get_window().files_dropped.connect(func(files): _request_file(files[0]))
 	var args := OS.get_cmdline_user_args()
 	if not args.is_empty():
@@ -222,6 +225,8 @@ func _save_as() -> void:
 	if _current_file:
 		%SaveFile.current_dir = ProjectSettings.globalize_path(_current_file).get_base_dir()
 	%SaveFile.current_file = _title.get_basename() + "-copy.xml"
+	if not _current_file and _title.ends_with("-sketch.xml"):
+		%SaveFile.current_file = _title
 	%SaveFile.popup_centered_ratio(0.75)
 
 func _save_copy(filename: String) -> void:
@@ -247,6 +252,9 @@ func _save_copy(filename: String) -> void:
 	%Status.text = "Saved " + filename
 
 func _load_file(filename: String) -> void:
+	if filename.get_extension().to_lower() == "svx":
+		%Import._open_survey(filename)
+		return
 	var start := Time.get_ticks_msec()
 	var reader := Reader.new()
 	var sketch := reader.read(filename)
