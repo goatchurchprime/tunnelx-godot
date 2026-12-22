@@ -1,6 +1,7 @@
 extends SceneTree
 
 # Needs the standard cavern command on PATH. No survey checkout is needed.
+const Cavern = preload("../addons/tunnelx/survex/cavern.gd")
 const Source = preload("../addons/tunnelx/survex/source.gd")
 const Reader = preload("../addons/tunnelx/xml/reader.gd")
 const Writer = preload("../addons/tunnelx/xml/writer.gd")
@@ -14,7 +15,45 @@ func _write(path: String, text: String) -> void:
 	assert(file and file.store_string(text))
 	file.close()
 
+func _check_passages() -> void:
+	# Two separate tubes meet at b. 400 m forces 32-bit dimensions.
+	var solver := Cavern.new()
+	var image := solver._solve("""*title "Tube test"
+*begin passage
+*date 2020.01.01-2020.01.02
+*data cartesian from to dx dy dz
+a b 10 0 0
+b c 10 0 0
+*data passage station left right up down
+a 0 - 3.12 1
+b 400 2 - 0
+*data passage station left right up down
+b 3 1 5 1
+c 2 2 3 3
+*end passage
+""", "cavern", false)
+	assert(image != null, solver._error)
+	assert(image._title == "Tube test" and image._tubes.size() == 2)
+	var sections := {}
+	for tube in image._tubes:
+		assert(tube.size() == 2)
+		var first: String = tube[0][1]
+		sections[first] = tube
+		for section in tube:
+			assert(section[1] in image._stations)
+			assert(section[3] == Vector2i(43829, 43830))
+	assert(sections["passage.a"][0][2] == Vector4i(0, -1, 312, 100))
+	assert(sections["passage.a"][1][2] == Vector4i(40000, 200, -1, 0))
+	assert(sections["passage.b"][0][2] == Vector4i(300, 100, 500, 100))
+	assert(sections["passage.b"][1][1] == "passage.c")
+	assert(image._records.count(["XSECT_END"]) == 2)
+	assert(image._legs.size() == 2)
+	# Remove the end of the last section and the terminating style bytes.
+	var truncated := image._data.slice(0, image._data.size() - 4)
+	assert(not Cavern.SurveyImage.new()._read(truncated, false))
+
 func _run() -> void:
+	_check_passages()
 	var folder := ProjectSettings.globalize_path("user://survey test")
 	DirAccess.make_dir_recursive_absolute(folder.path_join("parts"))
 	var root_file := folder.path_join("main.svx")
