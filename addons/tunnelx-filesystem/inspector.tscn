@@ -1,0 +1,186 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://addons/tunnelx-filesystem/inspector.gd" id="1"]
+
+[node name="files" type="VBoxContainer"]
+script = ExtResource("1")
+
+[node name="Pages" type="TabContainer" parent="."]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 3
+current_tab = 0
+
+[node name="Mounts" type="VBoxContainer" parent="Pages"]
+layout_mode = 2
+metadata/_tab_index = 0
+
+[node name="Roots" type="Tree" parent="Pages/Mounts"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 3
+columns = 2
+hide_root = true
+select_mode = 1
+
+[node name="Location" type="LineEdit" parent="Pages/Mounts"]
+unique_name_in_owner = true
+layout_mode = 2
+placeholder_text = "Directory or https://…"
+clear_button_enabled = true
+
+[node name="Buttons" type="HBoxContainer" parent="Pages/Mounts"]
+layout_mode = 2
+
+[node name="Add" type="Button" parent="Pages/Mounts/Buttons"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Mount"
+
+[node name="Remove" type="Button" parent="Pages/Mounts/Buttons"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Remove"
+
+[node name="BrowseRoot" type="Button" parent="Pages/Mounts/Buttons"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Browse"
+
+[node name="Browse" type="VBoxContainer" parent="Pages"]
+layout_mode = 2
+visible = false
+metadata/_tab_index = 1
+
+[node name="Address" type="LineEdit" parent="Pages/Browse"]
+unique_name_in_owner = true
+layout_mode = 2
+editable = false
+
+[node name="Entries" type="Tree" parent="Pages/Browse"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 3
+columns = 2
+hide_root = true
+select_mode = 1
+
+[node name="Buttons" type="HBoxContainer" parent="Pages/Browse"]
+layout_mode = 2
+
+[node name="Up" type="Button" parent="Pages/Browse/Buttons"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Up"
+
+[node name="Reload" type="Button" parent="Pages/Browse/Buttons"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Refresh"
+
+[node name="Download" type="Button" parent="Pages/Browse/Buttons"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Download"
+
+[node name="Open" type="Button" parent="Pages/Browse/Buttons"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Open"
+
+[node name="Activity" type="VBoxContainer" parent="Pages"]
+layout_mode = 2
+visible = false
+metadata/_tab_index = 2
+
+[node name="Log" type="Tree" parent="Pages/Activity"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 3
+columns = 4
+hide_root = true
+select_mode = 1
+
+[node name="Detail" type="Label" parent="Pages/Activity"]
+unique_name_in_owner = true
+layout_mode = 2
+autowrap_mode = 3
+max_lines_visible = 3
+text_overrun_behavior = 3
+text = "Select a request to see its source."
+
+[node name="Buttons" type="HBoxContainer" parent="Pages/Activity"]
+layout_mode = 2
+
+[node name="ClearLog" type="Button" parent="Pages/Activity/Buttons"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Clear log"
+
+[node name="Cache" type="VBoxContainer" parent="Pages"]
+layout_mode = 2
+visible = false
+metadata/_tab_index = 3
+
+[node name="Cached" type="Tree" parent="Pages/Cache"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 3
+columns = 2
+hide_root = true
+select_mode = 1
+
+[node name="Source" type="LineEdit" parent="Pages/Cache"]
+unique_name_in_owner = true
+layout_mode = 2
+editable = false
+placeholder_text = "Select a file for its source"
+
+[node name="Buttons" type="HBoxContainer" parent="Pages/Cache"]
+layout_mode = 2
+
+[node name="Evict" type="Button" parent="Pages/Cache/Buttons"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Remove selected"
+
+[node name="Empty" type="Button" parent="Pages/Cache/Buttons"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Clear cache…"
+
+[node name="Status" type="Label" parent="."]
+unique_name_in_owner = true
+layout_mode = 2
+clip_text = true
+text_overrun_behavior = 3
+
+[node name="Totals" type="Label" parent="."]
+unique_name_in_owner = true
+layout_mode = 2
+clip_text = true
+text_overrun_behavior = 3
+
+[node name="Confirm" type="ConfirmationDialog" parent="."]
+unique_name_in_owner = true
+title = "Remove cached downloads"
+ok_button_text = "Remove"
+
+[node name="Preview" type="AcceptDialog" parent="."]
+unique_name_in_owner = true
+title = "Image preview"
+
+[node name="Image" type="TextureRect" parent="Preview"]
+unique_name_in_owner = true
+expand_mode = 1
+stretch_mode = 5

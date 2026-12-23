@@ -32,3 +32,20 @@ The cache does not establish asset authenticity.
 Run `godot --headless --script tests/filesystem.gd` from the host project.
 The optional live test `godot --headless --script tests/web_drawing.gd -- res://tests/network.xml`
 opens Expo Upper B through Recent Files, requests its scans and checks Save As.
+
+## Files inspector
+
+Instance `inspector.tscn` beside the filesystem and use the same instance for
+the browser and the app's requests. See `editor/main.gd` for the internal
+setup and Open button wiring. The host supplies the initial directory names
+and decides how to open files. Mounts are saved bookmarks within the app.
+
+Activity keeps the last 300 operations in memory, newest first. Select a row
+for the full path and error details. Decode measures synchronous Image.load
+separately from file access. Download forces a fresh copy. Browse shows sizes
+when available locally. Cache lists completed downloads including directory
+indexes. Older entries show their hash until accessed again. Removing cached
+copies leaves the originals and loaded scenes alone.
+
+On Linux run `XDG_DATA_HOME=$(mktemp -d) godot --headless --script tests/inspector.gd`
+to test cache removal with an empty profile.

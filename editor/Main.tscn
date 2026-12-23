@@ -31,6 +31,8 @@
 [ext_resource type="PackedScene" path="res://addons/tunnelx-filesystem/filesystem.tscn" id="18"]
 [ext_resource type="Script" path="res://editor/recent_files.gd" id="19"]
 
+[ext_resource type="PackedScene" path="res://addons/tunnelx-filesystem/inspector.tscn" id="20"]
+
 [sub_resource type="QuadMesh" id="Page"]
 
 [sub_resource type="ShaderMaterial" id="ScanMaterial"]
@@ -850,6 +852,12 @@ size_flags_vertical = 3
 columns = 2
 hide_root = true
 select_mode = 1
+
+[node name="files" parent="Workspace/SidePanel/Panels" instance=ExtResource("20")]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+metadata/_tab_index = 6
 
 [node name="Drawing" type="SubViewportContainer" parent="Workspace" unique_id=882436561]
 layout_mode = 2

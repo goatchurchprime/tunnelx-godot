@@ -73,13 +73,16 @@ func _list(view: Rect2) -> void:
 	if selected == -1:
 		_images.text = "Select Image" if _images.item_count else "No images in view"
 
-func _load_image(filename: String) -> bool:
+func _load_image(filename: String, source := "") -> bool:
 	if filename and filename == _file and _texture:
 		return true
 	if not filename:
 		return false
-	var image := Image.new()
-	if image.load(filename) != OK:
+	if not source:
+		source = filename
+		%TunnelXFilesystem._record("Disk", source, Time.get_ticks_msec(), %TunnelXFilesystem._size(filename))
+	var image: Image = %TunnelXFilesystem._decode(filename, source)
+	if not image:
 		return false
 	_size = image.get_size()
 	image.generate_mipmaps()
@@ -92,7 +95,7 @@ func _load_image(filename: String) -> bool:
 # a URL fragment. Older frames omit the year or spell surveyScans differently.
 func _web_scan(name: String) -> String:
 	var parts := name.split("/", false)
-	if not parts or ".." in parts or name.is_absolute_path() or ":" in name:
+	if not parts or "." in parts or ".." in parts or name.is_absolute_path() or ":" in name:
 		return ""
 	if parts[0] == "expofiles":
 		parts.remove_at(0)
@@ -119,6 +122,33 @@ func _web_scan(name: String) -> String:
 		parts[i] = parts[i].uri_encode()
 	return root + "/".join(parts)
 
+# Try the same relative filename at each ancestor, nearest first. A broader
+# mount can extend the search beyond a nested bookmark, never to another site.
+func _scan_urls(name: String) -> Array[String]:
+	var urls: Array[String] = []
+	var first := _web_scan(name)
+	if not first:
+		return urls
+	urls.append(first)
+	var directory := _directory.trim_suffix("/") + "/"
+	if not owner._web(_directory) or not first.begins_with(directory):
+		return urls
+	var limit := directory
+	for mount in %files._roots:
+		if owner._web(mount) and directory.begins_with(mount) and mount.length() < limit.length():
+			limit = mount
+	var relative := first.trim_prefix(directory)
+	while directory != limit:
+		var child := directory.trim_suffix("/")
+		directory = child.get_base_dir() + "/"
+		if not directory.begins_with(limit):
+			break
+		urls.append(directory + relative)
+		# Three Counties frames often omit the scan root beside tunneldata.
+		if child.get_file() == "tunneldata" and not relative.begins_with("rawscans/"):
+			urls.append(directory + "rawscans/" + relative)
+	return urls
+
 func _display(path: Sketch.Stroke) -> bool:
 	_request_id += 1
 	var ticket := _request_id
@@ -130,19 +160,26 @@ func _display(path: Sketch.Stroke) -> bool:
 		return false
 	var scan: Scan = _frames[path]
 	var filename := "" if owner._web(_directory) else scan._resolve(_directory)
+	var url := ""
 	if not filename:
-		var url := _web_scan(scan._name)
-		if url:
+		var urls := _scan_urls(scan._name)
+		if urls:
 			$Filename.text = "Loading " + scan._name.get_file() + "…"
 			owner._image_commands()
-			var result: Dictionary = await %TunnelXFilesystem.fetch(url)
-			if ticket != _request_id or path != _active or not _frames.has(path):
-				return false
-			if result.error != OK:
-				$Filename.text = result.message + "\n" + scan._name
-				return false
-			filename = result.path
-	if not _load_image(filename):
+			# Only consult the cache for the current candidate. A cached
+			# ancestor must never shadow a closer file.
+			for candidate in urls:
+				var result: Dictionary = await %TunnelXFilesystem.fetch(candidate)
+				if ticket != _request_id or path != _active or not _frames.has(path):
+					return false
+				if result.error == OK:
+					filename = result.path
+					url = candidate
+					break
+				if result.error != ERR_FILE_NOT_FOUND or candidate == urls.back():
+					$Filename.text = result.message + "\n" + scan._name
+					return false
+	if not _load_image(filename, url):
 		$Filename.text = "Image unavailable\n" + scan._name
 		return false
 	_loaded = true

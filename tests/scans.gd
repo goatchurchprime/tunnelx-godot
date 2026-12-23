@@ -14,6 +14,7 @@ func _run() -> void:
 	await process_frame
 	var doc = scene.document
 	var panel = scene.get_node("%img")
+	_check_web_paths(scene, panel)
 	var menu = scene.get_node("%Images")
 	var shift = scene.get_node("%ShiftGround")
 	scene.get_node("%Panels").current_tab = 1
@@ -97,3 +98,25 @@ func _run() -> void:
 	assert(scene.get_node("%AreaPanel")._parse_frame(panel._active._frame_xml).has("z"))
 	print("Scan positioning, undo and save passed ", ProjectSettings.globalize_path(file))
 	quit()
+
+func _check_web_paths(scene, panel) -> void:
+	var browser = scene.get_node("%files")
+	var roots = browser._roots
+	var directory = panel._directory
+	var base := "https://example.invalid/svn/NorthernEngland/"
+	var area := base + "NC3/LeckFell/"
+	var data := area + "tunneldata/"
+	var name := "Ireby/WhirlpoolCrawl-drawnup-p2.jpg"
+	var relative := "rawscans/" + name
+	panel._directory = data + "Ireby"
+	browser._roots = {data: "Drawing folder", base + "NC3/Leck/": "Unrelated"}
+	assert(panel._scan_urls(relative) == [data + "Ireby/" + relative, data + relative])
+	browser._roots[base] = "Northern England"
+	assert(panel._scan_urls(relative) == [data + "Ireby/" + relative, data + relative,
+		area + relative, base + "NC3/" + relative, base + relative])
+	assert(panel._scan_urls(name)[3] == area + relative)
+	assert(panel._scan_urls("Ireby/a #1.jpg")[3] == area + "rawscans/Ireby/a%20%231.jpg")
+	assert(panel._scan_urls("../outside.jpg").is_empty())
+	assert(panel._scan_urls("2007#19/plan1.jpg") == ["https://expo.survex.com/expofiles/surveyscans/2007/2007%2319/plan1.jpg"])
+	browser._roots = roots
+	panel._directory = directory

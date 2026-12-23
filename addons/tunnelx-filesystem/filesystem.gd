@@ -3,25 +3,91 @@ extends Node
 
 const _CACHE := "user://tunnelx-filesystem/"
 var _pending := {}
+var _transfers := {}
+var _events: Array[Dictionary] = []
+var _revision := 0
+var _cache_revision := 0
+var _names := ConfigFile.new()
+const _INDEX := _CACHE + "sources.cfg"
 
-func fetch(path: String, refresh: bool = false) -> Dictionary:
-	if not _remote(path):
-		if FileAccess.file_exists(path):
-			return _result(OK, path)
-		return _result(ERR_FILE_NOT_FOUND, "", "File not found: " + path)
+func _ready() -> void:
+	if FileAccess.file_exists(_INDEX):
+		_names.load(_INDEX)
 
+static func _size(path: String) -> int:
+	var f := FileAccess.open(path, FileAccess.READ)
+	return f.get_length() if f else 0
+
+func _record(source: String, path: String, start: int, bytes: int, message := "") -> void:
+	_events.push_front({"source": source, "path": path, "size": bytes, "message": message,
+		"ms": Time.get_ticks_msec() - start, "time": Time.get_time_string_from_system()})
+	if _events.size() > 300:
+		_events.pop_back()
+	_revision += 1
+
+func _decode(filename: String, source: String) -> Image:
+	var image := Image.new()
+	var start := Time.get_ticks_msec()
+	var err := image.load(filename)
+	_record("Decode", source, start, _size(filename), "" if err == OK else error_string(err))
+	return image if err == OK else null
+
+func _remember(target: String, url: String) -> void:
+	# Do not persist query strings (e.g. signed URLs) or URL credentials.
+	var key := target.get_file()
+	if _names.has_section_key("urls", key) or "@" in url.get_slice("/", 2):
+		return
+	_names.set_value("urls", key, url.get_slice("?", 0).get_slice("#", 0))
+	_names.save(_INDEX)
+
+
+static func _target(path: String) -> String:
 	# Keep the extension for consumers such as Image.load(). No remote
 	# path components are used as local directory names.
 	var ext := path.get_slice("?", 0).get_slice("#", 0).get_extension()
 	var target := _CACHE + path.sha256_text()
 	if ext.is_valid_identifier() and ext.length() <= 12:
 		target += "." + ext
+	return target
+
+static func _cache_file(name: String) -> bool:
+	var key := name.get_basename()
+	var ext := name.get_extension()
+	return key.length() == 64 and key.is_valid_hex_number(false) and key[0] not in ["+", "-"] and (ext.is_empty() or (ext.is_valid_identifier() and ext.length() <= 12))
+
+func _evict(name: String) -> bool:
+	if not _cache_file(name):
+		return false
+	var target := _CACHE + name
+	for url in _pending:
+		if _target(url) == target:
+			return false
+	if DirAccess.remove_absolute(target) != OK:
+		return false
+	_cache_revision += 1
+	if _names.has_section_key("urls", name):
+		_names.erase_section_key("urls", name)
+	return true
+
+func fetch(path: String, refresh: bool = false) -> Dictionary:
+	var start := Time.get_ticks_msec()
+	if not _remote(path):
+		if FileAccess.file_exists(path):
+			_record("Disk", path, start, _size(path))
+			return _result(OK, path)
+		_record("Disk", path, start, 0, "File not found")
+		return _result(ERR_FILE_NOT_FOUND, "", "File not found: " + path)
+
+	var target := _target(path)
 	if not refresh and FileAccess.file_exists(target):
+		_remember(target, path)
+		_record("Cache", path, start, _size(target))
 		return _result(OK, target)
 	if _pending.has(path):
 		var pending: Dictionary = _pending[path]
 		while pending.is_empty():
 			await get_tree().process_frame
+		_record("Shared", path, start, _size(target) if pending.error == OK else 0, pending.message)
 		return pending.duplicate()
 
 	var job := {}
@@ -30,6 +96,10 @@ func fetch(path: String, refresh: bool = false) -> Dictionary:
 	if result.error == ERR_CANT_CONNECT:
 		# Retry a dropped connection once, sharing the retry with other readers.
 		result = await _download(path, target)
+	if result.error == OK:
+		_cache_revision += 1
+		_remember(target, path)
+	_record("Web", path, start, _size(target) if result.error == OK else 0, result.message)
 	job.merge(result)
 	_pending.erase(path)
 	return result
@@ -37,13 +107,16 @@ func fetch(path: String, refresh: bool = false) -> Dictionary:
 func list_directory(path: String) -> Dictionary:
 	var entries := []
 	if not _remote(path):
+		var start := Time.get_ticks_msec()
 		var directory := DirAccess.open(path)
 		if not directory:
+			_record("List", path, start, 0, "Cannot open directory")
 			return {"error": DirAccess.get_open_error(), "entries": [], "message": "Cannot open " + path}
 		for name in directory.get_directories():
 			entries.append({"name": name, "path": path.path_join(name), "is_directory": true})
 		for name in directory.get_files():
 			entries.append({"name": name, "path": path.path_join(name), "is_directory": false})
+		_record("List", path, start, -1)
 	else:
 		var url := path.trim_suffix("/") + "/"
 		var result := await fetch(url, true)
@@ -71,7 +144,9 @@ func _download(url: String, target: String) -> Dictionary:
 	if err != OK:
 		request.queue_free()
 		return _result(err, "", "Cannot start download: " + error_string(err))
+	_transfers[url] = request
 	var response: Array = await request.request_completed
+	_transfers.erase(url)
 	request.queue_free()
 	var message := ""
 	if response[0] != HTTPRequest.RESULT_SUCCESS:

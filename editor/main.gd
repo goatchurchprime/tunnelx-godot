@@ -108,6 +108,7 @@ func _ready() -> void:
 	for flag in [panel._box, panel._arrow]:
 		flag.toggled.connect(_label_option.unbind(1))
 	panel._style.item_selected.connect(_label_option.unbind(1))
+	_setup_files()
 	%RecentFiles._setup()
 	%Open.pressed.connect(_browse)
 	%File.get_popup().id_pressed.connect(func(id):
@@ -187,6 +188,38 @@ func _ready() -> void:
 			_load_file(last)
 	if not document and args.is_empty() and _open_generation == 0:
 		_new_sketch()
+
+func _setup_files() -> void:
+	var roots := {
+		"https://expo.survex.com/repositories/drawings/.git/plain/": "Expo drawings",
+		"https://expo.survex.com/repositories/loser/.git/plain/": "Expo Survex",
+		"https://expo.survex.com/expofiles/surveyscans/": "Expo survey scans",
+		"https://cave-registry.org.uk/svn/NorthernEngland/NC3-ThreeCounties/MarbleStepsAndLeckFell/tunneldata/": "Cave Registry · Leck Fell",
+	}
+	var local := OS.get_environment("HOME").path_join("data/cuccexpo")
+	for folder in ["drawings", "loser", "surveyscans"]:
+		var path := local.path_join(folder)
+		if DirAccess.dir_exists_absolute(path):
+			roots[path] = "Local " + folder
+	%files._setup(%TunnelXFilesystem, roots)
+	%files.get_node("%Open").pressed.connect(_open_entry)
+
+func _open_entry() -> void:
+	var row: TreeItem = %files.get_node("%Entries").get_selected()
+	if not row:
+		return
+	var entry: Dictionary = row.get_metadata(0)
+	if entry.is_directory:
+		return
+	var ext: String = entry.name.get_extension().to_lower()
+	if ext == "xml" or (ext == "svx" and not _web(entry.path)):
+		_request_file(entry.path)
+	elif ext in ["png", "jpg", "jpeg", "webp", "bmp"]:
+		%files._preview(entry.path)
+	elif ext == "svx":
+		%Status.text = "Remote Survex includes are not supported yet. Use Download for this file."
+	else:
+		%Status.text = "Use Download to cache this file."
 
 func _set_not_dotted(enabled: bool) -> void:
 	_detail_preview(false)
@@ -879,7 +912,7 @@ func _inspect(event: InputEvent) -> void:
 
 func _node_info() -> void:
 	var id: int = %PlanNodes._active
-	if %Panels.current_tab not in [0, 1, 5]:
+	if %Panels.current_tab not in [0, 1, 5, 6]:
 		%Panels.current_tab = 2
 	if id < 0:
 		%PathInfo.text = "Off node. Release and Ctrl-click again to cycle."
@@ -902,7 +935,7 @@ func _pick_area(pixel: Vector2) -> void:
 			hits.append(i)
 	if hits:
 		_selected_area = hits[(hits.find(previous) + 1) % hits.size()]
-		if %Panels.current_tab not in [0, 5]:
+		if %Panels.current_tab not in [0, 5, 6]:
 			%Panels.current_tab = 2
 		_publish_selection()
 
@@ -933,7 +966,7 @@ func _pick_path(pixel: Vector2, toggle: bool) -> void:
 			if point.distance_squared_to(nearest) <= (tolerance + radius) ** 2:
 				candidates.append(id)
 				break
-	if %Panels.current_tab not in [0, 1, 5]:
+	if %Panels.current_tab not in [0, 1, 5, 6]:
 		%Panels.current_tab = 2
 	%PlanNodes._reset()
 	var previous := _last_toggle if toggle else _last_path
