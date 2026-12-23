@@ -28,6 +28,7 @@ var _history: UndoRedo
 var _saved_version := 0
 var _source_file := ""
 var _current_file := ""
+var _open_generation := 0
 var _title := ""
 var document: Sketch
 var _selected: Array[int] = []
@@ -107,6 +108,7 @@ func _ready() -> void:
 	for flag in [panel._box, panel._arrow]:
 		flag.toggled.connect(_label_option.unbind(1))
 	panel._style.item_selected.connect(_label_option.unbind(1))
+	%RecentFiles._setup()
 	%Open.pressed.connect(_browse)
 	%File.get_popup().id_pressed.connect(func(id):
 		if id == 0:
@@ -115,7 +117,7 @@ func _ready() -> void:
 			%OpenSurvex.popup_centered_ratio(0.75)
 		elif id == 1:
 			_request_file("")
-		else:
+		elif id == 2:
 			_save_as())
 	%SaveFile.file_selected.connect(_save_copy)
 	%Back.pressed.connect(_back)
@@ -181,15 +183,18 @@ func _ready() -> void:
 		_load_file(args[0])
 	elif FileAccess.file_exists("user://last_sketch"):
 		var last := FileAccess.get_file_as_string("user://last_sketch")
-		if FileAccess.file_exists(last):
+		if _web(last) or FileAccess.file_exists(last):
 			_load_file(last)
-	if not document and args.is_empty():
+	if not document and args.is_empty() and _open_generation == 0:
 		_new_sketch()
 
 func _set_not_dotted(enabled: bool) -> void:
 	_detail_preview(false)
 	%Display.get_popup().set_item_checked(4, enabled)
 	world.get_node("Paths").material_override.set_shader_parameter("not_dotted", enabled and not world._detail)
+
+static func _web(path: String) -> bool:
+	return path.begins_with("https://") or path.begins_with("http://")
 
 func _request_file(filename: String) -> void:
 	_commit_subtype()
@@ -216,7 +221,9 @@ func _save_as() -> void:
 	if not document or document.paths.is_empty() or _draft:
 		%Status.text = "Finish or cancel the current path before saving." if _draft else "Draw a path before saving."
 		return
-	if _current_file:
+	if _web(_current_file):
+		%SaveFile.current_dir = OS.get_system_dir(OS.SYSTEM_DIR_DOCUMENTS)
+	elif _current_file:
 		%SaveFile.current_dir = ProjectSettings.globalize_path(_current_file).get_base_dir()
 	%SaveFile.current_file = _title.get_basename() + "-copy.xml"
 	if not _current_file and _title.ends_with("-sketch.xml"):
@@ -253,9 +260,25 @@ func _load_file(filename: String) -> void:
 		%Import._open_survey(filename)
 		return
 	var start := Time.get_ticks_msec()
+	# Ignore a late HTTP response after a different sketch was chosen.
+	_open_generation += 1
+	var ticket := _open_generation
+	var remote := _web(filename)
+	if remote:
+		%Status.text = "Loading " + filename.get_file() + "…"
+	var result: Dictionary = await %TunnelXFilesystem.fetch(filename)
+	if ticket != _open_generation:
+		return
+	if result.error != OK:
+		if not document:
+			_new_sketch()
+		%Status.text = result.message + " · " + filename.get_file()
+		return
 	var reader := Reader.new()
-	var sketch := reader.read(filename)
+	var sketch := reader.read(result.path)
 	if not sketch:
+		if not document:
+			_new_sketch()
 		%Status.text = reader.error
 		push_warning(reader.error)
 		return
@@ -266,10 +289,11 @@ func _load_file(filename: String) -> void:
 		camera.frame(survey.get_aabb())
 	else:
 		_fit()
-	_source_file = ProjectSettings.globalize_path(filename).simplify_path()
+	_source_file = filename if remote else ProjectSettings.globalize_path(filename).simplify_path()
 	%img._directory = _source_file.get_base_dir()
 	_list_images()
-	dialog.current_path = filename
+	if not remote:
+		dialog.current_path = filename
 	%Status.text = "%s paths    ·    %s nodes    ·    %s surveyed    ·    %s without height" % [
 		document.paths.size(), document.positions.size(), document.surveyed.size(),
 		document.positions.size() - document.heights.size()]
@@ -278,6 +302,7 @@ func _load_file(filename: String) -> void:
 
 func _remember(filename: String) -> void:
 	_current_file = filename
+	%RecentFiles._remember(filename)
 	_update_title()
 	if DisplayServer.get_name() == "headless":
 		return
@@ -320,6 +345,7 @@ func _store_sketch(state: Dictionary) -> void:
 			"trimmed": symbols._trimmed.duplicate(), "counts": symbols._laid_out.duplicate()}
 
 func _switch_sketch(row: TreeItem) -> void:
+	_open_generation += 1
 	if row == %sketches._editing:
 		row.select(0)
 		return
@@ -1502,7 +1528,9 @@ func _select_image(path: Sketch.Stroke) -> void:
 		_selected.append(document.paths.find(path))
 		_publish_selection()
 		return
-	%img._display(path)
+	await %img._display(path)
+	if path != %img._active:
+		return
 	if not %img._loaded:
 		%Status.text = "Image unavailable. Check the frame’s sfsketch path."
 	_image_commands()

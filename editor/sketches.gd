@@ -48,11 +48,16 @@ func _update(title: String, file: String, changed: bool) -> void:
 	_editing.set_tooltip_text(0, file if file else title)
 
 func _find_file(filename: String) -> TreeItem:
+	if owner._web(filename):
+		for row in _list.get_root().get_children():
+			if row.get_metadata(0).file == filename:
+				return row
+		return null
 	var path := ProjectSettings.globalize_path(filename).simplify_path()
 	var folder := DirAccess.open(path.get_base_dir())
 	for row in _list.get_root().get_children():
 		var file: String = row.get_metadata(0).file
-		if not file:
+		if not file or owner._web(file):
 			continue
 		var other := ProjectSettings.globalize_path(file).simplify_path()
 		if other == path or (folder and FileAccess.file_exists(path) and folder.is_equivalent(path, other)):

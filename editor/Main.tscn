@@ -28,6 +28,9 @@
 
 [ext_resource type="Script" path="res://editor/downsketch.gd" id="17"]
 
+[ext_resource type="PackedScene" path="res://addons/tunnelx-filesystem/filesystem.tscn" id="18"]
+[ext_resource type="Script" path="res://editor/recent_files.gd" id="19"]
+
 [sub_resource type="QuadMesh" id="Page"]
 
 [sub_resource type="ShaderMaterial" id="ScanMaterial"]
@@ -50,6 +53,13 @@ grow_vertical = 2
 theme = ExtResource("14")
 theme_override_constants/separation = 0
 script = ExtResource("1")
+
+[node name="TunnelXFilesystem" parent="." instance=ExtResource("18")]
+unique_name_in_owner = true
+
+[node name="RecentFiles" type="PopupMenu" parent="."]
+unique_name_in_owner = true
+script = ExtResource("19")
 
 [node name="Menus" type="HBoxContainer" parent="." unique_id=1845430031]
 layout_mode = 2

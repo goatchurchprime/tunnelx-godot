@@ -3,6 +3,10 @@ extends VBoxContainer
 const Sketch = preload("../addons/tunnelx/document/sketch.gd")
 const Scan = preload("../addons/tunnelx/editing/scan.gd")
 
+# Old survey folders subsequently assigned numbered Expo wallets.
+const _WALLETS := {"1999#204entrance": "1999#13", "farfromsupport": "2012#22"}
+
+var _request_id := 0
 var _active: Sketch.Stroke
 var _directory := ""
 var _file := ""
@@ -15,6 +19,7 @@ var _colour_frames := {}
 @onready var _images: OptionButton = %Images
 
 func _reset(directory: String) -> void:
+	_request_id += 1
 	_loaded = false
 	_active = null
 	_directory = directory
@@ -83,7 +88,40 @@ func _load_image(filename: String) -> bool:
 	_file = filename
 	return true
 
+# Wallet names are file paths, so a literal # belongs to the path, not
+# a URL fragment. Older frames omit the year or spell surveyScans differently.
+func _web_scan(name: String) -> String:
+	var parts := name.split("/", false)
+	if not parts or ".." in parts or name.is_absolute_path() or ":" in name:
+		return ""
+	if parts[0] == "expofiles":
+		parts.remove_at(0)
+	if parts.size() > 1 and parts[0].to_lower() == "surveyscans":
+		parts.remove_at(0)
+	if parts.is_empty():
+		return ""
+	if parts[0].find("#") == 4 and parts[0].left(4).is_valid_int():
+		parts.insert(0, parts[0].left(4))
+	var root := ""
+	if parts.size() > 1 and parts[0].length() == 4 and parts[0].is_valid_int():
+		root = "https://expo.survex.com/expofiles/surveyscans/"
+		if parts.size() > 2:
+			var wallet: String = _WALLETS.get(parts[1], parts[1])
+			# Some old names included a description, e.g. 2012#25-BigBoulders.
+			var number := wallet.get_slice("-", 0)
+			if number.begins_with(parts[0] + "#") and number.substr(5).is_valid_int():
+				parts[1] = number
+	elif owner._web(_directory):
+		root = _directory + "/"
+	else:
+		return ""
+	for i in parts.size():
+		parts[i] = parts[i].uri_encode()
+	return root + "/".join(parts)
+
 func _display(path: Sketch.Stroke) -> bool:
+	_request_id += 1
+	var ticket := _request_id
 	_loaded = false
 	_active = path
 	_page.hide()
@@ -91,7 +129,19 @@ func _display(path: Sketch.Stroke) -> bool:
 	if not _frames.has(path):
 		return false
 	var scan: Scan = _frames[path]
-	var filename := scan._resolve(_directory)
+	var filename := "" if owner._web(_directory) else scan._resolve(_directory)
+	if not filename:
+		var url := _web_scan(scan._name)
+		if url:
+			$Filename.text = "Loading " + scan._name.get_file() + "…"
+			owner._image_commands()
+			var result: Dictionary = await %TunnelXFilesystem.fetch(url)
+			if ticket != _request_id or path != _active or not _frames.has(path):
+				return false
+			if result.error != OK:
+				$Filename.text = result.message + "\n" + scan._name
+				return false
+			filename = result.path
 	if not _load_image(filename):
 		$Filename.text = "Image unavailable\n" + scan._name
 		return false
