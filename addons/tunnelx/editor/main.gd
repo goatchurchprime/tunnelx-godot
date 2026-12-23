@@ -772,14 +772,7 @@ func _publish_selection() -> void:
 	%Action.get_popup().set_item_disabled(3, %Component.disabled)
 	%Action.get_popup().set_item_disabled(5, _draft != null or _selected.size() != 1 \
 			or document.paths[_selected[0]].style != "pitchbound")
-	var can_delete := _selected.any(func(id): return _deletable(document.paths[id]))
-	%Delete.disabled = not can_delete
-	if can_delete:
-		%Delete.tooltip_text = "Delete selected paths (Ctrl+Delete)"
-	elif _selected.is_empty():
-		%Delete.tooltip_text = "Right-click a path to select it first"
-	else:
-		%Delete.tooltip_text = "Survey legs are protected"
+	_update_delete_button()
 	var ink: ShaderMaterial = world.get_node("Paths").material_override
 	ink.set_shader_parameter("selected_path", _selected.back() if _selected else -1)
 	var endpoints := {}
@@ -977,6 +970,7 @@ func _draw_click(point: Vector2, node: int, finish: bool, continuing: bool) -> v
 		_draft = Draft.new()
 		_image_commands()
 		_draft._begin(document, point, node)
+		_update_delete_button()
 		# A provisional start is available for closing a loop but is not
 		# part of the document until the path is committed.
 		if node < 0:
@@ -1074,12 +1068,16 @@ func _back() -> void:
 		return
 	if _draft._points.size() > 1:
 		_draft._points.resize(_draft._points.size() - 1)
+		_refresh_preview()
 	else:
-		_draft = null
-		%PlanNodes._load_nodes(document.positions)
-		_clear_selection()
-		_sync_layers()
-		%Status.text = "Drawing cancelled"
+		_cancel_draft()
+
+func _cancel_draft() -> void:
+	_draft = null
+	%PlanNodes._load_nodes(document.positions)
+	_clear_selection()
+	_sync_layers()
+	%Status.text = "Drawing cancelled"
 	_refresh_preview()
 
 func _sync_subtype() -> void:
@@ -1245,6 +1243,20 @@ func _apply_styles(styles: Dictionary, ids: Array[int]) -> void:
 	_sync_layers()
 	_edit_status()
 
+func _update_delete_button() -> void:
+	if _draft:
+		%Delete.disabled = false
+		%Delete.tooltip_text = "Discard the unfinished path"
+		return
+	var can_delete := _selected.any(func(id): return _deletable(document.paths[id]))
+	%Delete.disabled = not can_delete
+	if can_delete:
+		%Delete.tooltip_text = "Delete selected paths (Ctrl+Delete)"
+	elif _selected.is_empty():
+		%Delete.tooltip_text = "Right-click a path to select it first"
+	else:
+		%Delete.tooltip_text = "Survey legs are protected"
+
 func _deletable(path: Sketch.OnePath) -> bool:
 	if path.style == "centreline":
 		return %Action.get_popup().is_item_checked(6)
@@ -1252,7 +1264,10 @@ func _deletable(path: Sketch.OnePath) -> bool:
 
 func _delete_selected() -> void:
 	_commit_subtype()
-	if _draft or _selected.is_empty():
+	if _draft:
+		_cancel_draft()
+		return
+	if _selected.is_empty():
 		return
 	var removed := {}
 	var orphaned := {}
