@@ -12,7 +12,7 @@ var _anonymous := 0
 # MakeConnectiveLineForData draws the survey S as two three-quarter circles.
 static func _survey(doc: Sketch, text: String, corner: Vector2) -> Topology:
 	var edit := Topology.new()
-	var path := Sketch.Stroke.new()
+	var path := doc._new_path()
 	path.style = "connective"
 	path._label = {"style": "survey", "text": text, "x": -1.0, "y": -1.0, "box": false, "arrow": false}
 	path.start = 0 if doc.positions.is_empty() else int(doc.positions.keys().max()) + 1
@@ -109,7 +109,7 @@ func _prepare(doc: Sketch, text: String, image, titles: bool, dates: bool, splay
 		ids[name] = next_id
 		next_id += 1
 	for entry in pending:
-		var path := Sketch.Stroke.new()
+		var path := doc._new_path()
 		path.style = "centreline"
 		path.start = ids[entry[0]]
 		path.finish = ids[entry[1]]

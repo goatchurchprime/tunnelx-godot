@@ -11,7 +11,7 @@ func read(filename: String) -> Sketch:
 		return null
 	var doc := Sketch.new()
 	doc._source = source
-	var path: Sketch.Stroke
+	var path: Sketch.OnePath
 	var default_spline := false
 	var in_sketch := false
 	var z_start := ""
@@ -50,7 +50,7 @@ func read(filename: String) -> Sketch:
 				path._xml.end = doc._footer_start
 				path._xml.points = path.points.duplicate()
 				path._xml.subsets = path._subsets.duplicate()
-				doc.paths.append(path)
+				doc._append_path(path)
 				doc.positions[path.start] = path.points[0]
 				doc.positions[path.finish] = path.points[-1]
 				if z_start.is_valid_float():
@@ -74,7 +74,7 @@ func read(filename: String) -> Sketch:
 				var b := xml.get_named_attribute_value_safe("to")
 				if not a.is_valid_int() or not b.is_valid_int():
 					return null
-				path = Sketch.Stroke.new()
+				path = doc._new_path()
 				path.start = a.to_int()
 				path.finish = b.to_int()
 				path.style = xml.get_named_attribute_value_safe("linestyle")

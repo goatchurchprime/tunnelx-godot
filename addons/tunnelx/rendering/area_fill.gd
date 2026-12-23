@@ -113,30 +113,48 @@ static func _mesh(faces: Array, detail := false) -> ArrayMesh:
 	var depths := PackedVector2Array()
 	var stripes := PackedVector2Array()
 	for index in faces.size():
-		var face: Dictionary = faces[index]
-		if not face.get("_visible", true) or (detail and face.effect != 0):
+		var face: Sketch.OneArea = faces[index]
+		if not face._visible or (detail and face.effect != 0):
 			continue
 		var fraction := inverse_lerp(faces.front().z, faces.back().z, face.z) if faces.front().z != faces.back().z else 0.0
-		var colour: Color = face._colour if face.has("_colour") else _subset_colour(face.subsets)
+		var colour: Color = face._colour if face._colour != null else _subset_colour(face.subsets)
 		# Keep depth ordering independent of the display ramp. The two
 		# ranges [0,1] and [2,3] distinguish alternating stripe colours.
-		var ramp: float = face.get("_fraction", fraction) + 2.0 * (index % 2)
-		var normal := _stripe_normal(index)
-		var centre: Vector2 = (face.bounds.position.floor() + face.bounds.end.ceil()) * 0.5
-		if not face.has("triangles"):
+		var ramp: float = (face._fraction if face._fraction != null else fraction) + 2.0 * (index % 2)
+		# The plan still draws one mesh. Reuse the unchanged faces' packed
+		# vertices and regenerate stripe coordinates only if their rank moves.
+		if face._stripe_index < 0:
 			face.triangles = _triangles(face.points)
+			for point in face.triangles:
+				face._vertices.append(Vector3(point.x, face.z, point.y) * 0.1)
+		if face._stripe_index != index:
+			face._stripe_index = index
+			var normal := _stripe_normal(index)
+			var centre: Vector2 = (face.bounds.position.floor() + face.bounds.end.ceil()) * 0.5
+			face._stripes.clear()
+			for point in face.triangles:
+				face._stripes.append(Vector2(normal.dot(point - centre), face.effect))
 		# Java paints a translucent mask immediately before each quality fill.
 		# Use the area rank for depth so even equal-height crossings are ordered.
 		var depth := (index + 1.0) / (faces.size() + 1.0) if detail else fraction
-		var mask: Color = face.get("_mask_colour", Color.TRANSPARENT)
-		for undercoat in [true, false]:
-			if undercoat and (not detail or not mask.a):
-				continue
-			for point in face.triangles:
-				vertices.append(Vector3(point.x, face.z, point.y) * 0.1)
-				colours.append(mask if undercoat else colour)
-				depths.append(Vector2(depth, ramp))
-				stripes.append(Vector2(normal.dot(point - centre), -1 if undercoat else face.effect))
+		var mask: Color = face._mask_colour
+		var tint := PackedColorArray()
+		var uv := PackedVector2Array()
+		tint.resize(face._vertices.size())
+		uv.resize(face._vertices.size())
+		uv.fill(Vector2(depth, ramp))
+		if detail and mask.a:
+			vertices.append_array(face._vertices)
+			tint.fill(mask)
+			colours.append_array(tint)
+			depths.append_array(uv)
+			for stripe in face._stripes:
+				stripes.append(Vector2(stripe.x, -1))
+		vertices.append_array(face._vertices)
+		tint.fill(colour)
+		colours.append_array(tint)
+		depths.append_array(uv)
+		stripes.append_array(face._stripes)
 	if vertices.is_empty():
 		return null
 	var arrays := []
@@ -155,12 +173,12 @@ static func sloping_mesh(doc: Sketch, faces: Array) -> ArrayMesh:
 	var vertices := PackedVector3Array()
 	var colours := PackedColorArray()
 	for face in faces:
-		if not face.get("_visible", true) or face.effect != 0:
+		if not face._visible or face.effect != 0:
 			continue
 		var contour := _contour(doc, face.boundary)
 		if contour.size() < 3:
 			continue
-		var colour: Color = face._colour if face.has("_colour") else _subset_colour(face.subsets)
+		var colour: Color = face._colour if face._colour != null else _subset_colour(face.subsets)
 		var start := vertices.size()
 		_append_surface(vertices, contour)
 		for i in range(start, vertices.size()):

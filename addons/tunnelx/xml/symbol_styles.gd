@@ -114,10 +114,12 @@ func _sketch(key: String) -> Dictionary:
 			strokes.append(path.points)
 	if axis and strokes:
 		# The outer walk includes Invisible guides but excludes internal divisions.
-		var outer := _Areas._derive(doc, true)
+		var outer := _Areas._snapshot(doc, true)
 		var footprint := PackedVector2Array()
 		if outer:
 			footprint = outer.back().points
+		for face in outer:
+			face.free()
 		_sketches[key] = {"axis": axis, "strokes": strokes, "footprint": footprint}
 	return _sketches[key]
 

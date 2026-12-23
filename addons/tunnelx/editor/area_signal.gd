@@ -15,13 +15,13 @@ const DEFAULT_FRAME := """<sketchframe
  sfpixheight="-1">
 </sketchframe>"""
 
-var _path: Sketch.Stroke
+var _path: Sketch.OnePath
 var _id := -1
 var _copied := ""
 @onready var _type: OptionButton = %SignalType
 @onready var _text: TextEdit = %SignalText
 
-func _open(id: int, path: Sketch.Stroke) -> void:
+func _open(id: int, path: Sketch.OnePath) -> void:
 	_id = id
 	_path = path
 	var kind := path._area_signal

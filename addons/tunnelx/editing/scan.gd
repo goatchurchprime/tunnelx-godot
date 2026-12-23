@@ -13,7 +13,7 @@ var _pixels := Vector2.ZERO
 static func _offset(doc: Sketch) -> PackedFloat64Array:
 	return PackedFloat64Array([doc.offset[0], -doc.offset[1]]) if doc.offset.size() >= 2 else PackedFloat64Array([0, 0])
 
-func _read(doc: Sketch, path: Sketch.Stroke) -> bool:
+func _read(doc: Sketch, path: Sketch.OnePath) -> bool:
 	var xml := XMLParser.new()
 	if path.style != "connective" or path._area_signal != "frame" or not path._frame_xml:
 		return false
@@ -119,14 +119,13 @@ func _write(doc: Sketch, text: String) -> String:
 
 func _position(doc: Sketch, edit: Topology, id: int, guide: int, shear: bool) -> void:
 	var frame := doc.paths[id]
-	var moved := Topology._copy(frame)
+	var moved := Topology._copy(doc, frame)
 	moved._frame_xml = _write(doc, frame._frame_xml)
 	edit._replace(doc, id, moved)
-	var links := Topology._incident(doc)
 	if guide >= 0:
 		edit._consume(doc, guide)
 		for node in [doc.paths[guide].start, doc.paths[guide].finish]:
-			if links[node].all(func(i): return i == guide):
+			if doc._nodes[node]._indices().all(func(i): return i == guide):
 				edit._node(doc, node, null)
 	# Only a closed image frame owns a rectangular outline. Leave other
 	# attached cave geometry in place if it cannot follow the frame.
@@ -136,7 +135,7 @@ func _position(doc: Sketch, edit: Topology, id: int, guide: int, shear: bool) ->
 	var node := frame.start
 	var attached := []
 	var detach := doc.surveyed.has(node)
-	for other in links[node]:
+	for other in doc._nodes[node]._indices():
 		if other == id or other == guide:
 			continue
 		var p := doc.paths[other]
@@ -148,10 +147,11 @@ func _position(doc: Sketch, edit: Topology, id: int, guide: int, shear: bool) ->
 		moved.start = node
 		moved.finish = node
 	else:
-		var axis := Sketch.Stroke.new()
+		var axis := Sketch.OnePath.new()
 		axis.start = node
 		axis.finish = node
 		axis.points = PackedVector2Array([frame.points[0], _origin])
 		for other in attached:
-			edit._replace(doc, other, Topology._warp(doc.paths[other], axis, shear))
+			edit._replace(doc, other, Topology._warp(doc, doc.paths[other], axis, shear))
+		axis.free()
 	edit._node(doc, node, _origin, doc.heights.get(frame.start))

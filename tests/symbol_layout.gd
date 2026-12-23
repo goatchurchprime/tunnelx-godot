@@ -73,8 +73,7 @@ func _run() -> void:
 	var heights: Dictionary = doc.heights.duplicate()
 	var button = scene.get_node("%Symbols")
 	assert(not button.disabled)
-	button.pressed.emit()
-	assert(not scene._areas and not plan._laid_out)
+	assert(doc._areas_ready and scene._areas == doc._areas)
 	scene._update_areas()
 	assert(not plan._laid_out)
 	if doc.paths.size() == 11212:

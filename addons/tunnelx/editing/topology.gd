@@ -7,15 +7,15 @@ const Sketch = preload("../document/sketch.gd")
 var _before := {}
 var _after := {}
 var _removed_id := -1
-var _removed: Sketch.Stroke
-var _added: Array[Sketch.Stroke] = []
+var _removed: Sketch.OnePath
+var _added: Array[Sketch.OnePath] = []
 var _old_nodes := {}
 var _new_nodes := {}
 var _node_order := []
 var _result: Array[int] = []
 
-static func _copy(path: Sketch.Stroke) -> Sketch.Stroke:
-	var copy := Sketch.Stroke.new()
+static func _copy(doc: Sketch, path: Sketch.OnePath) -> Sketch.OnePath:
+	var copy := doc._new_path()
 	copy._xml = path._xml
 	copy._label = path._label
 	copy._symbols = path._symbols
@@ -34,7 +34,7 @@ static func _copy(path: Sketch.Stroke) -> Sketch.Stroke:
 	copy._elevation_centreline = path._elevation_centreline
 	return copy
 
-func _replace(doc: Sketch, id: int, path: Sketch.Stroke) -> void:
+func _replace(doc: Sketch, id: int, path: Sketch.OnePath) -> void:
 	_before[id] = doc.paths[id]
 	_after[id] = path
 
@@ -51,16 +51,18 @@ func _node(doc: Sketch, id: int, position, height = null, survey = null) -> void
 func _apply(doc: Sketch, forward: bool) -> void:
 	if not forward:
 		for path in _added:
-			doc.paths.pop_back()
+			doc._remove_path(doc.paths.size() - 1)
 		if _removed:
-			doc.paths.insert(_removed_id, _removed)
+			doc._insert_path(_removed_id, _removed)
 	var replacements := _after if forward else _before
 	for id in replacements:
-		doc.paths[id] = replacements[id]
+		doc._replace_path(id, replacements[id])
 	if forward:
 		if _removed:
-			doc.paths.remove_at(_removed_id)
-		doc.paths.append_array(_added)
+			doc._remove_path(_removed_id)
+		for path in _added:
+			doc._append_path(path)
+	doc._finish_edit(_removed_id)
 	var nodes := _new_nodes if forward else _old_nodes
 	var tables := [doc.positions, doc.heights, doc.surveyed]
 	for id in nodes:
@@ -76,20 +78,9 @@ func _apply(doc: Sketch, forward: bool) -> void:
 			ordered[id] = doc.positions[id]
 		doc.positions = ordered
 
-static func _incident(doc: Sketch) -> Dictionary:
-	var links := {}
-	for i in doc.paths.size():
-		var p := doc.paths[i]
-		for node in [p.start, p.finish]:
-			if not links.has(node):
-				links[node] = []
-			links[node].append(i)
-	return links
-
 # Removing the selected paths and stopping at their endpoints separates
 # branches. Cycle whole, complement, each branch, then the original selection.
 static func _components(doc: Sketch, seed: Array[int]) -> Array:
-	var links := _incident(doc)
 	var boundary := {}
 	var seen := {}
 	var whole := seed.duplicate()
@@ -100,7 +91,7 @@ static func _components(doc: Sketch, seed: Array[int]) -> Array:
 	var branches := []
 	var visited := boundary.duplicate()
 	for node in boundary:
-		for id in links[node]:
+		for id in doc._nodes[node]._indices():
 			if seen.has(id):
 				continue
 			var branch: Array[int] = []
@@ -115,7 +106,7 @@ static func _components(doc: Sketch, seed: Array[int]) -> Array:
 				for end in [p.start, p.finish]:
 					if not visited.has(end):
 						visited[end] = true
-						stack.append_array(links[end])
+						stack.append_array(doc._nodes[end]._indices())
 			whole.append_array(branch)
 			branches.append(branch)
 	var rest: Array[int] = []
@@ -130,7 +121,7 @@ static func _components(doc: Sketch, seed: Array[int]) -> Array:
 	return groups
 
 # Prefer a clicked vertex to an adjacent segment, as OnePath.ClosestPoint does.
-static func _split_hit(path: Sketch.Stroke, point: Vector2, tolerance: float) -> Dictionary:
+static func _split_hit(path: Sketch.OnePath, point: Vector2, tolerance: float) -> Dictionary:
 	if path.style == "centreline":
 		return {}
 	var points := path.points
@@ -156,11 +147,11 @@ static func _split_hit(path: Sketch.Stroke, point: Vector2, tolerance: float) ->
 
 func _split(doc: Sketch, id: int, hit: Dictionary, node: int) -> void:
 	var p := doc.paths[id]
-	var first := _copy(p)
+	var first := _copy(doc, p)
 	first.finish = node
 	first.points = p.points.slice(0, hit.left)
 	first.points.append(hit.point)
-	var extra := _copy(p)
+	var extra := _copy(doc, p)
 	_added.append(extra)
 	extra.start = node
 	extra.points = p.points.slice(hit.right)
@@ -177,7 +168,7 @@ func _split(doc: Sketch, id: int, hit: Dictionary, node: int) -> void:
 
 func _reflect(doc: Sketch, id: int) -> void:
 	var path := doc.paths[id]
-	var reversed := _copy(path)
+	var reversed := _copy(doc, path)
 	reversed.start = path.finish
 	reversed.finish = path.start
 	reversed.points.reverse()
@@ -185,33 +176,32 @@ func _reflect(doc: Sketch, id: int) -> void:
 	_result.append(id)
 
 func _fuse(doc: Sketch, ids: Array[int], guide: int, shear: bool) -> String:
-	var links := _incident(doc)
 	if guide >= 0:
-		return _translate(doc, ids, guide, links)
+		return _translate(doc, ids, guide)
 	if ids.size() == 2:
-		return _join(doc, ids[0], ids[1], links)
+		return _join(doc, ids[0], ids[1])
 	if ids.size() != 1:
 		return "Fuse needs one straight path or two paths sharing a node."
 	var axis := doc.paths[ids[0]]
 	if axis.style == "centreline" or axis.points.size() != 2 or axis.start == axis.finish:
 		return "Select a straight non-centreline path between distinct nodes."
-	if links[axis.start].size() == 1:
+	if axis.pnstart.pathcount == 1:
 		return "The start of the path has no other connections to move."
 	if doc.surveyed.has(axis.start) and doc.surveyed.has(axis.finish):
 		return "Cannot fuse two survey stations."
 	var elevation := false
-	for id in links[axis.start]:
+	for id in axis.pnstart._indices():
 		var path := doc.paths[id]
 		if path.style == "centreline" and path._elevation_centreline and axis.style != "ceilingbound":
 			elevation = true
 	if elevation:
-		var reason := _warp_elevation(doc, ids[0], links)
+		var reason := _warp_elevation(doc, ids[0])
 		if not reason.is_empty():
 			return reason
 	else:
-		for id in links[axis.start]:
+		for id in axis.pnstart._indices():
 			if id != ids[0] and not _after.has(id):
-				_replace(doc, id, _warp(doc.paths[id], axis, shear))
+				_replace(doc, id, _warp(doc, doc.paths[id], axis, shear))
 	_consume(doc, ids[0])
 	_node(doc, axis.start, null)
 	if doc.surveyed.has(axis.start):
@@ -222,8 +212,8 @@ func _fuse(doc: Sketch, ids: Array[int], guide: int, shear: bool) -> String:
 		_result.append(id - int(id > ids[0]))
 	return ""
 
-static func _warp(path: Sketch.Stroke, axis: Sketch.Stroke, shear: bool) -> Sketch.Stroke:
-	var out := _copy(path)
+static func _warp(doc: Sketch, path: Sketch.OnePath, axis: Sketch.OnePath, shear: bool) -> Sketch.OnePath:
+	var out := _copy(doc, path)
 	var delta := axis.points[-1] - axis.points[0]
 	if path.start == axis.start:
 		out.start = axis.finish
@@ -246,15 +236,15 @@ static func _warp(path: Sketch.Stroke, axis: Sketch.Stroke, shear: bool) -> Sket
 			out.points[i] = out.points[0] + t * new_axis + perpendicular * Vector2(-new_axis.y, new_axis.x)
 	return out
 
-func _join(doc: Sketch, a: int, b: int, links: Dictionary) -> String:
+func _join(doc: Sketch, a: int, b: int) -> String:
 	var p := doc.paths[a]
 	var q := doc.paths[b]
 	var joint := p.finish if p.finish in [q.start, q.finish] else p.start
 	if joint not in [q.start, q.finish]:
 		return "The paths must share a node."
-	if links[joint].size() != 2 or p.style != q.style or p.style == "centreline":
+	if doc._nodes[joint].pathcount != 2 or p.style != q.style or p.style == "centreline":
 		return "Join two matching non-centreline paths at a two-way node."
-	var joined := _copy(p)
+	var joined := _copy(doc, p)
 	if p.start == joint:
 		joined.points.reverse()
 		joined.start = p.finish
@@ -272,15 +262,15 @@ func _join(doc: Sketch, a: int, b: int, links: Dictionary) -> String:
 	_result.append(a - int(b < a))
 	return ""
 
-func _translate(doc: Sketch, ids: Array[int], guide: int, links: Dictionary) -> String:
+func _translate(doc: Sketch, ids: Array[int], guide: int) -> String:
 	var axis := doc.paths[guide]
-	if axis.style == "centreline" or axis.points.size() != 2 or links[axis.finish].size() != 1 or links[axis.start].size() <= 1:
+	if axis.style == "centreline" or axis.points.size() != 2 or axis.pnend.pathcount != 1 or axis.pnstart.pathcount <= 1:
 		return "Draw one straight guide from an attached node to a free end, then choose Component and Fuse."
 	var delta := axis.points[-1] - axis.points[0]
 	for id in ids:
 		if id == guide:
 			continue
-		var moved := _copy(doc.paths[id])
+		var moved := _copy(doc, doc.paths[id])
 		for i in moved.points.size():
 			moved.points[i] += delta
 		for node in [moved.start, moved.finish]:
@@ -321,14 +311,14 @@ static func _elevation_point(point: Vector2, a: Vector2, b: Vector2, c: Vector2,
 	var t := offset.x / axis.x if axis.x != 0 else offset.dot(axis) / axis.length_squared()
 	return c.lerp(d, t) + Vector2(0, offset.y - t * axis.y)
 
-func _warp_elevation(doc: Sketch, guide: int, links: Dictionary) -> String:
+func _warp_elevation(doc: Sketch, guide: int) -> String:
 	var axis := doc.paths[guide]
 	var stack: Array[int] = [axis.start]
 	var centres := {}
 	var subsets := {}
 	while stack:
 		var node: int = stack.pop_back()
-		for id in links[node]:
+		for id in doc._nodes[node]._indices():
 			var path := doc.paths[id]
 			if centres.has(id) or path.style != "centreline" or not path._elevation_centreline:
 				continue
@@ -375,7 +365,7 @@ func _warp_elevation(doc: Sketch, guide: int, links: Dictionary) -> String:
 			if moved.has(node):
 				continue
 			var memberships := {}
-			for edge in links[node]:
+			for edge in doc._nodes[node]._indices():
 				for name in doc.paths[edge]._subsets:
 					if axes.has(name):
 						memberships[name] = true
@@ -383,7 +373,7 @@ func _warp_elevation(doc: Sketch, guide: int, links: Dictionary) -> String:
 				continue
 			var sum := Vector2.ZERO
 			for name in memberships:
-				var centre: Sketch.Stroke = axes[name]
+				var centre: Sketch.OnePath = axes[name]
 				sum += _elevation_point(doc.positions[node], centre.points[0], centre.points[-1],
 						fixed[centre.start], fixed[centre.finish])
 			moved[node] = sum / memberships.size()
@@ -392,11 +382,11 @@ func _warp_elevation(doc: Sketch, guide: int, links: Dictionary) -> String:
 	for node in moved:
 		if node != axis.start and moved[node] == doc.positions[node]:
 			continue
-		for id in links[node]:
+		for id in doc._nodes[node]._indices():
 			if id == guide or _after.has(id):
 				continue
 			var path := doc.paths[id]
-			var out := _copy(path)
+			var out := _copy(doc, path)
 			out.points[0] = moved.get(path.start, path.points[0])
 			out.points[-1] = moved.get(path.finish, path.points[-1])
 			if path.start == axis.start:
@@ -412,7 +402,7 @@ func _warp_elevation(doc: Sketch, guide: int, links: Dictionary) -> String:
 # Java places the original pitch last so it wins picking over the Invisible.
 func _undercut(doc: Sketch, id: int) -> void:
 	var pitch := doc.paths[id]
-	var lower := Sketch.Stroke.new()
+	var lower := doc._new_path()
 	lower.style = "invisible"
 	lower.points = pitch.points.duplicate()
 	lower.splined = pitch.splined
@@ -428,7 +418,7 @@ func _undercut(doc: Sketch, id: int) -> void:
 		if target == -1:
 			target = next
 			next += 1
-			var drop := Sketch.Stroke.new()
+			var drop := doc._new_path()
 			drop.style = "connective"
 			drop._area_signal = "dropdown"
 			drop._subsets = pitch._subsets.duplicate()

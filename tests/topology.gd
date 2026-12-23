@@ -9,13 +9,13 @@ var doc: Sketch
 func _initialize() -> void:
 	call_deferred("_run")
 
-func _path(a: int, b: int, points: Array, style := "wall") -> Sketch.Stroke:
-	var p := Sketch.Stroke.new()
+func _path(a: int, b: int, points: Array, style := "wall") -> Sketch.OnePath:
+	var p := doc._new_path()
 	p.start = a
 	p.finish = b
 	p.style = style
 	p.points = PackedVector2Array(points)
-	doc.paths.append(p)
+	doc._append_path(p)
 	doc.positions[a] = points[0]
 	doc.positions[b] = points[-1]
 	return p
@@ -85,6 +85,7 @@ func _run() -> void:
 	assert(doc.paths.size() == 7 and doc.positions.has(6))
 	assert(Edit._split_hit(doc.paths[0], Vector2.ZERO, 1).is_empty())
 	assert(Edit._split_hit(original, original.points[0], 1).is_empty())
+	_test_rings()
 	_test_join()
 	_test_warp()
 	_test_component()
@@ -95,17 +96,18 @@ func _run() -> void:
 func _test_join() -> void:
 	for orientation in 4:
 		doc = Sketch.new()
-		var left := _path(0,1,[Vector2.ZERO,Vector2(2,3),Vector2(5,0)])
-		var right := _path(1,2,[Vector2(5,0),Vector2(6,1),Vector2(10,0)])
+		var points := [Vector2.ZERO, Vector2(2,3), Vector2(5,0), Vector2(6,1), Vector2(10,0)]
+		for i in 2:
+			var line := points.slice(i * 2, i * 2 + 3)
+			if orientation & (1 << i):
+				line.reverse()
+				_path(i + 1, i, line)
+			else:
+				_path(i, i + 1, line)
+		var left := doc.paths[0]
+		var right := doc.paths[1]
 		left._subsets = PackedStringArray(["A", "B"])
 		right._subsets = PackedStringArray(["B", "C"])
-		for i in 2:
-			if orientation & (1 << i):
-				var path := doc.paths[i]
-				var a := path.start
-				path.start = path.finish
-				path.finish = a
-				path.points.reverse()
 		var edit := Edit.new()
 		assert(edit._fuse(doc, [0,1], -1, false) == "")
 		edit._apply(doc, true)
@@ -203,3 +205,69 @@ func _test_elevation() -> void:
 	assert(not Edit.new()._fuse(doc, [3], -1, false).is_empty())
 	doc.paths[3].style = "ceilingbound"
 	assert(Edit.new()._fuse(doc, [3], -1, false) == "")
+
+# Walk actual references, including both ends of a closed path. A valid ring
+# visits each arriving end once, with at most one wrap through angle zero.
+func _rings(drawing: Sketch) -> Dictionary:
+	var rings := {}
+	var count := 0
+	for node: Sketch.OnePathNode in drawing._nodes.values():
+		var path := node.opconn
+		var fore := node._fore
+		var ends := []
+		var wraps := 0
+		assert(node.pathcount > 0)
+		for i in node.pathcount:
+			assert((path.pnend if fore else path.pnstart) == node)
+			assert(path._index >= 0 and drawing.paths[path._index] == path)
+			var edge := path._index + 1 if fore else -path._index - 1
+			assert(edge not in ends)
+			ends.append(edge)
+			var next := path.apforeright if fore else path.aptailleft
+			var next_fore := path.bapfrfore if fore else path.baptlfore
+			if path._angle(fore) > next._angle(next_fore):
+				wraps += 1
+			path = next
+			fore = next_fore
+		assert(wraps <= 1 and path == node.opconn and fore == node._fore)
+		rings[node.id] = ends
+		count += ends.size()
+	assert(count == drawing.paths.size() * 2)
+	return rings
+
+func _test_rings() -> void:
+	doc = Sketch.new()
+	var loop := _path(0, 0, [Vector2.ZERO, Vector2.RIGHT, Vector2.UP, Vector2.ZERO])
+	var junction := loop.pnstart
+	assert(loop.pnend == junction and junction.pathcount == 2)
+	assert(loop.apforeright == loop and not loop.bapfrfore)
+	assert(loop.aptailleft == loop and loop.baptlfore)
+	var wall := _path(0, 1, [Vector2.ZERO, Vector2.RIGHT * 5])
+	var tip := wall.pnend
+	_path(2, 0, [Vector2.RIGHT, Vector2.ZERO], "connective")
+	_path(0, 3, [Vector2.ZERO, Vector2.ZERO], "connective")
+	_path(4, 0, [Vector2.LEFT, Vector2.ZERO])
+	var original := _rings(doc)
+	var split := Edit.new()
+	split._split(doc, 1, {"point": Vector2.RIGHT, "left": 1, "right": 1}, 5)
+	split._apply(doc, true)
+	assert(doc.paths[-1].pnend == tip and wall.apforeright == null and wall.aptailleft == null)
+	var divided := _rings(doc)
+	var joint := doc.paths[-1].pnstart
+	split._apply(doc, false)
+	assert(_rings(doc) == original and joint.pathcount == 0)
+	split._apply(doc, true)
+	assert(_rings(doc) == divided and doc.paths[-1].pnstart == joint)
+	split._apply(doc, false)
+	doc._remove_path(0)
+	doc._finish_edit(0)
+	assert(junction.pathcount == 4)
+	_rings(doc)
+	doc._insert_path(0, loop)
+	doc._finish_edit(0)
+	assert(_rings(doc) == original)
+	var fresh := _path(0, 5, [Vector2.ZERO, Vector2.DOWN])
+	assert(fresh.pnend != joint)
+	doc = null
+	assert(not is_instance_valid(loop) and not is_instance_valid(junction))
+	assert(not is_instance_valid(joint) and not is_instance_valid(fresh))

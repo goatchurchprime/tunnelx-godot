@@ -136,10 +136,10 @@ func _import(exclude: bool, copy_tags: bool, clear_tags: bool) -> Topology:
 				if tag not in tags:
 					tags.append(tag)
 		if tags != p._subsets:
-			var changed := Topology._copy(p)
+			var changed := Topology._copy(_base, p)
 			changed._subsets = tags
 			edit._replace(_base, id, changed)
-	var paths: Array[Sketch.Stroke] = []
+	var paths: Array[Sketch.OnePath] = []
 	var imported_stations := {}
 	for i in _detail.paths.size():
 		var p := _detail.paths[i]
@@ -171,7 +171,7 @@ func _import(exclude: bool, copy_tags: bool, clear_tags: bool) -> Topology:
 			edit._node(_base, next_id, warp._node(node), measured, measured)
 			_nodes[node] = next_id
 			next_id += 1
-		var moved := Topology._copy(p)
+		var moved := Topology._copy(_base, p)
 		# XML byte ranges refer to the source file, never the destination.
 		moved._xml = {}
 		moved._label = p._label.duplicate()
@@ -183,7 +183,7 @@ func _import(exclude: bool, copy_tags: bool, clear_tags: bool) -> Topology:
 		edit._added.append(moved)
 	return edit
 
-func _move_scan(p: Sketch.Stroke, moved: Sketch.Stroke) -> void:
+func _move_scan(p: Sketch.OnePath, moved: Sketch.OnePath) -> void:
 	var scan := Scan.new()
 	if not scan._read(_detail, p):
 		return

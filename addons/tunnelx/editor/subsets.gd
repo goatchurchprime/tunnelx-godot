@@ -129,7 +129,7 @@ func _read_selection(transitive: bool, inverse: bool) -> void:
 			_collect(_folders._XSections_, true)
 		item = _tree.get_next_selected(item)
 
-func _matches(path: Sketch.Stroke) -> bool:
+func _matches(path: Sketch.OnePath) -> bool:
 	if _included.is_empty():
 		return true
 	for tag in path._subsets:

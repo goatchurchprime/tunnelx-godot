@@ -7,7 +7,7 @@ const Scan = preload("../editing/scan.gd")
 const _WALLETS := {"1999#204entrance": "1999#13", "farfromsupport": "2012#22"}
 
 var _request_id := 0
-var _active: Sketch.Stroke
+var _active: Sketch.OnePath
 var _directory := ""
 var _file := ""
 var _loaded := false
@@ -149,7 +149,7 @@ func _scan_urls(name: String) -> Array[String]:
 			urls.append(directory + "rawscans/" + relative)
 	return urls
 
-func _display(path: Sketch.Stroke) -> bool:
+func _display(path: Sketch.OnePath) -> bool:
 	_request_id += 1
 	var ticket := _request_id
 	_loaded = false

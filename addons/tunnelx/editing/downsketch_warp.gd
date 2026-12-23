@@ -63,7 +63,7 @@ func _distances(source: int) -> PackedFloat64Array:
 	return dist
 
 func _prepare(base: Sketch, doc: Sketch, matches: Dictionary, nodes: Dictionary,
-		paths: Array[Sketch.Stroke], fallback: Transform2D) -> void:
+		paths: Array[Sketch.OnePath], fallback: Transform2D) -> void:
 	_fallback = fallback
 	_graph(doc)
 	for node in nodes:
@@ -139,7 +139,7 @@ func _point(i: int) -> Vector2:
 func _node(id: int) -> Vector2:
 	return _fixed[id] if id in _fixed else _point(_index[id])
 
-func _path(p: Sketch.Stroke) -> PackedVector2Array:
+func _path(p: Sketch.OnePath) -> PackedVector2Array:
 	var result := PackedVector2Array([_node(p.start)])
 	for i in p.points.size() - 2:
 		result.append(_point(_interior[p] + i))

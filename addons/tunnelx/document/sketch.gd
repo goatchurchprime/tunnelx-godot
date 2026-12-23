@@ -1,7 +1,20 @@
 extends RefCounted
 
 # Drawing coordinates stay in TunnelX units. Only the renderer converts to metres.
-class Stroke:
+class OnePath extends Object:
+	# Each link points to another end arriving at the SAME node. Fore
+	# means pnend. Both orientations can occur in a single ring for loops.
+	var kaleft: OneArea
+	var karight: OneArea
+	var pnstart: OnePathNode
+	var pnend: OnePathNode
+	var aptailleft: OnePath
+	var baptlfore: bool
+	var apforeright: OnePath
+	var bapfrfore: bool
+	# Current drawing order, only for selection and signed area snapshots.
+	var _index := -1
+
 	# Immutable source ranges shared by topology edits and undo.
 	var _xml := {}
 	var start: int
@@ -20,7 +33,156 @@ class Stroke:
 	var _elevation_centreline := false
 	var _subsets := PackedStringArray()
 
-var paths: Array[Stroke] = []
+	func _link(fore: bool, path: OnePath, next_fore: bool) -> void:
+		if fore:
+			apforeright = path
+			bapfrfore = next_fore
+		else:
+			aptailleft = path
+			baptlfore = next_fore
+
+	func _angle(fore: bool) -> float:
+		var ray := points[-2] - points[-1] if fore else points[1] - points[0]
+		return fposmod(ray.angle(), TAU) if ray != Vector2.ZERO else PI / 2
+
+
+# A derived face lives until its walk is invalidated. Edited paths and
+# nodes survive undo, but history never stores a derived area.
+class OneArea extends Object:
+	var walk: Array[int] = []
+	var boundary: Array[int] = []
+	var roots: Array[int] = []
+	var _centrelines: Array[OnePath] = []
+	var points := PackedVector2Array()
+	var bounds: Rect2
+	var z: float
+	var effect: int
+	var subsets := PackedStringArray()
+	var triangles := PackedVector2Array()
+	var _vertices := PackedVector3Array()
+	var _stripes := PackedVector2Array()
+	var _stripe_index := -1
+	var _members := {}
+	var _visible := true
+	var _colour = null
+	var _mask_colour := Color.TRANSPARENT
+	var _fraction = null
+
+
+class OnePathNode extends Object:
+	var id: int
+	var opconn: OnePath
+	var _fore: bool
+	var pathcount := 0
+
+	func _insert(path: OnePath, fore: bool) -> void:
+		if not opconn:
+			path._link(fore, path, fore)
+		else:
+			# OnePathNode.InsertOnNode starts at the newest end. Take the
+			# first inclusive angular gap, or the last pair if all coincide.
+			var angle := path._angle(fore)
+			var prev := opconn
+			var end := _fore
+			var a := prev._angle(end)
+			for i in pathcount:
+				var next := prev.apforeright if end else prev.aptailleft
+				var next_end := prev.bapfrfore if end else prev.baptlfore
+				var b := next._angle(next_end)
+				var gap := (a <= angle and angle <= b) if a < b else (angle >= a or angle <= b)
+				if i == pathcount - 1 or (a != b and gap):
+					path._link(fore, next, next_end)
+					prev._link(end, path, fore)
+					break
+				prev = next
+				end = next_end
+				a = b
+		opconn = path
+		_fore = fore
+		pathcount += 1
+
+	func _remove(path: OnePath, fore: bool) -> void:
+		var next := path.apforeright if fore else path.aptailleft
+		var next_end := path.bapfrfore if fore else path.baptlfore
+		assert(next != null)
+		if pathcount == 1:
+			opconn = null
+		else:
+			var prev := next
+			var end := next_end
+			for i in pathcount - 1:
+				var p := prev.apforeright if end else prev.aptailleft
+				var f := prev.bapfrfore if end else prev.baptlfore
+				if p == path and f == fore:
+					prev._link(end, next, next_end)
+					break
+				prev = p
+				end = f
+			if opconn == path and _fore == fore:
+				opconn = next
+				_fore = next_end
+		path._link(fore, null, false)
+		pathcount -= 1
+
+	func _indices() -> Array[int]:
+		var ids: Array[int] = []
+		var path := opconn
+		var fore := _fore
+		for i in pathcount:
+			ids.append(path._index)
+			var next := path.apforeright if fore else path.aptailleft
+			fore = path.bapfrfore if fore else path.baptlfore
+			path = next
+		# Component cycling and Fuse use drawing order.
+		ids.sort()
+		return ids
+
+	# Inserting out of file order (e.g. undoing Delete) can change which
+	# angle contains a Connective on a coincident ray. Only those junctions
+	# need the original insertion sequence replayed.
+	func _restore_order(paths: Array[OnePath]) -> void:
+		var path := opconn
+		var fore := _fore
+		var tied := false
+		for i in pathcount:
+			if path._index > opconn._index or (path == opconn and fore):
+				opconn = path
+				_fore = fore
+			var next := path.apforeright if fore else path.aptailleft
+			var next_end := path.bapfrfore if fore else path.baptlfore
+			if path._angle(fore) == next._angle(next_end):
+				tied = true
+			path = next
+			fore = next_end
+		if not tied:
+			return
+		var ids := _indices()
+		opconn = null
+		pathcount = 0
+		var last := -1
+		for index in ids:
+			if index == last:
+				continue
+			last = index
+			path = paths[index]
+			if path.pnstart == self:
+				_insert(path, false)
+			if path.pnend == self:
+				_insert(path, true)
+
+
+var paths: Array[OnePath] = []
+var _areas := []
+var _areas_ready := false
+var _area_changes := {}
+# Signed walks need the previous path order only for replacements and
+# deletions. Renumber surviving walks once per batch of middle edits.
+var _before_paths: Array[OnePath] = []
+var _area_shifted := false
+var _nodes := {}
+var _touched := {}
+var _owned_paths: Array[OnePath] = []
+var _owned_nodes: Array[OnePathNode] = []
 var positions := {}
 var surveyed := {}
 var heights := {}
@@ -30,3 +192,95 @@ var _source := PackedByteArray()
 var _header_end := 0
 var _footer_start := 0
 var _original_z := {}
+
+# The document owns even detached undo records and incomplete imports. No
+# strong back-reference to the RefCounted document from either Object.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE:
+		for face in _areas:
+			face.free()
+		for path in _owned_paths:
+			path.free()
+		for node in _owned_nodes:
+			node.free()
+
+func _new_path() -> OnePath:
+	var path := OnePath.new()
+	_owned_paths.append(path)
+	return path
+
+func _endpoint(id: int, previous: OnePathNode) -> OnePathNode:
+	if id in _nodes:
+		return _nodes[id]
+	# Undo restores the detached node. A fresh edit can reuse its XML
+	# number without resurrecting a discarded undo branch.
+	if previous == null:
+		previous = OnePathNode.new()
+		previous.id = id
+		_owned_nodes.append(previous)
+	assert(previous.id == id)
+	_nodes[id] = previous
+	return previous
+
+func _attach(path: OnePath, index: int) -> void:
+	assert(path._index == -1)
+	if _areas_ready:
+		_area_changes[path] = true
+	path._index = index
+	path.pnstart = _endpoint(path.start, path.pnstart)
+	path.pnend = _endpoint(path.finish, path.pnend)
+	path.pnstart._insert(path, false)
+	path.pnend._insert(path, true)
+
+func _detach(path: OnePath) -> void:
+	if _areas_ready:
+		_area_changes[path] = true
+	path.pnstart._remove(path, false)
+	path.pnend._remove(path, true)
+	_touched[path.pnstart] = true
+	_touched[path.pnend] = true
+	path._index = -1
+
+func _append_path(path: OnePath) -> void:
+	_attach(path, paths.size())
+	paths.append(path)
+
+func _replace_path(index: int, path: OnePath) -> void:
+	if _areas_ready and not _before_paths:
+		_before_paths = paths.duplicate()
+	_detach(paths[index])
+	_attach(path, index)
+	_touched[path.pnstart] = true
+	_touched[path.pnend] = true
+	paths[index] = path
+
+func _remove_path(index: int) -> void:
+	if _areas_ready and not _before_paths:
+		_before_paths = paths.duplicate()
+	if _areas_ready and index < paths.size() - 1:
+		_area_shifted = true
+	_detach(paths[index])
+	paths.remove_at(index)
+
+func _insert_path(index: int, path: OnePath) -> void:
+	if _areas_ready and not _before_paths:
+		_before_paths = paths.duplicate()
+	if _areas_ready and index < paths.size():
+		_area_shifted = true
+	_attach(path, index)
+	paths.insert(index, path)
+	_touched[path.pnstart] = true
+	_touched[path.pnend] = true
+
+# Keep nodes registered through an entire edit. Splitting a path can
+# temporarily leave its far endpoint with no incident paths.
+func _finish_edit(first_shifted := -1) -> void:
+	if first_shifted >= 0:
+		for i in range(first_shifted, paths.size()):
+			paths[i]._index = i
+	for node: OnePathNode in _touched:
+		if node.pathcount == 0:
+			_nodes.erase(node.id)
+		elif node.pathcount > 1:
+			node._restore_order(paths)
+	_touched.clear()

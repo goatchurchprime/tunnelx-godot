@@ -23,7 +23,7 @@ func _load_symbols(doc: _Sketch) -> void:
 			_layout(id, doc.paths[id])
 	queue_redraw()
 
-func _layout(id: int, path: _Sketch.Stroke) -> void:
+func _layout(id: int, path: _Sketch.OnePath) -> void:
 	_laid_out.erase(id)
 	_bounds.erase(id)
 	_trimmed.erase(id)

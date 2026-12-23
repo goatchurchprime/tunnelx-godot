@@ -38,7 +38,7 @@ func _load_labels(doc: Sketch) -> void:
 			_layout(id, path, path._label)
 	queue_redraw()
 
-func _layout(id: int, path: Sketch.Stroke, label: Dictionary) -> void:
+func _layout(id: int, path: Sketch.OnePath, label: Dictionary) -> void:
 	_items.erase(id)
 	queue_redraw()
 	if not label or label.style in ["", "survey"] or label.text.strip_edges().is_empty():

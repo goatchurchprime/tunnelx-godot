@@ -30,7 +30,7 @@ static func _lines(points: PackedVector3Array, colour: Color) -> ArrayMesh:
 	return mesh
 
 # Interpolate along the path exactly as for a sloping area boundary.
-static func _append(points: PackedVector3Array, stroke: Sketch.Stroke, a: float, b: float) -> void:
+static func _append(points: PackedVector3Array, stroke: Sketch.OnePath, a: float, b: float) -> void:
 	var length := 0.0
 	for i in range(1, stroke.points.size()):
 		length += stroke.points[i - 1].distance_to(stroke.points[i])
@@ -73,7 +73,10 @@ func _build(source: Node, offset: Vector3, matches: Dictionary, colour: Color) -
 		$Paths.mesh = _lines(ink, Color("e7f5ff"))
 		# Derive from the intact topology. Removing paths invalidates signed
 		# boundary indices and can create spurious faces at unlevelled ends.
-		var mesh := AreaFill.sloping_mesh(doc, Areas._derive(doc))
+		var faces := Areas._snapshot(doc)
+		var mesh := AreaFill.sloping_mesh(doc, faces)
+		for face in faces:
+			face.free()
 		if mesh:
 			# Compute face normals once in sketch-local metres. Differences
 			# of adjacent fragment positions lose precision at cave scale.

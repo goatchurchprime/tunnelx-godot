@@ -8,8 +8,8 @@ const Downsketch = preload("../addons/tunnelx/editing/downsketch.gd")
 func _initialize() -> void:
 	call_deferred("_run")
 
-func _stroke(doc: Sketch, a: int, b: int, style := "centreline") -> Sketch.Stroke:
-	var p := Sketch.Stroke.new()
+func _stroke(doc: Sketch, a: int, b: int, style := "centreline") -> Sketch.OnePath:
+	var p := doc._new_path()
 	p.start = a
 	p.finish = b
 	p.points = PackedVector2Array([doc.positions[a], doc.positions[b]])
@@ -19,7 +19,7 @@ func _stroke(doc: Sketch, a: int, b: int, style := "centreline") -> Sketch.Strok
 		p.head = "cave." + str(b)
 		doc.surveyed[a] = 0.0
 		doc.surveyed[b] = 0.0
-	doc.paths.append(p)
+	doc._append_path(p)
 	return p
 
 func _run() -> void:

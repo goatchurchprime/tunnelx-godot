@@ -56,7 +56,7 @@ static func _encode(doc: Sketch) -> PackedByteArray:
 	bytes.append_array(doc._source.slice(doc._footer_start) if imported else FOOTER.to_utf8_buffer())
 	return bytes
 
-static func _path_bytes(doc: Sketch, path: Sketch.Stroke) -> PackedByteArray:
+static func _path_bytes(doc: Sketch, path: Sketch.OnePath) -> PackedByteArray:
 	var xml := path._xml
 	# TunnelX puts pathcodes, station names, labels, symbols, frame settings,
 	# subsets and import provenance before the first point. Keep their bytes.
@@ -130,7 +130,7 @@ static func _text_element(label: Dictionary) -> PackedByteArray:
 		label.style.xml_escape(true), str(label.x), str(label.y), int(label.arrow), int(label.box), text]).to_utf8_buffer()
 
 # Splice only changed elements. Keep intervening signals, comments and unknown codes.
-static func _with_codes(doc: Sketch, path: Sketch.Stroke, start: int, end: int) -> PackedByteArray:
+static func _with_codes(doc: Sketch, path: Sketch.OnePath, start: int, end: int) -> PackedByteArray:
 	var xml := path._xml
 	var text_changed: bool = path._label != xml.get("label", {})
 	var symbols_changed: bool = path._symbols != xml.get("symbols", PackedStringArray())
@@ -184,7 +184,7 @@ static func _with_codes(doc: Sketch, path: Sketch.Stroke, start: int, end: int) 
 	result.append_array(doc._source.slice(start, end))
 	return result
 
-static func _area_element(path: Sketch.Stroke) -> PackedByteArray:
+static func _area_element(path: Sketch.OnePath) -> PackedByteArray:
 	var tag := '<pcarea area_signal="%s"' % path._area_signal.xml_escape(true)
 	match path._area_signal:
 		"", "plan":

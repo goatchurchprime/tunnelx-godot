@@ -36,7 +36,7 @@ func _order_layers(faces: Array, paths: Array) -> bool:
 	var layers := {}
 	var step := 1.0 / (faces.size() + 1.0)
 	for i in faces.size():
-		var face: Dictionary = faces[i]
+		var face: Sketch.OneArea = faces[i]
 		for edge in face.walk:
 			var path = paths[absi(edge) - 1]
 			for node in [path.start, path.finish]:
@@ -67,7 +67,7 @@ class Batch:
 	var _depth := 0.0
 	var _shadow := false
 
-	func add(path: Sketch.Stroke, start: float, finish: float, path_id: int) -> void:
+	func add(path: Sketch.OnePath, start: float, finish: float, path_id: int) -> void:
 		var points := path.points
 		var length := 0.0
 		for i in range(1, points.size()):

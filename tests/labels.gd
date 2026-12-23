@@ -104,6 +104,7 @@ func _run() -> void:
 	dialog._text.text = "NewLabel"
 	dialog._text.text_changed.emit()
 	scene._save_copy("user://new-label.xml")
-	assert(Reader.new().read("user://new-label.xml").paths[0]._label.text == "NewLabel")
+	var reloaded := Reader.new().read("user://new-label.xml")
+	assert(reloaded.paths[0]._label.text == "NewLabel")
 	print("Write Text, anchors, word boundaries, closing, undo, save and reload passed ", ProjectSettings.globalize_path(output))
 	quit()

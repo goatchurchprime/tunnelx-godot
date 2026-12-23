@@ -6,7 +6,7 @@ const Reader = preload("../addons/tunnelx/xml/reader.gd")
 
 
 func _leg(doc, a, b, tail, head):
-	var p := Sketch.Stroke.new()
+	var p: Sketch.OnePath = doc._new_path()
 	p.start = a
 	p.finish = b
 	p.tail = tail
@@ -14,7 +14,8 @@ func _leg(doc, a, b, tail, head):
 	p.style = "centreline"
 	doc.positions.get_or_add(a, Vector2(a, 0))
 	doc.positions.get_or_add(b, Vector2(b, 0))
-	doc.paths.append(p)
+	p.points = PackedVector2Array([doc.positions[a], doc.positions[b]])
+	doc._append_path(p)
 	return p
 
 

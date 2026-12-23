@@ -11,14 +11,14 @@ const Sketch = preload("../document/sketch.gd")
 var _styles
 var _previous := ""
 var _pending := false
-var _path: Sketch.Stroke
+var _path: Sketch.OnePath
 var _id := -1
 
 func _ready() -> void:
 	for i in 9:
 		_grid.get_child(i).pressed.connect(_anchor.bind(i))
 
-func _open(id: int, path: Sketch.Stroke) -> void:
+func _open(id: int, path: Sketch.OnePath) -> void:
 	_path = path
 	_pending = false
 	_id = id

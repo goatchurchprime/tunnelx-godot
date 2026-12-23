@@ -8,13 +8,13 @@ func _initialize() -> void:
 	call_deferred("_run")
 
 func _path(doc: Sketch, a: int, b: int, style := "wall", effect := "") -> void:
-	var p := Sketch.Stroke.new()
+	var p := doc._new_path()
 	p.start = a
 	p.finish = b
 	p.style = style
 	p._area_signal = effect
 	p.points = PackedVector2Array([doc.positions[a], doc.positions[b]])
-	doc.paths.append(p)
+	doc._append_path(p)
 
 func _coverage(points: PackedVector2Array) -> float:
 	var triangles := Fill._triangles(points)
@@ -40,7 +40,10 @@ func _slopes() -> void:
 		doc.positions[doc.positions.size()] = point
 	doc.heights = {0: 0.0, 1: 30.0, 2: 5.0, 3: 20.0}
 	_path(doc, 0, 1)
+	doc._detach(doc.paths[0])
 	doc.paths[0].points.insert(1, Vector2(0, 2))
+	doc._attach(doc.paths[0], 0)
+	doc._finish_edit()
 	_path(doc, 1, 2)
 	_path(doc, 2, 0)
 	_path(doc, 0, 3)
@@ -51,11 +54,13 @@ func _slopes() -> void:
 	assert(is_equal_approx(forward[1].y, 30.0 * 2 / (2 + sqrt(164))))
 	assert(Fill.sloping_mesh(doc, []) == null)
 	for boundary in [[1, 2, 3], [-1, 4, 5]]:
-		var face := {"boundary": boundary, "subsets": PackedStringArray(), "effect": 0}
+		var face := Sketch.OneArea.new()
+		face.boundary.assign(boundary)
 		var mesh := Fill.sloping_mesh(doc, [face])
 		var vertices: PackedVector3Array = mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
 		assert(vertices.has(forward[1] * 0.1))
-		assert(not face.has("triangles"))
+		assert(face.triangles.is_empty())
+		face.free()
 
 
 func _run() -> void:
@@ -97,7 +102,10 @@ func _run() -> void:
 	assert(faces.any(func(f): return f.effect == 2 and f.roots == [10]))
 	assert(_coverage(PackedVector2Array([points[0], points[2], points[1], points[3]])) == 50)
 	# No interior node at this crossing. Only the departure angle matters.
+	doc._detach(doc.paths[9])
 	doc.paths[9].points.insert(1, Vector2(12,12))
+	doc._attach(doc.paths[9], 9)
+	doc._finish_edit()
 	assert(Areas._derive(doc).any(func(f): return f.effect == 2 and f.roots == [10]))
 	var scene = load("res://editor/Main.tscn").instantiate()
 	root.add_child(scene)
@@ -106,10 +114,12 @@ func _run() -> void:
 	if args and FileAccess.get_sha256(args[0]) == "e6365001d324aec33b07a7de3856163523609c7b00917105be5bbb5b74aed654":
 		scene._update_areas()
 		_check_fishface(scene._areas)
+		_check_links(scene.document)
 		assert(absf(scene.document.heights[5645] + 3271.52788) < 0.001)
+	_edit_areas(scene)
 	scene._start_document(doc, "Test")
 	var layer = scene.world.get_node("AreaFill")
-	assert(not layer.mesh)
+	assert(layer.mesh and scene._areas.size() == 2)
 	doc.heights[0] = 30
 	scene.get_node("%Areas").pressed.emit()
 	assert(layer.mesh and layer.visible and scene._areas.size() == 2)
@@ -140,7 +150,7 @@ func _run() -> void:
 	assert(scene._areas.all(func(face): return not face._visible))
 	_pick(scene, Vector2(5,5))
 	assert(scene._selected_area >= 0)
-	var target: Dictionary = scene._areas[scene._selected_area]
+	var target: Sketch.OneArea = scene._areas[scene._selected_area]
 	assert(target.effect == 2 and scene._mask.get_pixel(9, 0).r == 1)
 	assert(not scene.get_node("%AddSubset").disabled)
 	scene.get_node("%AddSubset").pressed.emit()
@@ -167,7 +177,7 @@ func _run() -> void:
 	scene._selected.assign([0])
 	scene._publish_selection()
 	scene._reflect()
-	assert(layer.mesh and scene._areas.size() == 1 and scene._areas[0].effect == 2)
+	assert(layer.mesh and scene._areas.size() == 2 and scene._areas.any(func(f): return f.effect == 2))
 	# Two overlapping loops with separate node IDs. Remove the earlier
 	# one and reselect the survivor after its path indices have changed.
 	var loops := Sketch.new()
@@ -186,13 +196,20 @@ func _run() -> void:
 	_pick(scene, Vector2(5,5))
 	assert(scene._selected_area == first)
 	scene._clear_selection()
+	var survivor: Sketch.OneArea = scene._areas[1]
+	var cached := survivor.triangles
 	scene._selected.assign([0])
 	scene._delete_selected()
+	assert(scene._areas[0] == survivor and survivor.triangles == cached)
+	_check_links(loops)
 	_pick(scene, Vector2(5,5))
 	assert(scene._areas.size() == 1 and scene._selected_area == 0)
 	assert(scene._mask.get_pixel(3,0).r == 1 and scene._mask.get_pixel(2,0).r == 0)
 	_pick(scene, Vector2(12,12))
 	assert(scene._selected_area == -1)
+	scene._history.undo()
+	assert(scene._areas.size() == 2 and survivor in scene._areas)
+	_check_links(loops)
 	print("Area traversal, holes, crossings and editor tests passed")
 	quit()
 
@@ -212,3 +229,59 @@ func _check_fishface(faces: Array) -> void:
 	lines.sort()
 	assert("\n".join(lines).sha256_text() == "d22a405354be75f1db33c337ae5c5229c7a3e3c8fa6b8d44baaabe3bceeaca59")
 	print("All 893 Fishface boundaries, area signals and Connective lists match Java")
+
+func _check_links(doc: Sketch) -> void:
+	var fresh := Areas._snapshot(doc)
+	assert(doc._areas.size() == fresh.size())
+	for i in fresh.size():
+		var a: Sketch.OneArea = doc._areas[i]
+		var b: Sketch.OneArea = fresh[i]
+		assert(a.walk == b.walk and a.boundary == b.boundary and a.roots == b.roots)
+		assert(a.points == b.points and a.effect == b.effect and a.z == b.z)
+		for edge in a.walk:
+			var p := doc.paths[absi(edge) - 1]
+			assert((p.karight if edge > 0 else p.kaleft) == a)
+		for edge in a.roots:
+			var p := doc.paths[absi(edge) - 1]
+			assert((p.kaleft if edge > 0 else p.karight) == a)
+		b.free()
+	for path in doc.paths:
+		for side in [path.kaleft, path.karight]:
+			assert(side == null or (is_instance_valid(side) and side in doc._areas))
+
+func _edit_areas(scene) -> void:
+	var doc := Sketch.new()
+	doc.positions = {0: Vector2.ZERO, 1: Vector2(0, 10), 2: Vector2(10, 10), 3: Vector2(10, 0)}
+	for i in 3:
+		_path(doc, i, i + 1)
+	scene._start_document(doc, "Live areas")
+	assert(scene._areas.is_empty())
+	scene._select_style(1)
+	scene._draw_click(doc.positions[3], 3, false, false)
+	scene._draw_click(doc.positions[0], 0, true, false)
+	assert(scene._areas.size() == 1)
+	_check_links(doc)
+	scene._draw_click(doc.positions[0], 0, false, false)
+	scene._draw_click(doc.positions[2], 2, true, false)
+	var diagonal := doc.paths[-1]
+	assert(scene._areas.size() == 2 and diagonal.kaleft and diagonal.karight)
+	assert(diagonal.kaleft != diagonal.karight)
+	_check_links(doc)
+	scene._history.undo()
+	assert(scene._areas.size() == 1 and not diagonal.kaleft and not diagonal.karight)
+	scene._history.redo()
+	_check_links(doc)
+	scene._change_style(7)
+	assert(diagonal.style == "connective" and scene._areas.size() == 1)
+	_check_links(doc)
+	scene._clear_selection()
+	scene._selected_area = 0
+	scene._publish_selection()
+	scene._apply_signal(4, "rock", 0.0, "")
+	assert(scene._selected_area == -1)
+	assert(scene._areas.is_empty() and not diagonal.kaleft and not diagonal.karight)
+	scene._apply_signal(4, "hole", 0.0, "")
+	assert(scene._areas.size() == 1 and scene._areas[0].effect == 2)
+	_check_links(doc)
+	scene._update_z()
+	_check_links(doc)

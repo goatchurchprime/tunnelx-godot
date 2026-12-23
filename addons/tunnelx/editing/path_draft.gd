@@ -18,14 +18,14 @@ func _append(point: Vector2) -> void:
 	if _points[-1] != point:
 		_points.append(point)
 
-func _finish(doc: Sketch, point: Vector2, node: int, style: String) -> Sketch.Stroke:
+func _finish(doc: Sketch, point: Vector2, node: int, style: String) -> Sketch.OnePath:
 	var closing := node == _start
 	if closing and _points.size() < 3:
 		return null
 	_append(_points[0] if closing else doc.positions.get(node, point))
 	if _points.size() < 2:
 		return null
-	var path := Sketch.Stroke.new()
+	var path := doc._new_path()
 	path.style = style
 	path.start = _start
 	path.finish = _next_id if node == -1 else node

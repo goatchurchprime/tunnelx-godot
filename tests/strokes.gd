@@ -1,5 +1,6 @@
 extends SceneTree
 
+const Sketch = preload("res://addons/tunnelx/document/sketch.gd")
 # Run with a real rendering driver. A headless dummy renderer has no pixels.
 func _initialize() -> void:
 	call_deferred("_run")
@@ -7,13 +8,13 @@ func _initialize() -> void:
 func _run() -> void:
 	var view := preload("res://addons/tunnelx/editor/SketchViewport.tscn").instantiate()
 	root.add_child(view)
-	var sketch := preload("res://addons/tunnelx/document/sketch.gd").new()
-	var wall := preload("res://addons/tunnelx/document/sketch.gd").Stroke.new()
+	var sketch := Sketch.new()
+	var wall := sketch._new_path()
 	wall.style = "wall"
 	wall.splined = true
 	wall.points = PackedVector2Array([Vector2(-100, 0), Vector2(0, -100), Vector2(100, 0)])
 	sketch.paths.append(wall)
-	var estimated := preload("res://addons/tunnelx/document/sketch.gd").Stroke.new()
+	var estimated := sketch._new_path()
 	estimated.style = "estwall"
 	estimated.points = PackedVector2Array([Vector2(-100, 50), Vector2(-83, 50), Vector2(100, 50)])
 	sketch.paths.append(estimated)
@@ -75,7 +76,7 @@ func _run() -> void:
 	var pitch := wall
 	pitch.style = "pitchbound"
 	pitch.points = PackedVector2Array([Vector2(-40,-10), Vector2(0,-10), Vector2(40,-10)])
-	var ceiling := preload("../addons/tunnelx/document/sketch.gd").Stroke.new()
+	var ceiling := sketch._new_path()
 	ceiling.style = "ceilingbound"
 	ceiling.points = PackedVector2Array([Vector2(40,7), Vector2(0,7), Vector2(-40,7)])
 	estimated.points = PackedVector2Array([Vector2(-40,16), Vector2(40,16)])
@@ -94,7 +95,7 @@ func _run() -> void:
 		assert(pixels.get_pixelv(centre + Vector2i(0, y)).is_equal_approx(Color.WHITE))
 	preview._cursor = pitch.points[-1]
 	preview._render(pitch.points.slice(0, 2), pitch.style)
-	sketch.paths[0] = preload("../addons/tunnelx/document/sketch.gd").Stroke.new()
+	sketch.paths[0] = sketch._new_path()
 	sketch.paths[0].points = PackedVector2Array([Vector2.ZERO])
 	world.display(sketch)
 	await RenderingServer.frame_post_draw
@@ -130,7 +131,7 @@ func _run() -> void:
 	await _crossing(world, camera, sketch, centre)
 	quit()
 
-func _crossing(world, camera, sketch, centre: Vector2i) -> void:
+func _crossing(world, camera, sketch: Sketch, centre: Vector2i) -> void:
 	# Two separate passages cross in plan. The upper wall should erase
 	# a narrow strip of lower ink and the upper fill should lighten the rest.
 	var styles := preload("../addons/tunnelx/xml/symbol_styles.gd").new()
@@ -142,7 +143,7 @@ func _crossing(world, camera, sketch, centre: Vector2i) -> void:
 	sketch.paths.clear()
 	var faces := []
 	for i in 2:
-		var wall := preload("../addons/tunnelx/document/sketch.gd").Stroke.new()
+		var wall := sketch._new_path()
 		wall.style = "wall"
 		wall.start = i * 2
 		wall.finish = i * 2 + 1
@@ -150,14 +151,20 @@ func _crossing(world, camera, sketch, centre: Vector2i) -> void:
 		wall.points = PackedVector2Array([-axis * 80, axis * 80])
 		sketch.paths.append(wall)
 		var box := Rect2(-80, 0, 160, 80) if i == 0 else Rect2(0, -80, 80, 160)
-		faces.append({"walk": [i + 1], "bounds": box, "z": float(i), "effect": 0,
-			"points": PackedVector2Array([box.position, Vector2(box.end.x, box.position.y),
-				box.end, Vector2(box.position.x, box.end.y)]),
-			"_colour": Color(1, 0, 0, 0.5) if i == 0 else Color(0, 0, 1, 0.5),
-			"_mask_colour": Color(1, 1, 1, 0.5)})
+		var face := Sketch.OneArea.new()
+		face.walk.append(i + 1)
+		face.bounds = box
+		face.z = float(i)
+		face.points = PackedVector2Array([box.position, Vector2(box.end.x, box.position.y),
+			box.end, Vector2(box.position.x, box.end.y)])
+		face._colour = Color(1, 0, 0, 0.5) if i == 0 else Color(0, 0, 1, 0.5)
+		face._mask_colour = Color(1, 1, 1, 0.5)
+		faces.append(face)
 	world._order_layers(faces, sketch.paths)
 	world.display(sketch)
 	world.get_node("AreaFill").mesh = preload("../addons/tunnelx/rendering/area_fill.gd")._mesh(faces, true)
+	for face in faces:
+		face.free()
 	await RenderingServer.frame_post_draw
 	var image := root.get_texture().get_image()
 	assert(image.get_pixelv(centre).is_equal_approx(Color.BLACK))

@@ -11,8 +11,6 @@ const Topology = preload("../editing/topology.gd")
 const Draft = preload("../editing/path_draft.gd")
 const STYLES := ["centreline", "wall", "estwall", "pitchbound", "ceilingbound", "detail", "invisible", "connective", "filled"]
 var _areas := []
-var _area_paths: Array[Sketch.Stroke] = []
-var _area_styles := PackedStringArray()
 var _selected_area := -1
 var _area_colour := 0
 var _colours := preload("plan_colours.gd").new()
@@ -355,9 +353,6 @@ func _store_sketch(state: Dictionary) -> void:
 	state.style = %PlanSymbols._styles._active
 	state.subsets = %subs._direct.duplicate()
 	state.mapping = %subs._mapping.duplicate()
-	state.areas = _areas
-	state.paths = _area_paths
-	state.styles = _area_styles
 	state.colour = _area_colour
 	state.colours = _colours
 	state.fills = world.get_node("AreaFill").visible
@@ -437,10 +432,7 @@ func _restore_subsets(state: Dictionary) -> void:
 	%WriteTextDialog._styles = styles
 
 func _restore_layout(state: Dictionary) -> void:
-	_areas = state.get("areas", [])
-	var empty_paths: Array[Sketch.Stroke] = []
-	_area_paths = state.get("paths", empty_paths)
-	_area_styles = state.get("styles", PackedStringArray())
+	_areas = document._areas if document._areas_ready else Areas._derive(document)
 	_area_colour = state.get("colour", 0)
 	_colours = state.colours if state.has("colours") else preload("plan_colours.gd").new()
 	_end_stripes()
@@ -459,7 +451,7 @@ func _restore_layout(state: Dictionary) -> void:
 		symbols._laid_out = state.layout.counts
 		symbols.queue_redraw()
 
-func _refresh_document(tail_path: Sketch.Stroke = null) -> void:
+func _refresh_document(tail_path: Sketch.OnePath = null) -> void:
 	%Downsketch._clear()
 	_detail_preview(false)
 	_refresh_preview()
@@ -531,7 +523,7 @@ func _detail_preview(enabled: bool) -> void:
 		_end_stripes()
 		_clear_selection()
 		_detail_view = _image_view()
-		world._order_layers(_areas, _area_paths)
+		world._order_layers(_areas, document.paths)
 		%Plan.render_target_update_mode = SubViewport.UPDATE_ONCE
 	else:
 		for layer in _editor_meshes:
@@ -596,7 +588,7 @@ func _collect_visible_nodes() -> void:
 		ids[_draft._start] = true
 	%PlanNodes._visible_ids = ids
 
-func _visible_path(path: Sketch.Stroke) -> bool:
+func _visible_path(path: Sketch.OnePath) -> bool:
 	match path.style:
 		"centreline": return %CentrelineVisible.button_pressed
 		"connective": return %ConnectiveVisible.button_pressed
@@ -682,7 +674,7 @@ func _recolour() -> void:
 
 func _stripe_areas() -> void:
 	if _areas.is_empty():
-		%Status.text = "Run Update Areas first."
+		%Status.text = "No enclosed areas."
 		return
 	_detail_preview(false)
 	_show_areas(true)
@@ -699,9 +691,11 @@ func _show_areas(enabled: bool) -> void:
 	if not enabled and _selected_area >= 0:
 		_clear_selection()
 
-func _refresh_fills() -> void:
+func _refresh_fills(new_only := false) -> void:
 	for face in _areas:
-		_colours._face(face, _area_paths, _area_colour, %subs)
+		if new_only and face._colour != null:
+			continue
+		_colours._face(face, document.paths, _area_colour, %subs)
 	world.get_node("AreaFill").mesh = AreaFill._mesh(_areas)
 	if _areas:
 		%AreaKey/Low.text = "%.1f m" % (_colours._low * 0.1)
@@ -718,19 +712,13 @@ func _update_areas() -> void:
 	if %PlanSymbols._laid_out:
 		%PlanSymbols._load_symbols(document)
 	_areas = Areas._derive(document)
-	# Signed walk indices refer to this snapshot. Deleting an earlier path
-	# must not make a surviving area highlight a different stroke.
-	_area_paths = document.paths.duplicate()
-	_area_styles = PackedStringArray(document.paths.map(func(path): return path.style + "/" + path._area_signal))
 	_refresh_fills()
 	_show_areas(true)
 	%Status.text = "%d areas    ·    %d ms" % [_areas.size(), Time.get_ticks_msec() - start]
 
 func _update_symbols(everywhere := false) -> void:
 	_detail_preview(false)
-	if not document or not _area_paths or _area_paths != document.paths \
-			or _area_styles != PackedStringArray(document.paths.map(func(path): return path.style + "/" + path._area_signal)):
-		%Status.text = "Run Update Areas before laying out symbols."
+	if not document:
 		return
 	var view := Rect2()
 	if not everywhere:
@@ -738,25 +726,14 @@ func _update_symbols(everywhere := false) -> void:
 		view = Rect2(start, _point(%Plan.size) - start).abs()
 	%Status.text = %PlanSymbols._update_layout(document, _areas, view)
 
-func _prune_areas() -> void:
-	if not _areas:
-		return
-	var live := {}
-	for path in document.paths:
-		if path.style not in ["centreline", "connective"]:
-			live[path] = true
-	var kept := []
-	for face in _areas:
-		if face.walk.all(func(edge): return live.has(_area_paths[absi(edge) - 1])):
-			kept.append(face)
-	if kept.size() != _areas.size():
-		_areas = kept
-		_refresh_fills()
-
 func _update_z() -> void:
 	_detail_preview(false)
 	if document:
+		var selected: Sketch.OneArea = _areas[_selected_area] if _selected_area >= 0 else null
 		Elevation.derive(document)
+		Areas._reheight(document)
+		if selected:
+			_selected_area = _areas.find(selected)
 		world.display(document)
 		_recolour()
 		_refresh_fills()
@@ -817,7 +794,7 @@ func _publish_selection() -> void:
 				else:
 					endpoints[node] = Color.MAGENTA
 		if _selected_area >= 0:
-			var face: Dictionary = _areas[_selected_area]
+			var face: Sketch.OneArea = _areas[_selected_area]
 			var members := _area_members(face)
 			for id in document.paths.size():
 				if members.has(document.paths[id]):
@@ -833,7 +810,7 @@ func _publish_selection() -> void:
 	%PlanNodes._endpoints = endpoints
 	%PlanNodes.queue_redraw()
 	if _selected_area >= 0:
-		var face: Dictionary = _areas[_selected_area]
+		var face: Sketch.OneArea = _areas[_selected_area]
 		%PathInfo.text = "Area %d of %d\nLocal Z   %.2f m\n%d boundary steps   ·   %d Connective ends\n%s" % [
 			_selected_area + 1, _areas.size(), face.z * 0.1, face.boundary.size(), face.roots.size(),
 			"\n".join(face.subsets)]
@@ -915,12 +892,12 @@ func _pick_area(pixel: Vector2) -> void:
 	var previous := _selected_area
 	_clear_selection()
 	if not _areas or not world.get_node("AreaFill").visible:
-		%Status.text = "Run Update Areas first." if not _areas else "Enable Display → Areas first."
+		%Status.text = "No enclosed areas." if not _areas else "Enable Display → Areas first."
 		return
 	var point := _point(pixel)
 	var hits: Array[int] = []
 	for i in _areas.size():
-		var face: Dictionary = _areas[i]
+		var face: Sketch.OneArea = _areas[i]
 		# A hidden fill can still be picked for Add to Subset.
 		if face.bounds.has_point(point) and Geometry2D.is_point_in_polygon(point, face.points):
 			hits.append(i)
@@ -1028,9 +1005,9 @@ func _draw_click(point: Vector2, node: int, finish: bool, continuing: bool) -> v
 	_refresh_preview()
 	%Status.text = "Drawing   ·   Shift-click to finish   ·   Ctrl-click to join   ·   Esc to back up"
 
-func _apply_path(path: Sketch.Stroke, created: Array[int], adding: bool) -> void:
+func _apply_path(path: Sketch.OnePath, created: Array[int], adding: bool) -> void:
 	if adding:
-		document.paths.append(path)
+		document._append_path(path)
 		for id in created:
 			document.positions[id] = path.points[0] if id == path.start else path.points[-1]
 			# Only a newly created endpoint may inherit a height. Never
@@ -1043,7 +1020,8 @@ func _apply_path(path: Sketch.Stroke, created: Array[int], adding: bool) -> void
 		elif path.style == "centreline":
 			%CentrelineVisible.button_pressed = true
 	else:
-		document.paths.pop_back()
+		document._remove_path(document.paths.size() - 1)
+		document._finish_edit()
 		for id in created:
 			document.positions.erase(id)
 			document.heights.erase(id)
@@ -1051,7 +1029,7 @@ func _apply_path(path: Sketch.Stroke, created: Array[int], adding: bool) -> void
 	if adding:
 		_selected.append(document.paths.size() - 1)
 		_publish_selection()
-	_edit_status(not adding)
+	_edit_status()
 
 func _begin_edit(label: String) -> void:
 	_detail_preview(false)
@@ -1066,8 +1044,15 @@ func _update_title() -> void:
 	%sketches._update(_title, _current_file, changed)
 
 func _edit_status(check_boundaries := true) -> void:
-	if check_boundaries:
-		_prune_areas()
+	if check_boundaries and Areas._repair(document):
+		_areas = document._areas
+		# Undoing a style or signal edit can remove the currently picked face.
+		if _selected_area >= 0:
+			_selected_area = -1
+			_publish_selection()
+		if %PlanSymbols._laid_out:
+			%PlanSymbols._load_symbols(document)
+		_refresh_fills(true)
 	%Status.text = "%d paths   ·   %d nodes" % [document.paths.size(), document.positions.size()]
 
 func _back() -> void:
@@ -1187,7 +1172,7 @@ func _commit_label() -> void:
 	panel._pending = false
 	panel._previous = panel._text.text
 	var id: int = panel._id
-	var path: Sketch.Stroke = panel._path
+	var path: Sketch.OnePath = panel._path
 	if id < 0 or id >= document.paths.size() or document.paths[id] != path:
 		return
 	var label: Dictionary = panel._value()
@@ -1233,6 +1218,7 @@ func _apply_styles(styles: Dictionary, ids: Array[int]) -> void:
 	for id in styles:
 		var path := document.paths[id]
 		layers[world._layer(path.style)] = true
+		document._area_changes[path] = true
 		path.style = styles[id]
 		layers[world._layer(path.style)] = true
 	if layers.has("Connective"):
@@ -1250,7 +1236,7 @@ func _apply_styles(styles: Dictionary, ids: Array[int]) -> void:
 	_sync_layers()
 	_edit_status()
 
-func _deletable(path: Sketch.Stroke) -> bool:
+func _deletable(path: Sketch.OnePath) -> bool:
 	if path.style == "centreline":
 		return %Action.get_popup().is_item_checked(6)
 	return path.tail.is_empty() and path.head.is_empty()
@@ -1272,11 +1258,11 @@ func _delete_selected() -> void:
 	if removed.is_empty():
 		%Status.text = "Survey legs are protected"
 		return
-	for id in document.paths.size():
-		if not removed.has(id):
-			var path := document.paths[id]
-			orphaned.erase(path.start)
-			orphaned.erase(path.finish)
+	for node in orphaned.keys():
+		for id in document._nodes[node]._indices():
+			if id not in removed:
+				orphaned.erase(node)
+				break
 	# Preserve insertion order for overlapping node markers on undo.
 	var remaining := document.positions.duplicate()
 	var removed_heights := {}
@@ -1298,14 +1284,15 @@ func _apply_delete(removed: Dictionary, positions: Dictionary, removed_heights: 
 	if restoring:
 		document.heights.merge(removed_heights, true)
 		for id in removed:
-			document.paths.insert(id, removed[id])
+			document._insert_path(id, removed[id])
 	else:
 		for node in removed_heights:
 			document.heights.erase(node)
 		var descending := removed.keys()
 		descending.reverse()
 		for id in descending:
-			document.paths.remove_at(id)
+			document._remove_path(id)
+	document._finish_edit(removed.keys().min())
 	document.positions = positions.duplicate()
 	for path in removed.values():
 		if path.style == "centreline":
@@ -1490,7 +1477,7 @@ func _frame_transfer(copy: bool) -> void:
 
 func _set_signal(kind: String, z: float, frame: String) -> void:
 	var id: int = %AreaPanel._id
-	var path: Sketch.Stroke = %AreaPanel._path
+	var path: Sketch.OnePath = %AreaPanel._path
 	if id >= document.paths.size() or document.paths[id] != path:
 		return
 	if [kind, z, frame] == [path._area_signal, path._z_relative, path._frame_xml]:
@@ -1502,6 +1489,7 @@ func _set_signal(kind: String, z: float, frame: String) -> void:
 
 func _apply_signal(id: int, kind: String, z: float, frame: String) -> void:
 	var path := document.paths[id]
+	document._area_changes[path] = true
 	path._area_signal = kind
 	path._z_relative = z
 	path._frame_xml = frame
@@ -1514,7 +1502,7 @@ func _apply_signal(id: int, kind: String, z: float, frame: String) -> void:
 		if %AreaPanel.visible or (kind and %NonConnective.visible):
 			_show_signal()
 	_image_commands()
-	_edit_status(false)
+	_edit_status()
 
 func _image_view() -> Rect2:
 	return Rect2(_point(Vector2.ZERO), _point(%Plan.size) - _point(Vector2.ZERO)).abs()
@@ -1543,7 +1531,7 @@ func _use_mapping(mapping: Dictionary) -> void:
 	%subs._build(document)
 	_refresh_style()
 
-func _select_image(path: Sketch.Stroke) -> void:
+func _select_image(path: Sketch.OnePath) -> void:
 	_detail_preview(false)
 	if path in %img._colour_frames:
 		_commit_subtype()
@@ -1571,7 +1559,7 @@ func _add_image(filename: String) -> void:
 	var scan := Scan.new()
 	scan._pixels = %img._size
 	scan._centre(_image_view(), true)
-	var frame := Sketch.Stroke.new()
+	var frame := document._new_path()
 	frame.style = "connective"
 	frame._area_signal = "frame"
 	var name := filename.trim_prefix(%img._directory + "/") if %img._directory else filename
@@ -1589,7 +1577,7 @@ func _add_image(filename: String) -> void:
 	_list_images()
 
 func _centre_image(maximize: bool) -> void:
-	var frame: Sketch.Stroke = %AreaPanel._path
+	var frame: Sketch.OnePath = %AreaPanel._path
 	_select_image(frame)
 	if not %img._loaded:
 		return
@@ -1645,22 +1633,21 @@ func _subset_selection() -> void:
 	_refresh_fills()
 	_publish_selection()
 
-func _area_members(face: Dictionary) -> Dictionary:
-	if face.has("_members") and _area_paths == document.paths:
+func _area_members(face: Sketch.OneArea) -> Dictionary:
+	if face._members:
 		return face._members
 	var members := {}
 	for edge in face.walk + face.roots:
-		members[_area_paths[absi(edge) - 1]] = true
+		members[document.paths[absi(edge) - 1]] = true
 	# Follow Connectives away from the angle until the next wall junction.
-	var links := Topology._incident(document)
 	var pending := []
 	for edge in face.roots:
-		var root := _area_paths[absi(edge) - 1]
+		var root := document.paths[absi(edge) - 1]
 		pending.append(root)
 	while pending:
-		var path: Sketch.Stroke = pending.pop_back()
+		var path: Sketch.OnePath = pending.pop_back()
 		for node in [path.start, path.finish]:
-			var ids: Array = links.get(node, [])
+			var ids: Array = document._nodes[node]._indices() if node in document._nodes else []
 			if ids.any(func(i): return document.paths[i].style not in ["connective", "centreline"]):
 				continue
 			for id in ids:
@@ -1668,8 +1655,7 @@ func _area_members(face: Dictionary) -> Dictionary:
 				if p.style == "connective" and p._area_signal != "dropdown" and not members.has(p):
 					members[p] = true
 					pending.append(p)
-	if _area_paths == document.paths:
-		face._members = members
+	face._members = members
 	return members
 
 func _membership_targets() -> Array:

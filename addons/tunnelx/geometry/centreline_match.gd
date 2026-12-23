@@ -107,7 +107,7 @@ static func _label(label: String) -> String:
 	return label.replace("|", ".").replace("^", ".")
 
 
-static func _eligible(p: Sketch.Stroke) -> bool:
+static func _eligible(p: Sketch.OnePath) -> bool:
 	if p.style != "centreline" or p._elevation_centreline or p.start == p.finish:
 		return false
 	for label in [p.tail, p.head]:
@@ -129,7 +129,7 @@ static func _claim(result: Dictionary, claimed: Dictionary, i: int, j: int) -> v
 		claimed[j] = i
 
 
-static func _connected(base: Sketch, detail: Sketch, p: Sketch.Stroke, nodes: Dictionary, incident: Dictionary) -> int:
+static func _connected(base: Sketch, detail: Sketch, p: Sketch.OnePath, nodes: Dictionary, incident: Dictionary) -> int:
 	var forward := nodes.has(p.start)
 	var at: int = nodes[p.start if forward else p.finish]
 	var end: int = p.finish if forward else p.start

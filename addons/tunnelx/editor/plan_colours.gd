@@ -82,7 +82,7 @@ static func _links(doc: Sketch) -> Dictionary:
 		links.get_or_add(p.finish, []).append([p.start, distance])
 	return links
 
-func _face(face: Dictionary, paths: Array, mode: int, panel) -> void:
+func _face(face: Sketch.OneArea, paths: Array, mode: int, panel) -> void:
 	var styles = panel._styles
 	var shared := []
 	var tags := PackedStringArray()
@@ -94,7 +94,7 @@ func _face(face: Dictionary, paths: Array, mode: int, panel) -> void:
 			face._visible = false
 			break
 	for i in face.boundary.size():
-		var path: Sketch.Stroke = paths[absi(face.boundary[i]) - 1]
+		var path: Sketch.OnePath = paths[absi(face.boundary[i]) - 1]
 		var attrs: Array = styles._attributes(path)
 		if i == 0:
 			shared = attrs

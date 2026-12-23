@@ -145,7 +145,7 @@ func _run() -> void:
 	assert("disagree" in scene.get_node("%Status").text and Writer._encode(doc) == before)
 	# World coordinates should never pass through a single precision vector.
 	doc.offset = PackedFloat64Array([411221.563, 5282009.247, 1500])
-	var frame = scene.Sketch.Stroke.new()
+	var frame = doc._new_path()
 	frame.style = "connective"
 	frame._area_signal = "frame"
 	frame._frame_xml = '<sketchframe sfsketch="paper.png" sfxtrans="411221.564" sfytrans="-5282009.246" sfscaledown="1"></sketchframe>'
