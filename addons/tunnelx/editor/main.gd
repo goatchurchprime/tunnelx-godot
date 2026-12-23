@@ -379,6 +379,7 @@ func _switch_sketch(row: TreeItem) -> void:
 	%AreaPanel._copied = ""
 	%img._reset(state.get("directory", ""))
 	%img._active = state.get("scan")
+	_selected.clear()
 	document = state.doc
 	_title = state.title
 	_current_file = state.file
@@ -1020,6 +1021,7 @@ func _apply_path(path: Sketch.OnePath, created: Array[int], adding: bool) -> voi
 		elif path.style == "centreline":
 			%CentrelineVisible.button_pressed = true
 	else:
+		_selected.clear()
 		document._remove_path(document.paths.size() - 1)
 		document._finish_edit()
 		for id in created:
@@ -1281,6 +1283,7 @@ func _delete_selected() -> void:
 	_history.commit_action()
 
 func _apply_delete(removed: Dictionary, positions: Dictionary, removed_heights: Dictionary, restoring: bool) -> void:
+	_selected.clear()
 	if restoring:
 		document.heights.merge(removed_heights, true)
 		for id in removed:
@@ -1393,6 +1396,9 @@ func _apply_topology(edit: Topology, forward: bool, selection: Array[int], cycle
 		if previous[id] == %img._active:
 			%img._active = following[id]
 			break
+	# Scan reindexing can query the selection during refresh. The undo
+	# snapshot and the result selection already have their own arrays.
+	_selected.clear()
 	edit._apply(document, forward)
 	var rebuild := not edit._added.is_empty() and edit._added[0].style == "centreline"
 	for path in edit._added:
