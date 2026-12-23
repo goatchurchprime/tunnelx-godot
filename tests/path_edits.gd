@@ -94,7 +94,8 @@ func _run() -> void:
 		var d := 10.0 if id == 4 else 20.0
 		assert(is_equal_approx(doc.heights[id], 100.0 / (1.0 + (d / (between + d)) ** 2)))
 	var updated: Dictionary = doc.heights.duplicate()
-	scene.get_node("%NodeZ").pressed.emit()
+	scene.get_node("%Update").get_popup().id_pressed.emit(0)
+	assert("No discrepancies" in scene.get_node("%Status").text)
 	assert(doc.heights == updated)
 	scene._back()
 	assert(doc.heights == heights)

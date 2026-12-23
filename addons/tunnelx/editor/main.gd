@@ -24,6 +24,7 @@ var _group_index := 0
 var _guide := -1
 var _history: UndoRedo
 var _saved_version := 0
+var _previous_version := 0
 var _source_file := ""
 var _current_file := ""
 var _open_generation := 0
@@ -133,17 +134,15 @@ func _ready() -> void:
 	%Action.get_popup().id_pressed.connect(_action)
 	%Motion.get_popup().id_pressed.connect(func(id): %Motion.get_popup().toggle_item_checked(id))
 	%Update.get_popup().id_pressed.connect(func(id):
-		if id == 0:
-			_update_z()
-		elif id == 1:
-			_update_areas()
+		if id in [0, 1]:
+			_verify(id == 0, id == 1, _history.get_current_action_name() if _history else "")
+		elif id == 5:
+			%Update.get_popup().toggle_item_checked(5)
 		elif id in [2, 4]:
 			_update_symbols(id == 4)
 		elif id == 3:
 			_detail_preview(true))
-	%Areas.pressed.connect(_update_areas)
 	%Symbols.pressed.connect(_update_symbols)
-	%NodeZ.pressed.connect(_update_z)
 	%Thicker.pressed.connect(_stroke.bind(1))
 	%Thinner.pressed.connect(_stroke.bind(-1))
 	%Display.get_popup().id_pressed.connect(func(id):
@@ -385,9 +384,11 @@ func _switch_sketch(row: TreeItem) -> void:
 	_current_file = state.file
 	_source_file = state.get("source", "")
 	_history = state.history
+	_previous_version = _history.get_version()
 	if not returning:
 		_history.version_changed.connect(_update_title)
 		_history.version_changed.connect(%Downsketch._clear)
+		_history.version_changed.connect(_verify_edit)
 		Elevation.derive(document)
 	_saved_version = state.get("saved", _history.get_version())
 	_update_title()
@@ -706,19 +707,30 @@ func _refresh_fills(new_only := false) -> void:
 		%AreaKey/High.text = "%.1f m" % (_colours._high * 0.1)
 	_show_areas(world.get_node("AreaFill").visible)
 
-func _update_areas() -> void:
-	_detail_preview(false)
+func _verify_edit() -> void:
+	var undo := _history.get_version() < _previous_version
+	_previous_version = _history.get_version()
+	if not %Update.get_popup().is_item_checked(5):
+		return
+	var action := _history.get_current_action_name()
+	if undo:
+		action = "Undo " + _history.get_action_name(_history.get_current_action() + 1)
+	_verify(true, true, action)
+
+func _verify(z: bool, areas: bool, action: String) -> void:
 	if not document:
 		return
-	if _selected_area >= 0:
-		_clear_selection()
-	var start := Time.get_ticks_msec()
-	if %PlanSymbols._laid_out:
-		%PlanSymbols._load_symbols(document)
-	_areas = Areas._derive(document)
-	_refresh_fills()
-	_show_areas(true)
-	%Status.text = "%d areas    ·    %d ms" % [_areas.size(), Time.get_ticks_msec() - start]
+	var check := preload("verification.gd").new()
+	var summary := check._check(document, z, areas)
+	%Status.text = summary
+	%Status.tooltip_text = ""
+	if check._issues:
+		var header := "%s\nEdit version %d · %s\n%s" % [
+			_title, _history.get_version(), action if action else "Initial state", summary]
+		var result := check._save(document, header)
+		%Status.text = check._result + " · " + result
+		%Status.tooltip_text = header + "\n" + ProjectSettings.globalize_path(result)
+		print(%Status.tooltip_text)
 
 func _update_symbols(everywhere := false) -> void:
 	_detail_preview(false)
@@ -729,20 +741,6 @@ func _update_symbols(everywhere := false) -> void:
 		var start := _point(Vector2.ZERO)
 		view = Rect2(start, _point(%Plan.size) - start).abs()
 	%Status.text = %PlanSymbols._update_layout(document, _areas, view)
-
-func _update_z() -> void:
-	_detail_preview(false)
-	if document:
-		var selected: Sketch.OneArea = _areas[_selected_area] if _selected_area >= 0 else null
-		Elevation.derive(document)
-		Areas._reheight(document)
-		if selected:
-			_selected_area = _areas.find(selected)
-		world.display(document)
-		_recolour()
-		_refresh_fills()
-		_publish_selection()
-		%Status.text = "Updated Node Z for %d of %d nodes" % [document.heights.size(), document.positions.size()]
 
 func _clear_selection() -> void:
 	_selected_area = -1

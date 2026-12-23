@@ -129,7 +129,7 @@ func _run() -> void:
 		assert(panel._mapping.size() == 67)
 		assert(scene.get_node("%AreaPanel").visible)
 		scene._clear_selection()
-		scene._update_areas()
+		scene.get_node("%Update").get_popup().id_pressed.emit(1)
 		scene._set_area_colour(2)
 		var coloured := 0
 		for face in scene._areas:

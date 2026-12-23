@@ -34,7 +34,7 @@ func _run() -> void:
 	var start := "user://first-sketch.xml"
 	_scene._save_copy(start)
 	var count: int = doc.paths.size()
-	_scene._update_areas()
+	_scene.get_node("%Update").get_popup().id_pressed.emit(1)
 	var areas: int = _scene._areas.size()
 	var subs = _scene.get_node("%subs")
 	var symbols = _scene.get_node("%PlanSymbols")

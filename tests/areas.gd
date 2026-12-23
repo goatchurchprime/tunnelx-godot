@@ -112,7 +112,7 @@ func _run() -> void:
 	await process_frame
 	var args := OS.get_cmdline_user_args()
 	if args and FileAccess.get_sha256(args[0]) == "e6365001d324aec33b07a7de3856163523609c7b00917105be5bbb5b74aed654":
-		scene._update_areas()
+		scene.get_node("%Update").get_popup().id_pressed.emit(1)
 		_check_fishface(scene._areas)
 		_check_links(scene.document)
 		assert(absf(scene.document.heights[5645] + 3271.52788) < 0.001)
@@ -121,14 +121,23 @@ func _run() -> void:
 	scene._start_document(doc, "Test")
 	var layer = scene.world.get_node("AreaFill")
 	assert(layer.mesh and scene._areas.size() == 2)
+	Areas._reheight(doc)
+	var previous = doc.heights.get(0)
 	doc.heights[0] = 30
-	scene.get_node("%Areas").pressed.emit()
+	scene.get_node("%Update").get_popup().id_pressed.emit(1)
 	assert(layer.mesh and layer.visible and scene._areas.size() == 2)
 	assert(doc.heights[0] == 30 and not scene._history.has_undo())
+	assert("user://diagnostics/" in scene.get_node("%Status").text)
+	if previous == null:
+		doc.heights.erase(0)
+	else:
+		doc.heights[0] = previous
 	scene.get_node("%Display").get_popup().id_pressed.emit(5)
 	assert(not layer.visible and not scene.get_node("%AreaKey").visible)
 	scene.get_node("%Update").get_popup().id_pressed.emit(1)
-	assert(layer.visible and layer.mesh and not scene.get_node("%AreaKey").visible)
+	assert(not layer.visible and layer.mesh and not scene.get_node("%AreaKey").visible)
+	assert("No discrepancies" in scene.get_node("%Status").text)
+	scene.get_node("%Display").get_popup().id_pressed.emit(5)
 	scene.get_node("%Colour").get_popup().id_pressed.emit(1)
 	assert(scene.get_node("%AreaKey").visible)
 	scene.get_node("%Colour").get_popup().id_pressed.emit(2)
@@ -189,7 +198,7 @@ func _run() -> void:
 	for i in 4:
 		_path(loops, 4 + i, 4 + (i + 1) % 4)
 	scene._start_document(loops, "Overlap")
-	scene._update_areas()
+	scene.get_node("%Update").get_popup().id_pressed.emit(1)
 	_pick(scene, Vector2(5,5))
 	var first = scene._selected_area
 	_pick(scene, Vector2(5,5))
@@ -267,6 +276,16 @@ func _edit_areas(scene) -> void:
 	var diagonal := doc.paths[-1]
 	assert(scene._areas.size() == 2 and diagonal.kaleft and diagonal.karight)
 	assert(diagonal.kaleft != diagonal.karight)
+	var menu = scene.get_node("%Update").get_popup()
+	var left := diagonal.kaleft
+	left.boundary.push_back(left.boundary.pop_front())
+	menu.id_pressed.emit(1)
+	assert("No discrepancies" in scene.get_node("%Status").text)
+	left.boundary.push_front(left.boundary.pop_back())
+	diagonal.kaleft = null
+	menu.id_pressed.emit(1)
+	assert("1 discrepancy" in scene.get_node("%Status").text and not diagonal.kaleft)
+	diagonal.kaleft = left
 	_check_links(doc)
 	scene._history.undo()
 	assert(scene._areas.size() == 1 and not diagonal.kaleft and not diagonal.karight)
@@ -284,7 +303,7 @@ func _edit_areas(scene) -> void:
 	scene._apply_signal(4, "hole", 0.0, "")
 	assert(scene._areas.size() == 1 and scene._areas[0].effect == 2)
 	_check_links(doc)
-	scene._update_z()
+	scene.get_node("%Update").get_popup().id_pressed.emit(0)
 	_check_links(doc)
 
 # Alter a remote Connective. The ring stays intact while its height changes.

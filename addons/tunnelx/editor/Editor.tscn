@@ -177,10 +177,10 @@ popup/item_8/id = 8
 unique_name_in_owner = true
 layout_mode = 2
 text = "Update"
-item_count = 5
-popup/item_0/text = "Update Node Z"
+item_count = 6
+popup/item_0/text = "Verify Node Z"
 popup/item_0/id = 0
-popup/item_1/text = "Update Areas"
+popup/item_1/text = "Verify Areas"
 popup/item_1/id = 1
 popup/item_2/text = "Update Symbol Lay"
 popup/item_2/id = 2
@@ -188,6 +188,9 @@ popup/item_3/text = "Detail Render"
 popup/item_3/id = 3
 popup/item_4/text = "Update Symbol Lay All"
 popup/item_4/id = 4
+popup/item_5/text = "Verify after every edit"
+popup/item_5/id = 5
+popup/item_5/checkable = 1
 
 [node name="Import" type="MenuButton" parent="Menus" unique_id=132349512]
 unique_name_in_owner = true
@@ -594,22 +597,6 @@ size_flags_vertical = 3
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
-
-[node name="NodeZ" type="Button" parent="Workspace/SidePanel/SketchLineStyle/NonConnective" unique_id=1732540521]
-unique_name_in_owner = true
-layout_mode = 2
-size_flags_horizontal = 3
-size_flags_vertical = 3
-tooltip_text = "Recalculate all node heights. Edits already update affected nodes."
-text = "Update Node Z"
-
-[node name="Areas" type="Button" parent="Workspace/SidePanel/SketchLineStyle/NonConnective" unique_id=686316350]
-unique_name_in_owner = true
-layout_mode = 2
-size_flags_horizontal = 3
-size_flags_vertical = 3
-tooltip_text = "Retrace all areas using current node heights. Edits already update affected areas."
-text = "Update Areas"
 
 [node name="Symbols" type="Button" parent="Workspace/SidePanel/SketchLineStyle/NonConnective" unique_id=1844243207]
 unique_name_in_owner = true

@@ -185,7 +185,17 @@ static func _repair(doc: Sketch) -> Dictionary:
 	var queue: Array[Array] = []
 	for node: Sketch.OnePathNode in touched:
 		_trim(node)
-		if node._fixed_z != null and not node._routes.has(node.id):
+		if node._fixed_z == null:
+			continue
+		# Match derive(): isolated stations have Z but no route cache.
+		var connected := false
+		for id in node._indices():
+			if is_finite(doc.paths[id]._z_length):
+				connected = true
+				break
+		if not connected:
+			node._routes.erase(node.id)
+		elif not node._routes.has(node.id):
 			_seed(queue, node)
 	# Refill from surviving neighbours, including across newly added links.
 	for node: Sketch.OnePathNode in touched:

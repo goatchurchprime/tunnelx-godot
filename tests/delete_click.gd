@@ -43,7 +43,8 @@ func _run() -> void:
 	print("Selected ", path.style, " ", path.start, " -> ", path.finish, " Delete disabled=", button.disabled)
 	assert(path.start == start and path.style == "connective")
 	var added: Dictionary = doc.heights.duplicate()
-	scene._update_z()
+	scene.get_node("%Update").get_popup().id_pressed.emit(0)
+	assert("No discrepancies" in scene.get_node("%Status").text)
 	assert(doc.heights == added)
 	for id in heights:
 		assert(doc.heights[id] == heights[id])

@@ -118,9 +118,11 @@ func _run() -> void:
 	assert(scene.world.get_node("Connective").visible)
 	scene.get_node("%Thicker").pressed.emit()
 	assert(scene.world.get_node("Paths").material_override.get_shader_parameter("width_m") == 0.125)
+	var heights: Dictionary = doc.heights.duplicate()
 	doc.heights.clear()
-	scene.get_node("%NodeZ").pressed.emit()
-	assert(doc.heights[1] == 100)
+	scene.get_node("%Update").get_popup().id_pressed.emit(0)
+	assert(doc.heights.is_empty() and "discrepancies" in scene.get_node("%Status").text)
+	doc.heights.merge(heights)
 	var wheel := InputEventMouseButton.new()
 	wheel.position = Vector2(410, 370)
 	wheel.pressed = true
