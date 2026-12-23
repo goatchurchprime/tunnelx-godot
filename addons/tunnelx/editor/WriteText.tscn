@@ -1,8 +1,9 @@
 [gd_scene format=3]
 
-[ext_resource type="Script" path="res://editor/write_text.gd" id="1"]
+[ext_resource type="Script" path="res://addons/tunnelx/editor/write_text.gd" id="1"]
 
 [sub_resource type="ButtonGroup" id="Anchor"]
+resource_local_to_scene = true
 allow_unpress = true
 
 [node name="WriteTextDialog" type="VBoxContainer"]

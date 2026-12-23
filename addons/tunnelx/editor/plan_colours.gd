@@ -1,7 +1,7 @@
 extends RefCounted
 
-const Sketch = preload("../addons/tunnelx/document/sketch.gd")
-const Elevation = preload("../addons/tunnelx/geometry/elevation.gd")
+const Sketch = preload("../document/sketch.gd")
+const Elevation = preload("../geometry/elevation.gd")
 
 var _low := 0.0
 var _high := 0.0

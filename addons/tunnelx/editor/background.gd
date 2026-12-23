@@ -1,7 +1,7 @@
 extends VBoxContainer
 
-const Sketch = preload("../addons/tunnelx/document/sketch.gd")
-const Scan = preload("../addons/tunnelx/editing/scan.gd")
+const Sketch = preload("../document/sketch.gd")
+const Scan = preload("../editing/scan.gd")
 
 # Old survey folders subsequently assigned numbered Expo wallets.
 const _WALLETS := {"1999#204entrance": "1999#13", "farfromsupport": "2012#22"}

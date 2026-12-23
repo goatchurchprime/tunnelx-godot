@@ -1,7 +1,7 @@
 extends MeshInstance3D
 
-const World = preload("../addons/tunnelx/rendering/sketch_world.gd")
-const Sketch = preload("../addons/tunnelx/document/sketch.gd")
+const World = preload("../rendering/sketch_world.gd")
+const Sketch = preload("../document/sketch.gd")
 
 var _cursor := Vector2.ZERO
 

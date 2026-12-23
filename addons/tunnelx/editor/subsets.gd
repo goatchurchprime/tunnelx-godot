@@ -1,6 +1,6 @@
 extends VBoxContainer
 
-const Sketch = preload("../addons/tunnelx/document/sketch.gd")
+const Sketch = preload("../document/sketch.gd")
 @onready var _tree: Tree = %Subsets
 @onready var _list: OptionButton = %Membership
 @onready var _style: OptionButton = %SubsetStyle

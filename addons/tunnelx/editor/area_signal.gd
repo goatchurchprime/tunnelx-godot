@@ -1,6 +1,6 @@
 extends VBoxContainer
 
-const Sketch = preload("../addons/tunnelx/document/sketch.gd")
+const Sketch = preload("../document/sketch.gd")
 const DEFAULT_FRAME := """<sketchframe
  sfscaledown="1.0"
  sfrotatedeg="0.0"

@@ -5,7 +5,7 @@ func _initialize() -> void:
 	call_deferred("_run")
 
 func _run() -> void:
-	var view := preload("res://editor/SketchViewport.tscn").instantiate()
+	var view := preload("res://addons/tunnelx/editor/SketchViewport.tscn").instantiate()
 	root.add_child(view)
 	var sketch := preload("res://addons/tunnelx/document/sketch.gd").new()
 	var wall := preload("res://addons/tunnelx/document/sketch.gd").Stroke.new()
@@ -58,7 +58,7 @@ func _run() -> void:
 	assert(pixels.get_pixelv(centre + Vector2i(-200, 105)).is_equal_approx(Color.WHITE))
 	assert(pixels.get_pixelv(centre + Vector2i(-176, 100)).is_equal_approx(Color.WHITE))
 	# Drafts stay solid at Detail width across both fixed and moving segments.
-	var preview := preload("res://editor/drawing_preview.gd").new()
+	var preview := preload("res://addons/tunnelx/editor/drawing_preview.gd").new()
 	view.add_child(preview)
 	preview.material_override = ink
 	preview._cursor = estimated.points[-1]

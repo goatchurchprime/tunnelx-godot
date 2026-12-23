@@ -1,14 +1,14 @@
 extends VBoxContainer
 
-const Scan = preload("../addons/tunnelx/editing/scan.gd")
-const Writer = preload("../addons/tunnelx/xml/writer.gd")
-const Areas = preload("../addons/tunnelx/geometry/areas.gd")
-const AreaFill = preload("../addons/tunnelx/rendering/area_fill.gd")
-const Reader = preload("../addons/tunnelx/xml/reader.gd")
-const Elevation = preload("../addons/tunnelx/geometry/elevation.gd")
-const Sketch = preload("../addons/tunnelx/document/sketch.gd")
-const Topology = preload("../addons/tunnelx/editing/topology.gd")
-const Draft = preload("../addons/tunnelx/editing/path_draft.gd")
+const Scan = preload("../editing/scan.gd")
+const Writer = preload("../xml/writer.gd")
+const Areas = preload("../geometry/areas.gd")
+const AreaFill = preload("../rendering/area_fill.gd")
+const Reader = preload("../xml/reader.gd")
+const Elevation = preload("../geometry/elevation.gd")
+const Sketch = preload("../document/sketch.gd")
+const Topology = preload("../editing/topology.gd")
+const Draft = preload("../editing/path_draft.gd")
 const STYLES := ["centreline", "wall", "estwall", "pitchbound", "ceilingbound", "detail", "invisible", "connective", "filled"]
 var _areas := []
 var _area_paths: Array[Sketch.Stroke] = []
@@ -178,16 +178,10 @@ func _ready() -> void:
 	%Plan.get_parent().gui_input.connect(_inspect)
 	dialog.file_selected.connect(_request_file)
 	%OpenSurvex.file_selected.connect(_request_file)
-	get_window().files_dropped.connect(func(files): _request_file(files[0]))
-	var args := OS.get_cmdline_user_args()
-	if not args.is_empty():
-		_load_file(args[0])
-	elif FileAccess.file_exists("user://last_sketch"):
-		var last := FileAccess.get_file_as_string("user://last_sketch")
-		if _web(last) or FileAccess.file_exists(last):
-			_load_file(last)
-	if not document and args.is_empty() and _open_generation == 0:
-		_new_sketch()
+	_startup()
+
+func _startup() -> void:
+	_new_sketch()
 
 func _setup_files() -> void:
 	var roots := {
@@ -337,11 +331,6 @@ func _remember(filename: String) -> void:
 	_current_file = filename
 	%RecentFiles._remember(filename)
 	_update_title()
-	if DisplayServer.get_name() == "headless":
-		return
-	var recent := FileAccess.open("user://last_sketch", FileAccess.WRITE)
-	if recent:
-		recent.store_string(filename)
 
 func _start_document(sketch: Sketch, title: String) -> void:
 	var row: TreeItem = %sketches._add(sketch, title)
@@ -497,7 +486,7 @@ func _fit() -> void:
 		camera.frame(world.bounds)
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if event.pressed and not event.echo:
+	if is_visible_in_tree() and event.pressed and not event.echo:
 		if event.ctrl_pressed and event.shift_pressed and event.keycode == KEY_S:
 			_save_as()
 			return

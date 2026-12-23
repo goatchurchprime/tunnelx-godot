@@ -1,9 +1,9 @@
 extends MenuButton
 
-const Source = preload("../addons/tunnelx/survex/source.gd")
-const Cavern = preload("../addons/tunnelx/survex/cavern.gd")
-const Centreline = preload("../addons/tunnelx/survex/centreline.gd")
-const Sketch = preload("../addons/tunnelx/document/sketch.gd")
+const Source = preload("../survex/source.gd")
+const Cavern = preload("../survex/cavern.gd")
+const Centreline = preload("../survex/centreline.gd")
+const Sketch = preload("../document/sketch.gd")
 var _executable := "cavern"
 @onready var _editor = owner
 

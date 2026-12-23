@@ -1,6 +1,6 @@
 extends VBoxContainer
 
-const Sketch = preload("../addons/tunnelx/document/sketch.gd")
+const Sketch = preload("../document/sketch.gd")
 @onready var _style := $Fields/Options/Style
 @onready var _text := $Fields/Text
 @onready var _arrow := $Fields/Position/Flags/Arrow

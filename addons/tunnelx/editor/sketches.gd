@@ -1,5 +1,7 @@
 extends VBoxContainer
 
+const OpenSketch = preload("open_sketch.gd")
+
 # MainBox selection is independent of the sketch in the editor. The selected
 # row holds the source drawing even when it has unsaved changes.
 @onready var _list: Tree = $List
@@ -11,23 +13,17 @@ func _ready() -> void:
 	_list.set_column_custom_minimum_width(1, 60)
 	_list.item_activated.connect(_activate_selected)
 
-func _exit_tree() -> void:
-	# UndoRedo is an Object and needs explicit disposal.
-	for row in _list.get_root().get_children():
-		var history: UndoRedo = row.get_metadata(0).history
-		# Disposal clears the stack and can emit version_changed after the
-		# active drawing's history has already been released.
-		history.set_block_signals(true)
-		history.free()
-
 func _activate_selected() -> void:
 	var row := _list.get_selected()
 	if row and row != _editing:
 		owner._switch_sketch(row)
 
 func _add(doc, title: String) -> TreeItem:
+	var sketch := OpenSketch.new(doc, title)
+	sketch.name = "Sketch"
+	%OpenSketches.add_child(sketch, true)
 	var row := _list.create_item(_list.get_root())
-	row.set_metadata(0, {"doc": doc, "title": title, "file": "", "history": UndoRedo.new()})
+	row.set_metadata(0, sketch._state)
 	return row
 
 func _mark(row: TreeItem) -> void:

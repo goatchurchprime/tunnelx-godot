@@ -1,6 +1,6 @@
 extends Node2D
 
-const Downsketch = preload("../addons/tunnelx/editing/downsketch.gd")
+const Downsketch = preload("../editing/downsketch.gd")
 var _lines := PackedVector2Array()
 var _view := Rect2()
 

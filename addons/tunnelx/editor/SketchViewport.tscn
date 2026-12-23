@@ -1,7 +1,7 @@
 [gd_scene format=3]
 
 [ext_resource type="PackedScene" path="res://addons/tunnelx/rendering/SketchWorld.tscn" id="1"]
-[ext_resource type="Script" path="res://editor/camera.gd" id="2"]
+[ext_resource type="Script" path="res://addons/tunnelx/editor/camera.gd" id="2"]
 
 [sub_resource type="Environment" id="Paper"]
 background_mode = 1

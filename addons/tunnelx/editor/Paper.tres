@@ -1,7 +1,7 @@
 [gd_resource type="Theme" format=3]
 
-[ext_resource type="Texture2D" path="res://editor/Down.svg" id="Down"]
-[ext_resource type="Texture2D" path="res://editor/Right.svg" id="Right"]
+[ext_resource type="Texture2D" path="res://addons/tunnelx/editor/Down.svg" id="Down"]
+[ext_resource type="Texture2D" path="res://addons/tunnelx/editor/Right.svg" id="Right"]
 
 [sub_resource type="StyleBoxFlat" id="Button"]
 content_margin_left = 5.0

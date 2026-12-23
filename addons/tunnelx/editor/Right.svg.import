@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dg5evmm6yhx1t"
-path="res://.godot/imported/Down.svg-11066869367875e01cc24d3b0465224a.ctex"
+uid="uid://f6rwq8t08n8e"
+path="res://.godot/imported/Right.svg-10c6d3053c9f8deb2442544e17d37996.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://editor/Down.svg"
-dest_files=["res://.godot/imported/Down.svg-11066869367875e01cc24d3b0465224a.ctex"]
+source_file="res://addons/tunnelx/editor/Right.svg"
+dest_files=["res://.godot/imported/Right.svg-10c6d3053c9f8deb2442544e17d37996.ctex"]
 
 [params]
 
