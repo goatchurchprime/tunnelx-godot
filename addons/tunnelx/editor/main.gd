@@ -124,6 +124,8 @@ func _ready() -> void:
 	%Back.pressed.connect(_back)
 	%BackAlt.pressed.connect(_back)
 	%View.get_popup().id_pressed.connect(func(id):
+		if id not in [0, 1]:
+			return
 		_detail_preview(false)
 		_end_stripes()
 		_fit() if id == 0 else camera.plan())

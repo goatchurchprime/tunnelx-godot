@@ -1,0 +1,6 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://addons/tunnelx/spatial/spatial_view.gd" id="1"]
+
+[node name="SpatialView" type="Node3D"]
+script = ExtResource("1")

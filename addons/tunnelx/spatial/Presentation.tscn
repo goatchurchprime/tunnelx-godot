@@ -1,0 +1,36 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://addons/tunnelx/spatial/presentation.gd" id="1"]
+[ext_resource type="Shader" path="res://addons/tunnelx/spatial/passage.gdshader" id="2"]
+
+[ext_resource type="GradientTexture1D" path="res://addons/tunnelx/spatial/depth.tres" id="3"]
+
+[sub_resource type="ShaderMaterial" id="Legs"]
+resource_local_to_scene = true
+shader = ExtResource("2")
+shader_parameter/ramp = ExtResource("3")
+shader_parameter/centreline = true
+
+[sub_resource type="ShaderMaterial" id="Surface"]
+resource_local_to_scene = true
+shader = ExtResource("2")
+shader_parameter/ramp = ExtResource("3")
+
+[sub_resource type="StandardMaterial3D" id="Ink"]
+shading_mode = 0
+vertex_color_use_as_albedo = true
+
+[node name="Presentation" type="Node3D"]
+script = ExtResource("1")
+
+[node name="Areas" type="MeshInstance3D" parent="."]
+material_override = SubResource("Surface")
+cast_shadow = 0
+
+[node name="Paths" type="MeshInstance3D" parent="."]
+material_override = SubResource("Ink")
+cast_shadow = 0
+
+[node name="Centreline" type="MeshInstance3D" parent="."]
+material_override = SubResource("Legs")
+cast_shadow = 0

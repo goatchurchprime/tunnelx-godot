@@ -3,5 +3,9 @@
 [ext_resource type="PackedScene" path="res://addons/tunnelx/editor/Editor.tscn" id="1"]
 [ext_resource type="Script" path="res://editor/standalone.gd" id="2"]
 
+[ext_resource type="PackedScene" path="res://addons/tunnelx/spatial/SpatialWindow.tscn" id="3"]
+
 [node name="Main" instance=ExtResource("1")]
 script = ExtResource("2")
+
+[node name="SpatialWindow" parent="." instance=ExtResource("3")]
