@@ -70,7 +70,7 @@ static func _remap(steps: Array[int], old: Array) -> void:
 
 # Every changed walk arrives at an edited junction. Include previously
 # unfilled sides too, since closing a loop or removing Rock can create a face.
-static func _repair(doc: Sketch) -> bool:
+static func _repair(doc: Sketch, levels := {}) -> bool:
 	if not doc._area_changes:
 		return false
 	var nodes := {}
@@ -94,6 +94,14 @@ static func _repair(doc: Sketch) -> bool:
 			var next := p.apforeright if fore else p.aptailleft
 			fore = p.bapfrfore if fore else p.baptlfore
 			p = next
+	# Z can propagate past the junctions whose geometry changed.
+	var reheight := {}
+	for node: Sketch.OnePathNode in levels:
+		for id in node._indices():
+			var p := doc.paths[id]
+			for face in [p.kaleft, p.karight]:
+				if face and face not in obsolete:
+					reheight[face] = true
 	var old := doc._before_paths
 	var kept := []
 	for face: Sketch.OneArea in doc._areas:
@@ -121,6 +129,9 @@ static func _repair(doc: Sketch) -> bool:
 			_link(face, doc.paths, true)
 			kept.append(face)
 			changed = true
+	for face in reheight:
+		if _set_height(doc, face):
+			changed = true
 	if changed:
 		doc._areas = kept
 		_order(doc)
@@ -145,12 +156,18 @@ static func _height(doc: Sketch, boundary: Array[int]) -> float:
 # Updating Node Z alone leaves outlines and symbol clipping references valid.
 static func _reheight(doc: Sketch) -> void:
 	for face: Sketch.OneArea in doc._areas:
-		var z := _height(doc, face.boundary)
-		if face.z != z:
-			face.z = z
-			for i in face._vertices.size():
-				face._vertices[i].y = z * 0.1
+		_set_height(doc, face)
 	_order(doc)
+
+static func _set_height(doc: Sketch, face: Sketch.OneArea) -> bool:
+	var z := _height(doc, face.boundary)
+	if face.z == z:
+		return false
+	face.z = z
+	face._colour = null
+	for i in face._vertices.size():
+		face._vertices[i].y = z * 0.1
+	return true
 
 static func _walk(doc: Sketch, seed: int, seen: Dictionary, exterior: bool) -> Sketch.OneArea:
 	var boundary: Array[int] = []

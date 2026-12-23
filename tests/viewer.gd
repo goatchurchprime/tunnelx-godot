@@ -26,6 +26,20 @@ func _run() -> void:
 	scene.get_node("%ConnectiveVisible").button_pressed = false
 	var camera = scene.camera
 	var viewport = scene.get_node("%Plan")
+	var coords = scene.get_node("%Coordinates")
+	var move := InputEventMouseMotion.new()
+	move.position = camera.unproject_position(Vector3.ZERO)
+	viewport.get_parent().gui_input.emit(move)
+	await process_frame
+	await process_frame
+	assert(coords.text == "X 411221.56   Y 5282009.50   Z 1583.78 m   Node", coords.text)
+	coords._read(Vector2(20, -5))
+	var mid: float = (doc.heights[2] + doc.heights[3]) * 0.05 + doc.offset[2]
+	assert(coords.text == "X 411223.56   Y 5282010.00   Z %.2f m   Path" % mid, coords.text)
+	coords._read(Vector2(20, 0))
+	assert("Z —" in coords.text)
+	viewport.get_parent().mouse_exited.emit()
+	assert(coords.text.is_empty())
 	var click := InputEventMouseButton.new()
 	click.button_index = MOUSE_BUTTON_RIGHT
 	click.pressed = true

@@ -42,7 +42,9 @@ func _run() -> void:
 	var path = doc.paths[-1]
 	print("Selected ", path.style, " ", path.start, " -> ", path.finish, " Delete disabled=", button.disabled)
 	assert(path.start == start and path.style == "connective")
-	assert(doc.heights.get(path.finish) == heights.get(start))
+	var added: Dictionary = doc.heights.duplicate()
+	scene._update_z()
+	assert(doc.heights == added)
 	for id in heights:
 		assert(doc.heights[id] == heights[id])
 	assert(not button.disabled)
@@ -57,6 +59,6 @@ func _run() -> void:
 	assert(doc.heights == heights)
 	scene._back()
 	assert(doc.paths.back() == path and not button.disabled)
-	assert(doc.heights.get(path.finish) == heights.get(start))
+	assert(doc.heights == added)
 	print("Delete click passed")
 	quit()

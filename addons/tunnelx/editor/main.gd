@@ -411,7 +411,7 @@ func _switch_sketch(row: TreeItem) -> void:
 	if returning:
 		if _current_file:
 			_remember(_current_file)
-		_edit_status(false)
+		_edit_status()
 
 func _restore_subsets(state: Dictionary) -> void:
 	var styles = %PlanSymbols._styles
@@ -453,12 +453,15 @@ func _restore_layout(state: Dictionary) -> void:
 		symbols.queue_redraw()
 
 func _refresh_document(tail_path: Sketch.OnePath = null) -> void:
+	%Coordinates._reset()
 	%Downsketch._clear()
 	_detail_preview(false)
 	_refresh_preview()
+	var layers := _repair_geometry()
 	# An append or tail removal preserves all other shader path IDs.
 	if tail_path:
-		world._rebuild(document, [world._layer(tail_path.style)])
+		layers[world._layer(tail_path.style)] = true
+		world._rebuild(document, layers.keys())
 	else:
 		%img._index(document)
 		if %Panels.current_tab == 1:
@@ -752,6 +755,7 @@ func _clear_selection() -> void:
 	_publish_selection()
 
 func _publish_selection() -> void:
+	%Coordinates._last = Vector2.INF
 	%WriteText.disabled = _draft != null or _selected.size() != 1 \
 			or document.paths[_selected[0]].style != "connective"
 	var survey: bool = not %WriteText.disabled and document.paths[_selected[0]]._label.get("style") == "survey"
@@ -1011,11 +1015,6 @@ func _apply_path(path: Sketch.OnePath, created: Array[int], adding: bool) -> voi
 		document._append_path(path)
 		for id in created:
 			document.positions[id] = path.points[0] if id == path.start else path.points[-1]
-			# Only a newly created endpoint may inherit a height. Never
-			# propagate through the graph during drawing or undo/redo.
-			var other := path.finish if id == path.start else path.start
-			if document.heights.has(other):
-				document.heights[id] = document.heights[other]
 		if path.style == "connective":
 			%ConnectiveVisible.button_pressed = true
 		elif path.style == "centreline":
@@ -1045,16 +1044,26 @@ func _update_title() -> void:
 	%Title.text = _title + "  *" if changed else _title
 	%sketches._update(_title, _current_file, changed)
 
-func _edit_status(check_boundaries := true) -> void:
-	if check_boundaries and Areas._repair(document):
+# Run once after all paths and surveyed stations in the batch are final.
+# Heights must be ready before building either area fills or path meshes.
+func _repair_geometry() -> Dictionary:
+	var layers := {}
+	if not document._area_changes:
+		return layers
+	var changed := Elevation._repair(document)
+	for node: Sketch.OnePathNode in changed:
+		for id in node._indices():
+			layers[world._layer(document.paths[id].style)] = true
+	if Areas._repair(document, changed):
 		_areas = document._areas
-		# Undoing a style or signal edit can remove the currently picked face.
-		if _selected_area >= 0:
-			_selected_area = -1
-			_publish_selection()
+		_selected_area = -1
 		if %PlanSymbols._laid_out:
 			%PlanSymbols._load_symbols(document)
 		_refresh_fills(true)
+	%Coordinates._last = Vector2.INF
+	return layers
+
+func _edit_status() -> void:
 	%Status.text = "%d paths   ·   %d nodes" % [document.paths.size(), document.positions.size()]
 
 func _back() -> void:
@@ -1142,7 +1151,7 @@ func _apply_symbols(id: int, names: PackedStringArray) -> void:
 	%PlanSymbols._layout(id, document.paths[id])
 	if _selected.size() == 1 and _selected[0] == id:
 		_show_symbols()
-	_edit_status(false)
+	_edit_status()
 
 func _write_text() -> void:
 	if %WriteText.disabled:
@@ -1192,7 +1201,7 @@ func _apply_label(id: int, label: Dictionary) -> void:
 	var panel := %WriteTextDialog
 	if panel.visible and panel._path == path and panel._value() != label:
 		panel._open(id, path)
-	_edit_status(false)
+	_edit_status()
 
 func _change_style(index: int) -> void:
 	_commit_subtype()
@@ -1225,7 +1234,7 @@ func _apply_styles(styles: Dictionary, ids: Array[int]) -> void:
 		layers[world._layer(path.style)] = true
 	if layers.has("Connective"):
 		%img._index(document)
-	# Style changes keep the same endpoints, coordinates and heights.
+	layers.merge(_repair_geometry())
 	world._rebuild(document, layers.keys())
 	for id in styles:
 		var path := document.paths[id]
@@ -1500,6 +1509,10 @@ func _apply_signal(id: int, kind: String, z: float, frame: String) -> void:
 	path._z_relative = z
 	path._frame_xml = frame
 	path._elevation_path = kind == "elev"
+	var layers := _repair_geometry()
+	if layers:
+		world._rebuild(document, layers.keys())
+	_publish_selection()
 	%img._index(document)
 	if frame or %AreaPanel.visible:
 		%subs._build(document)
@@ -1715,4 +1728,4 @@ func _apply_membership(changes: Dictionary) -> void:
 			%PlanLabels._layout(id, path, path._label)
 			%PlanSymbols._layout(id, path)
 	_subset_selection()
-	_edit_status(false)
+	_edit_status()

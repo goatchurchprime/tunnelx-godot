@@ -124,9 +124,9 @@ func _test_warp() -> void:
 	_path(1,2,[Vector2(10,0),Vector2(0,10)],"connective")
 	_path(1,3,[Vector2(10,0),Vector2(25,0)])
 	_path(1,1,[Vector2(10,0),Vector2(12,1),Vector2(12,3),Vector2(10,0)])
+	doc.surveyed[2] = 25.0
+	doc.paths[1]._z_relative = 3.0
 	scene._start_document(doc, "Warp")
-	doc.heights[1] = 22.0
-	doc.heights[2] = 25.0
 	_select([1])
 	_press("Fuse")
 	assert(doc.paths.size() == 3 and not doc.positions.has(1))
@@ -158,7 +158,6 @@ func _test_component() -> void:
 	_path(1,4,[a,a+v],"detail")
 	_path(5,6,[a,Vector2(20,30)])
 	scene._start_document(doc, "Move")
-	doc.heights[2] = 36.0
 	scene.get_node("%ConnectiveVisible").button_pressed = false
 	_select([3])
 	_press("Component")
@@ -176,7 +175,7 @@ func _test_component() -> void:
 	assert(doc.paths.size() == 4 and not doc.positions.has(4))
 	assert(doc.positions[0] == v and doc.positions[1] == a+v and doc.positions[2] == b+v)
 	assert(doc.paths[2].points[1] == Vector2(22,7)+v)
-	assert(doc.positions[5] == a and doc.heights[2] == 36.0)
+	assert(doc.positions[5] == a and not doc.heights.has(2))
 	scene._back()
 	assert(doc.positions[1] == a and doc.positions[4] == a+v)
 	assert(doc.paths[2].points[1] == Vector2(22,7))

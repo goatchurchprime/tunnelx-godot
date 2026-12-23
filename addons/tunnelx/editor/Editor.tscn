@@ -1,5 +1,7 @@
 [gd_scene format=3]
 
+[ext_resource type="Script" path="res://addons/tunnelx/editor/coordinates.gd" id="cursor_coords"]
+
 [ext_resource type="Script" path="res://addons/tunnelx/editor/area_signal.gd" id="10"]
 [ext_resource type="Script" uid="uid://cs2wv7jhp25kn" path="res://addons/tunnelx/editor/main.gd" id="1"]
 [ext_resource type="PackedScene" path="res://addons/tunnelx/editor/SketchViewport.tscn" id="2"]
@@ -598,6 +600,7 @@ unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
+tooltip_text = "Recalculate all node heights. Edits already update affected nodes."
 text = "Update Node Z"
 
 [node name="Areas" type="Button" parent="Workspace/SidePanel/SketchLineStyle/NonConnective" unique_id=686316350]
@@ -605,7 +608,7 @@ unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
-tooltip_text = "Trace areas using the current node heights"
+tooltip_text = "Retrace all areas using current node heights. Edits already update affected areas."
 text = "Update Areas"
 
 [node name="Symbols" type="Button" parent="Workspace/SidePanel/SketchLineStyle/NonConnective" unique_id=1844243207]
@@ -935,6 +938,12 @@ layout_mode = 2
 size_flags_horizontal = 3
 text = "Drop a TunnelX XML sketch here"
 text_overrun_behavior = 3
+
+[node name="Coordinates" type="Label" parent="Footer"]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "Survey coordinates in metres. Path Z interpolates by length. Area Z is the mean boundary height."
+script = ExtResource("cursor_coords")
 
 [node name="AreaKey" type="HBoxContainer" parent="Footer"]
 unique_name_in_owner = true

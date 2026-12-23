@@ -117,6 +117,7 @@ func _run() -> void:
 		_check_links(scene.document)
 		assert(absf(scene.document.heights[5645] + 3271.52788) < 0.001)
 	_edit_areas(scene)
+	_remote_heights(scene)
 	scene._start_document(doc, "Test")
 	var layer = scene.world.get_node("AreaFill")
 	assert(layer.mesh and scene._areas.size() == 2)
@@ -284,4 +285,29 @@ func _edit_areas(scene) -> void:
 	assert(scene._areas.size() == 1 and scene._areas[0].effect == 2)
 	_check_links(doc)
 	scene._update_z()
+	_check_links(doc)
+
+# Alter a remote Connective. The ring stays intact while its height changes.
+func _remote_heights(scene) -> void:
+	var doc := Sketch.new()
+	doc.positions = {0: Vector2.ZERO, 1: Vector2(0, 100), 2: Vector2(100, 100),
+		3: Vector2(100, 0), 4: Vector2(-10, 0), 5: Vector2(-20, 0)}
+	for i in 4:
+		_path(doc, i, (i + 1) % 4)
+	_path(doc, 4, 0, "connective")
+	_path(doc, 5, 4, "connective")
+	doc.surveyed[5] = 100.0
+	scene._start_document(doc, "Remote Z")
+	scene.camera.size = 12.0
+	var face: Sketch.OneArea = doc._areas[0]
+	var coords = scene.get_node("%Coordinates")
+	var point := Vector2(50,50)
+	assert(coords._sample(doc, point)[0] == "Area mean")
+	assert(is_equal_approx(face.z, 100.0))
+	scene._apply_signal(5, "zsetrelative", 30.0, "")
+	assert(doc._areas[0] == face and is_equal_approx(face.z, 130.0))
+	assert(is_equal_approx(coords._sample(doc, point)[1], 130.0))
+	_check_links(doc)
+	scene._apply_signal(5, "dropdown", 0.0, "")
+	assert(not doc.heights.has(0) and coords._sample(doc, point)[1] == null)
 	_check_links(doc)

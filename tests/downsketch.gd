@@ -95,7 +95,7 @@ func _run() -> void:
 	assert(master.paths[5].start != master.paths[5].finish and master.positions.size() == 8)
 	assert(master.paths[5].finish == master.paths[6].start)
 	assert(not master.surveyed.has(master.paths[5].finish))
-	assert(not master.heights.has(master.paths[5].finish))
+	assert(master.heights[master.paths[5].finish] == 0.0)
 	# Both legs influence the wall. The adjacent leg pulls its first point slightly east.
 	assert(absf(master.paths[5].points[0].x - 50.00245) < 0.0001 and master.paths[5].points[0].y == 15)
 	assert(master.paths[5].points[-1].is_equal_approx(Vector2(65,15)))

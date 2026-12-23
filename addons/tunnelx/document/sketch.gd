@@ -14,6 +14,7 @@ class OnePath extends Object:
 	var bapfrfore: bool
 	# Current drawing order, only for selection and signed area snapshots.
 	var _index := -1
+	var _z_length := INF
 
 	# Immutable source ranges shared by topology edits and undo.
 	var _xml := {}
@@ -74,6 +75,9 @@ class OnePathNode extends Object:
 	var opconn: OnePath
 	var _fore: bool
 	var pathcount := 0
+	var _routes := {}
+	var _z_limit := INF
+	var _fixed_z = null
 
 	func _insert(path: OnePath, fore: bool) -> void:
 		if not opconn:

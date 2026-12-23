@@ -3,12 +3,12 @@ extends SceneTree
 func _initialize() -> void:
 	call_deferred("_run")
 
-func _check_heights(doc, original: Dictionary) -> void:
-	for id in original:
-		if doc.positions.has(id):
-			assert(doc.heights[id] == original[id])
-		else:
-			assert(not doc.heights.has(id))
+func _check_heights(doc) -> void:
+	var file := "user://z-check.xml"
+	assert(preload("../addons/tunnelx/xml/writer.gd")._save(doc, file) == OK)
+	var copy := preload("../addons/tunnelx/xml/reader.gd").new().read(file)
+	preload("../addons/tunnelx/geometry/elevation.gd").derive(copy)
+	assert(doc.heights == copy.heights)
 
 func _run() -> void:
 	var scene = load("res://editor/Main.tscn").instantiate()
@@ -42,10 +42,10 @@ func _run() -> void:
 	assert(doc.positions.has(2) and doc.positions.has(3))
 	assert(not doc.positions.has(4) and not doc.positions.has(5))
 	assert(button.disabled)
-	_check_heights(doc, heights)
+	_check_heights(doc)
 	scene._back()
 	assert(doc.paths == original and doc.positions.keys() == positions.keys())
-	_check_heights(doc, heights)
+	_check_heights(doc)
 	scene._history.redo()
 	assert(doc.paths.size() == 3)
 	scene._history.undo()
@@ -58,7 +58,7 @@ func _run() -> void:
 	scene._unhandled_key_input(key)
 	assert(doc.paths.size() == 3 and doc.paths[0] == original[0])
 	assert(not doc.positions.has(2) and doc.positions.has(3))
-	_check_heights(doc, heights)
+	_check_heights(doc)
 	scene._back()
 	assert(doc.paths == original)
 	scene._selected.assign([0])
@@ -67,27 +67,26 @@ func _run() -> void:
 	scene._selected.assign([1, 3])
 	scene._publish_selection()
 	button.pressed.emit()
-	_check_heights(doc, heights)
+	_check_heights(doc)
 	scene._back()
-	_check_heights(doc, heights)
+	_check_heights(doc)
 	assert(doc.paths == original)
 	# Check the opposite direction too, with the new start snapped at the end.
 	scene._draw_click(Vector2(70, 30), -1, false, false)
 	scene._draw_click(doc.positions[1], 1, true, false)
 	var new_node: int = doc.paths[-1].start
-	assert(doc.heights[new_node] == 100)
+	assert(doc.heights[new_node] < 100)
+	_check_heights(doc)
 	scene._back()
 	assert(not doc.heights.has(new_node))
 	scene._draw_click(Vector2(55, 40), -1, false, false)
 	scene._draw_click(Vector2(80, 10), -1, true, false)
 	assert(doc.heights == heights)
 	scene._back()
-	# Joining an existing disconnected component must leave all its nodes
-	# where they were until the explicit Update Node Z command.
+	# Joining a disconnected component updates even the far end immediately.
 	scene._draw_click(doc.positions[1], 1, false, false)
 	scene._draw_click(doc.positions[4], 4, true, false)
-	assert(doc.heights == heights)
-	scene.get_node("%NodeZ").pressed.emit()
+	_check_heights(doc)
 	# Station 0 is also reachable via the wall and both Connectives.
 	# The vertical Centreline between 0 and 1 cannot shorten this route.
 	var between := 40.0 + sqrt(500.0)
@@ -95,7 +94,11 @@ func _run() -> void:
 		var d := 10.0 if id == 4 else 20.0
 		assert(is_equal_approx(doc.heights[id], 100.0 / (1.0 + (d / (between + d)) ** 2)))
 	var updated: Dictionary = doc.heights.duplicate()
+	scene.get_node("%NodeZ").pressed.emit()
+	assert(doc.heights == updated)
 	scene._back()
+	assert(doc.heights == heights)
+	scene._history.redo()
 	assert(doc.heights == updated)
 	scene._load_file("res://tests/relative_z.xml")
 	assert(scene.document.heights[0] == 100 and scene.document.heights[1] == 300)
