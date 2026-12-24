@@ -44,7 +44,7 @@ func _run() -> void:
 	undo.keycode = KEY_Z
 	first.get_viewport().push_input(undo, true)
 	assert(active.paths.size() == 5)
-	first._history.redo()
+	first._redo()
 	assert(active.paths.size() == 6)
 	first._switch_sketch(first.get_node("%sketches")._list.get_root().get_first_child())
 	assert(first.document == blank and first._history == first_history)

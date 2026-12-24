@@ -23,10 +23,8 @@ var _split_hit := {}
 var _groups := []
 var _group_index := 0
 var _guide := -1
-var _history: UndoRedo
-var _shared_history = null
-var _saved_version := 0
-var _previous_version := 0
+const History = preload("../editing/lamport_peer.gd")
+var _history: History
 var _source_file := ""
 var _current_file := ""
 var _open_generation := 0
@@ -151,7 +149,7 @@ func _ready() -> void:
 	%Motion.get_popup().id_pressed.connect(func(id): %Motion.get_popup().toggle_item_checked(id))
 	%Update.get_popup().id_pressed.connect(func(id):
 		if id in [0, 1]:
-			_verify(id == 0, id == 1, _history.get_current_action_name() if _history else "")
+			_verify(id == 0, id == 1, _action_name())
 		elif id == 5:
 			%Update.get_popup().toggle_item_checked(5)
 		elif id == 6:
@@ -331,13 +329,13 @@ func _write_copy(filename: String) -> Error:
 		id = document.paths.size()
 		var edit := Topology.new()
 		edit._added.append(Topology._copy(document, p))
-		edit._node(document, p.start, p.points[0])
-		edit._node(document, p.finish, p.points[1])
+		edit._node(p.start, p.points[0])
+		edit._node(p.finish, p.points[1])
 		edit._result.assign(_selected)
 		_commit_topology("Add save information", edit)
 	else:
 		_edit_label(id, p._label)
-	_saved_version = _history.get_version()
+	_history._unsaved.clear()
 	var receipt := p._label.duplicate()
 	receipt.text += SaveInfo._receipt(filename)
 	_edit_label(id, receipt)
@@ -401,7 +399,6 @@ func _start_document(sketch: Sketch, title: String) -> void:
 func _store_sketch(state: Dictionary) -> void:
 	_commit_subtype()
 	_detail_preview(false)
-	state.saved = _saved_version
 	state.source = _source_file
 	state.focus = camera.focus
 	state.size = camera.size
@@ -436,7 +433,7 @@ func _switch_sketch(row: TreeItem) -> void:
 		_store_sketch(%sketches._editing.get_metadata(0))
 	%sketches._mark(row)
 	var state: Dictionary = row.get_metadata(0)
-	var returning := state.has("saved")
+	var returning := state.has("focus")
 	%AreaPanel.hide()
 	%WriteTextDialog.hide()
 	%SymbolPanel.hide()
@@ -448,15 +445,13 @@ func _switch_sketch(row: TreeItem) -> void:
 	_title = state.title
 	_current_file = state.file
 	_source_file = state.get("source", "")
+	if not state.has("history"):
+		Elevation.derive(document)
+		if not document._areas_ready:
+			Areas._derive(document)
+		state.history = History.new(document)
 	_history = state.history
 	$Collaboration._activate(state)
-	_previous_version = _history.get_version()
-	if not returning:
-		_history.version_changed.connect(_update_title)
-		_history.version_changed.connect(%Downsketch._clear)
-		_history.version_changed.connect(_verify_edit)
-		Elevation.derive(document)
-	_saved_version = state.get("saved", _history.get_version())
 	_update_title()
 	_draft = state.get("draft")
 	if returning:
@@ -500,7 +495,7 @@ func _restore_subsets(state: Dictionary) -> void:
 	%WriteTextDialog._styles = styles
 
 func _restore_layout(state: Dictionary) -> void:
-	_areas = document._areas if document._areas_ready else Areas._derive(document)
+	_areas = document._areas
 	_area_colour = state.get("colour", 0)
 	_colours = state.colours if state.has("colours") else preload("plan_colours.gd").new()
 	_end_stripes()
@@ -771,15 +766,15 @@ func _refresh_fills(new_only := false) -> void:
 		%AreaKey/High.text = "%.1f m" % (_colours._high * 0.1)
 	_show_areas(world.get_node("AreaFill").visible)
 
-func _verify_edit() -> void:
-	var undo := _history.get_version() < _previous_version
-	_previous_version = _history.get_version()
-	if not %Update.get_popup().is_item_checked(5):
-		return
-	var action := _history.get_current_action_name()
-	if undo:
-		action = "Undo " + _history.get_action_name(_history.get_current_action() + 1)
-	_verify(true, true, action)
+func _action_name() -> String:
+	if not _history or not _history._timeline:
+		return ""
+	var event: Dictionary = _history._timeline.back()
+	if event.index >= 0:
+		var root: int = _history._log[event.index].root
+		if root != event.index:
+			return event.action + " " + _history._log[root].action
+	return event.action
 
 func _verify(z: bool, areas: bool, action: String) -> void:
 	if not document:
@@ -790,7 +785,7 @@ func _verify(z: bool, areas: bool, action: String) -> void:
 	%Status.tooltip_text = ""
 	if check._issues:
 		var header := "%s\nEdit version %d · %s\n%s" % [
-			_title, _history.get_version(), action if action else "Initial state", summary]
+			_title, _history._timeline.size(), action if action else "Initial state", summary]
 		var result := check._save(document, header)
 		%Status.text = check._result + " · " + result
 		%Status.tooltip_text = header + "\n" + ProjectSettings.globalize_path(result)
@@ -1053,10 +1048,19 @@ func _draw_click(point: Vector2, node: int, finish: bool, continuing: bool) -> v
 			if not document.positions.has(id) and not created.has(id):
 				created.append(id)
 		_draft = null
-		_begin_edit("Draw path")
-		_history.add_do_method(_apply_path.bind(path, created, true))
-		_history.add_undo_method(_apply_path.bind(path, created, false))
-		_history.commit_action()
+		var view := _begin_edit()
+		document._append_path(path)
+		for id in created:
+			document.positions[id] = path.points[0] if id == path.start else path.points[-1]
+		if path.style == "connective":
+			%ConnectiveVisible.button_pressed = true
+		elif path.style == "centreline":
+			%CentrelineVisible.button_pressed = true
+		_refresh_document(path)
+		_selected.append(document.paths.size() - 1)
+		_publish_selection()
+		_edit_status()
+		_commit_edit("Draw path", view)
 		if continuing:
 			_draw_click(path.points[-1], path.finish, false, false)
 		return
@@ -1066,44 +1070,40 @@ func _draw_click(point: Vector2, node: int, finish: bool, continuing: bool) -> v
 	_refresh_preview()
 	%Status.text = "Drawing   ·   Shift-click to finish   ·   Ctrl-click to join   ·   Esc to back up"
 
-func _apply_path(path: Sketch.OnePath, created: Array[int], adding: bool) -> void:
-	if adding:
-		document._append_path(path)
-		for id in created:
-			document.positions[id] = path.points[0] if id == path.start else path.points[-1]
-		if path.style == "connective":
-			%ConnectiveVisible.button_pressed = true
-		elif path.style == "centreline":
-			%CentrelineVisible.button_pressed = true
-	else:
-		_selected.clear()
-		document._remove_path(document.paths.size() - 1)
-		document._finish_edit()
-		for id in created:
-			document.positions.erase(id)
-			document.heights.erase(id)
-	_refresh_document(path)
-	if adding:
-		_selected.append(document.paths.size() - 1)
-		_publish_selection()
-	_edit_status()
+# Views are local. Keep stable IDs so an unrelated remote insertion cannot
+# make undo select the wrong path. Component cycling is local to one graph.
+func _selection_view() -> Dictionary:
+	var ids := PackedInt64Array()
+	for index in _selected:
+		ids.append(document.paths[index]._path_id)
+	var view := {"ids": ids}
+	if _groups and not _history._linked:
+		view.cycle = [_groups, _group_index, _guide]
+	return view
 
-func _begin_edit(label: String) -> void:
+func _begin_edit() -> Dictionary:
 	_detail_preview(false)
-	# A new branch after undo can reuse the version number of a discarded save.
-	if _history.get_version() < _saved_version:
-		_saved_version = -1
-	_history.create_action(label)
+	return _selection_view()
+
+func _commit_edit(label: String, before: Dictionary) -> void:
+	_history._commit(label, before, _selection_view())
+	_history_changed()
+
+func _history_changed() -> void:
+	_update_title()
+	%Downsketch._clear()
+	%TransferMonitor._timeline(_history)
+	if %Update.get_popup().is_item_checked(5):
+		_verify(true, true, _action_name())
 
 func _update_history_buttons() -> void:
-	var ready: bool = _shared_history != null and _shared_history._doc == document and (
-		_shared_history._ready_for_edits and not _shared_history._error and not _shared_history._pending)
-	%Back.disabled = not (_draft or (_history and _history.has_undo()) or (ready and _shared_history._target(false) >= 0))
-	%BackAlt.disabled = _draft != null or not ((_history and _history.has_redo()) or (ready and _shared_history._target(true) >= 0))
+	var ready := _history != null and not _history._error
+	%Back.disabled = not (_draft or (ready and _history._target(false) >= 0))
+	%BackAlt.disabled = _draft != null or not ready or _history._target(true) < 0
 
 func _update_title() -> void:
 	_update_history_buttons()
-	var changed := _history.get_version() != _saved_version
+	var changed := not _history._unsaved.is_empty()
 	%Title.text = _title + "  *" if changed else _title
 	%sketches._update(_title, _current_file, changed)
 
@@ -1129,27 +1129,64 @@ func _repair_geometry() -> Dictionary:
 func _edit_status() -> void:
 	%Status.text = "%d paths   ·   %d nodes" % [document.paths.size(), document.positions.size()]
 
-func _redo() -> void:
-	if not _history or _draft:
-		return
-	_detail_preview(false)
-	if _history.has_redo() or not _shared_history or _shared_history._doc != document:
-		_history.redo()
+func _refresh_history(view: Dictionary) -> void:
+	# A selection refresh must never write the old form back over the replay.
+	%AreaPanel.hide()
+	%WriteTextDialog.hide()
+	%SymbolPanel.hide()
+	if %img._active:
+		%img._active = document._paths_by_id.get(%img._active._path_id, %img._active)
+	var batch := _history._batch
+	if batch._rebuild:
+		_selected.clear()
+		_selected_area = -1
+		var fills_changed := not is_same(_areas, document._areas) or batch._subsets_changed
+		_areas = document._areas
+		%subs._names.clear()
+		%subs._build(document)
+		_refresh_document()
+		if fills_changed:
+			_refresh_fills()
 	else:
-		%Status.text = _shared_history._request(true)
-		_update_history_buttons()
+		_clear_selection()
+		for id in batch._annotations:
+			var path: Sketch.OnePath = document._paths_by_id[id]
+			%PlanLabels._layout(path._index, path, path._label)
+			%PlanSymbols._layout(path._index, path)
+	batch._annotations.clear()
+	batch._rebuild = false
+	batch._subsets_changed = false
+	for id in view.get("ids", []):
+		if document._paths_by_id.has(id):
+			_selected.append(document._paths_by_id[id]._index)
+	if view.has("cycle"):
+		_groups = view.cycle[0]
+		_group_index = view.cycle[1]
+		_guide = view.cycle[2]
+	_publish_selection()
+	_edit_status()
+	_history_changed()
+
+func _reverse(redo: bool) -> void:
+	_detail_preview(false)
+	_commit_subtype()
+	if _history._error or _history._target(redo) < 0:
+		return
+	var view := _history._reverse(redo)
+	_refresh_history(view)
+	var event: Dictionary = _history._timeline.back()
+	if event.reason:
+		%Status.text = event.reason
+
+func _redo() -> void:
+	if _history and not _draft:
+		_reverse(true)
 
 func _back() -> void:
 	if not document:
 		return
-	_detail_preview(false)
-	_commit_subtype()
 	if not _draft:
-		if _history.has_undo() or not _shared_history or _shared_history._doc != document:
-			_history.undo()
-		else:
-			%Status.text = _shared_history._request(false)
-			_update_history_buttons()
+		_reverse(false)
 		return
 	if _draft._points.size() > 1:
 		_draft._points.resize(_draft._points.size() - 1)
@@ -1222,10 +1259,9 @@ func _change_symbols(key: String) -> void:
 		names.append(key)
 	if names == old:
 		return
-	_begin_edit("Edit symbols")
-	_history.add_do_method(_apply_symbols.bind(id, names))
-	_history.add_undo_method(_apply_symbols.bind(id, old))
-	_history.commit_action()
+	var view := _begin_edit()
+	_apply_symbols(id, names)
+	_commit_edit("Edit symbols", view)
 
 func _apply_symbols(id: int, names: PackedStringArray) -> void:
 	document._changed(document.paths[id])
@@ -1274,11 +1310,9 @@ func _commit_label() -> void:
 	_edit_label(id, label)
 
 func _edit_label(id: int, label: Dictionary) -> void:
-	var path := document.paths[id]
-	_begin_edit("Write Text")
-	_history.add_do_method(_apply_label.bind(id, label))
-	_history.add_undo_method(_apply_label.bind(id, path._label))
-	_history.commit_action()
+	var view := _begin_edit()
+	_apply_label(id, label)
+	_commit_edit("Write Text", view)
 
 func _apply_label(id: int, label: Dictionary) -> void:
 	var path := document.paths[id]
@@ -1295,20 +1329,17 @@ func _change_style(index: int) -> void:
 	_select_style(index)
 	if _draft or _selected.is_empty():
 		return
-	var before := {}
 	var after := {}
 	for id in _selected:
 		var path := document.paths[id]
 		if path.style != STYLES[index]:
-			before[id] = path.style
 			after[id] = STYLES[index]
-	if before.is_empty():
+	if after.is_empty():
 		return
 	var ids := _selected.duplicate()
-	_begin_edit("Change path type")
-	_history.add_do_method(_apply_styles.bind(after, ids))
-	_history.add_undo_method(_apply_styles.bind(before, ids))
-	_history.commit_action()
+	var view := _begin_edit()
+	_apply_styles(after, ids)
+	_commit_edit("Change path type", view)
 
 func _apply_styles(styles: Dictionary, ids: Array[int]) -> void:
 	_detail_preview(false)
@@ -1380,48 +1411,25 @@ func _delete_selected() -> void:
 			if id not in removed:
 				orphaned.erase(node)
 				break
-	# Preserve insertion order for overlapping node markers on undo.
-	var remaining := document.positions.duplicate()
-	var removed_heights := {}
-	for node in orphaned:
-		remaining.erase(node)
-		if document.heights.has(node):
-			removed_heights[node] = document.heights[node]
-	var surveyed := document.surveyed.duplicate()
-	for node in orphaned:
-		surveyed.erase(node)
-	_begin_edit("Delete paths")
-	_history.add_do_property(document, "surveyed", surveyed)
-	_history.add_undo_property(document, "surveyed", document.surveyed)
-	_history.add_do_method(_apply_delete.bind(removed, remaining, removed_heights, false))
-	_history.add_undo_method(_apply_delete.bind(removed, document.positions, removed_heights, true))
-	_history.commit_action()
-
-func _apply_delete(removed: Dictionary, positions: Dictionary, removed_heights: Dictionary, restoring: bool) -> void:
+	var view := _begin_edit()
 	_selected.clear()
-	if restoring:
-		document.heights.merge(removed_heights, true)
-		for id in removed:
-			document._insert_path(id, removed[id])
-	else:
-		for node in removed_heights:
-			document.heights.erase(node)
-		var descending := removed.keys()
-		descending.reverse()
-		for id in descending:
-			document._remove_path(id)
+	for node in orphaned:
+		document.positions.erase(node)
+		document.heights.erase(node)
+		document.surveyed.erase(node)
+	var descending := removed.keys()
+	descending.reverse()
+	for id in descending:
+		document._remove_path(id)
 	document._finish_edit(removed.keys().min())
-	document.positions = positions.duplicate()
 	for path in removed.values():
 		if path.style == "centreline":
 			%subs._names.clear()
 			%subs._build(document)
 			break
 	_refresh_document()
-	if restoring:
-		_selected.assign(removed.keys())
-		_publish_selection()
 	_edit_status()
+	_commit_edit("Delete paths", view)
 
 func _reset_groups() -> void:
 	_groups = []
@@ -1497,44 +1505,33 @@ func _release_split(node: int) -> void:
 	_commit_topology("Split", edit)
 	_draw_click(document.positions[node], node, false, false)
 
-func _commit_topology(label: String, edit: Topology) -> void:
-	_begin_edit(label)
-	_history.add_do_method(_apply_topology.bind(edit, true, edit._result))
-	var cycle := {"groups": _groups, "index": _group_index, "guide": _guide}
-	_history.add_undo_method(_apply_topology.bind(edit, false, _selected.duplicate(), cycle))
-	_history.commit_action()
-
-func _apply_topology(edit: Topology, forward: bool, selection: Array[int], cycle := {}) -> void:
-	var previous := edit._before if forward else edit._after
-	var following := edit._after if forward else edit._before
-	for id in previous:
-		if previous[id] == %img._active:
-			%img._active = following[id]
+func _commit_topology(label: String, edit: Topology, origin = null) -> void:
+	var view := _begin_edit()
+	if origin != null:
+		document.offset = origin
+	for id in edit._before:
+		if edit._before[id] == %img._active:
+			%img._active = edit._after[id]
 			break
-	# Scan reindexing can query the selection during refresh. The undo
-	# snapshot and the result selection already have their own arrays.
 	_selected.clear()
-	edit._apply(document, forward)
+	edit._apply(document)
 	var rebuild := not edit._added.is_empty() and edit._added[0].style == "centreline"
 	for path in edit._added:
 		if path._subsets or path._frame_xml:
 			rebuild = true
 			break
-	for id in previous:
-		if previous[id]._subsets != following[id]._subsets:
+	for id in edit._before:
+		if edit._before[id]._subsets != edit._after[id]._subsets:
 			rebuild = true
 			break
 	if rebuild:
 		%subs._names.clear()
 		%subs._build(document)
 	_refresh_document()
-	_selected.assign(selection)
-	if not cycle.is_empty():
-		_groups = cycle.groups
-		_group_index = cycle.index
-		_guide = cycle.guide
+	_selected.assign(edit._result)
 	_publish_selection()
 	_edit_status()
+	_commit_edit(label, view)
 
 func _action(id: int) -> void:
 	match id:
@@ -1603,10 +1600,9 @@ func _set_signal(kind: String, z: float, frame: String) -> void:
 		return
 	if [kind, z, frame] == [path._area_signal, path._z_relative, path._frame_xml]:
 		return
-	_begin_edit("Area signal")
-	_history.add_do_method(_apply_signal.bind(id, kind, z, frame))
-	_history.add_undo_method(_apply_signal.bind(id, path._area_signal, path._z_relative, path._frame_xml))
-	_history.commit_action()
+	var view := _begin_edit()
+	_apply_signal(id, kind, z, frame)
+	_commit_edit("Area signal", view)
 
 func _apply_signal(id: int, kind: String, z: float, frame: String) -> void:
 	var path := document.paths[id]
@@ -1696,7 +1692,7 @@ func _add_image(filename: String) -> void:
 	frame.points = scan._corners()
 	var edit := Topology.new()
 	edit._added.append(frame)
-	edit._node(document, frame.start, frame.points[0], 0.0)
+	edit._node(frame.start, frame.points[0], 0.0)
 	%img._active = frame
 	%ShowBackground.button_pressed = true
 	_commit_topology("Add Image", edit)
@@ -1804,12 +1800,10 @@ func _change_membership(add: bool) -> void:
 		return
 	_commit_subtype()
 	var key: String = %subs._direct[0]
-	var before := {}
 	var after := {}
 	for path in _membership_targets():
 		if path._subsets.has(key) == add:
 			continue
-		before[path] = path._subsets
 		var tags: PackedStringArray = path._subsets.duplicate()
 		if add:
 			tags.append(key)
@@ -1818,10 +1812,9 @@ func _change_membership(add: bool) -> void:
 		after[path] = tags
 	if not after:
 		return
-	_begin_edit("Add to Subset" if add else "Remove from Subset")
-	_history.add_do_method(_apply_membership.bind(after))
-	_history.add_undo_method(_apply_membership.bind(before))
-	_history.commit_action()
+	var view := _begin_edit()
+	_apply_membership(after)
+	_commit_edit("Add to Subset" if add else "Remove from Subset", view)
 
 func _apply_membership(changes: Dictionary) -> void:
 	var rebuild := false

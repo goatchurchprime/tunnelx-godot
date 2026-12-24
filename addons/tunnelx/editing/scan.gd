@@ -123,10 +123,10 @@ func _position(doc: Sketch, edit: Topology, id: int, guide: int, shear: bool) ->
 	moved._frame_xml = _write(doc, frame._frame_xml)
 	edit._replace(doc, id, moved)
 	if guide >= 0:
-		edit._consume(doc, guide)
+		edit._consume(guide)
 		for node in [doc.paths[guide].start, doc.paths[guide].finish]:
 			if doc._nodes[node]._indices().all(func(i): return i == guide):
-				edit._node(doc, node, null)
+				edit._node(node, null)
 	# Only a closed image frame owns a rectangular outline. Leave other
 	# attached cave geometry in place if it cannot follow the frame.
 	if frame.start != frame.finish:
@@ -154,4 +154,4 @@ func _position(doc: Sketch, edit: Topology, id: int, guide: int, shear: bool) ->
 		for other in attached:
 			edit._replace(doc, other, Topology._warp(doc, doc.paths[other], axis, shear))
 		axis.free()
-	edit._node(doc, node, _origin, doc.heights.get(frame.start))
+	edit._node(node, _origin, doc.heights.get(frame.start))

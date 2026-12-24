@@ -1,6 +1,7 @@
 extends SceneTree
 
 const Sketch = preload("../addons/tunnelx/document/sketch.gd")
+const Batch = preload("../addons/tunnelx/editing/edit_batch.gd")
 const Edit = preload("../addons/tunnelx/editing/topology.gd")
 
 var scene
@@ -93,6 +94,14 @@ func _run() -> void:
 	print("Split, Fuse and Component tests passed")
 	quit()
 
+func _record(edit: Edit) -> Array:
+	Batch.Elevation.derive(doc)
+	Batch.Areas._derive(doc)
+	var recorder := Batch.new(doc)
+	edit._apply(doc)
+	recorder._finish_geometry()
+	return [recorder, recorder._capture()]
+
 func _test_join() -> void:
 	for orientation in 4:
 		doc = Sketch.new()
@@ -110,10 +119,10 @@ func _test_join() -> void:
 		right._subsets = PackedStringArray(["B", "C"])
 		var edit := Edit.new()
 		assert(edit._fuse(doc, [0,1], -1, false) == "")
-		edit._apply(doc, true)
+		var history := _record(edit)
 		assert(doc.paths[0].points == PackedVector2Array([Vector2.ZERO,Vector2(2,3),Vector2(5,0),Vector2(6,1),Vector2(10,0)]))
 		assert(doc.paths[0]._subsets == PackedStringArray(["A","B","C"]))
-		edit._apply(doc, false)
+		assert(history[0]._replay(history[1], false))
 		assert(doc.paths[0] == left and doc.paths[1] == right)
 	doc.paths[1].style = "detail"
 	assert(not Edit.new()._fuse(doc, [0,1], -1, false).is_empty())
@@ -136,7 +145,7 @@ func _test_warp() -> void:
 	assert(doc.heights[2] == 25.0)
 	scene._back()
 	assert(doc.paths[0] == wall and doc.heights[1] == 22.0)
-	scene._history.redo()
+	scene._redo()
 	assert(doc.paths.size() == 3)
 	scene._back()
 	scene.get_node("%Motion").get_popup().id_pressed.emit(0)
@@ -179,7 +188,7 @@ func _test_component() -> void:
 	scene._back()
 	assert(doc.positions[1] == a and doc.positions[4] == a+v)
 	assert(doc.paths[2].points[1] == Vector2(22,7))
-	scene._history.redo()
+	scene._redo()
 	assert(doc.positions[0] == v)
 
 func _test_elevation() -> void:
@@ -194,11 +203,11 @@ func _test_elevation() -> void:
 		path._subsets = PackedStringArray(["E1"])
 	var edit := Edit.new()
 	assert(edit._fuse(doc, [3], -1, false) == "")
-	edit._apply(doc, true)
+	var history := _record(edit)
 	assert(doc.paths[0].finish == 6)
 	assert(doc.paths[1].points == PackedVector2Array([Vector2(4,5),Vector2(8,11),Vector2(12,9)]))
 	assert(doc.paths[2] == plan and doc.positions[4] == Vector2(12,3))
-	edit._apply(doc, false)
+	assert(history[0]._replay(history[1], false))
 	assert(doc.positions[2] == Vector2(2,3))
 	plan._elevation_path = false
 	assert(not Edit.new()._fuse(doc, [3], -1, false).is_empty())
@@ -249,15 +258,15 @@ func _test_rings() -> void:
 	var original := _rings(doc)
 	var split := Edit.new()
 	split._split(doc, 1, {"point": Vector2.RIGHT, "left": 1, "right": 1}, 5)
-	split._apply(doc, true)
+	var history := _record(split)
 	assert(doc.paths[-1].pnend == tip and wall.apforeright == null and wall.aptailleft == null)
 	var divided := _rings(doc)
 	var joint := doc.paths[-1].pnstart
-	split._apply(doc, false)
+	assert(history[0]._replay(history[1], false))
 	assert(_rings(doc) == original and joint.pathcount == 0)
-	split._apply(doc, true)
+	assert(history[0]._replay(history[1]))
 	assert(_rings(doc) == divided and doc.paths[-1].pnstart == joint)
-	split._apply(doc, false)
+	assert(history[0]._replay(history[1], false))
 	doc._remove_path(0)
 	doc._finish_edit(0)
 	assert(junction.pathcount == 4)
@@ -267,6 +276,7 @@ func _test_rings() -> void:
 	assert(_rings(doc) == original)
 	var fresh := _path(0, 5, [Vector2.ZERO, Vector2.DOWN])
 	assert(fresh.pnend != joint)
+	history.clear()
 	doc = null
 	assert(not is_instance_valid(loop) and not is_instance_valid(junction))
 	assert(not is_instance_valid(joint) and not is_instance_valid(fresh))

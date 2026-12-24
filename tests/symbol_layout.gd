@@ -100,6 +100,6 @@ func _run() -> void:
 		scene.get_node("%Update").get_popup().id_pressed.emit(1)
 		assert(plan._items[2839] == local and plan._laid_out.size() > 750)
 	assert(heights == doc.heights and before == Writer._encode(doc))
-	assert(not scene._history.has_undo())
+	assert(scene._history._target(false) < 0)
 	print("Symbol layout, overlaps, chains, area union and hole clipping passed")
 	quit()

@@ -16,6 +16,7 @@ func _link(doc: Sketch, a: int, b: int, dz := 0.0) -> Sketch.OnePath:
 func _initialize() -> void:
 	_tied_stations()
 	_equal_routes()
+	_parallel_paths()
 	print("Progressive node heights and tie ordering passed")
 	quit()
 
@@ -57,3 +58,19 @@ func _equal_routes() -> void:
 	var incremental := doc.heights.duplicate()
 	Z.derive(doc)
 	assert(doc.heights == incremental)
+
+func _parallel_paths() -> void:
+	var doc := Sketch.new()
+	doc.positions = {0: Vector2.ZERO, 1: Vector2.RIGHT}
+	doc.surveyed[0] = 100.0
+	var first := _link(doc, 0, 1)
+	var second := _link(doc, 1, 0)
+	Z.derive(doc)
+	assert(doc._nodes[1]._routes[0].via == first)
+	first._area_signal = "dropdown"
+	doc._area_changes[first] = true
+	Z._repair(doc)
+	assert(doc._nodes[1]._routes[0].via == second)
+	first._area_signal = ""
+	Z._repair(doc)
+	assert(doc._nodes[1]._routes[0].via == first and doc.heights[1] == 100.0)

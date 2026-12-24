@@ -43,13 +43,13 @@ func _run() -> void:
 	assert(scene.document.positions.size() == 6)
 	scene._back()
 	assert(scene.document.paths.size() == original and scene.document.positions.size() == 6)
-	scene._history.redo()
+	scene._redo()
 	assert(scene.document.paths[-1] == added)
 	scene._new_sketch()
 	await process_frame
 	await process_frame
 	assert(scene.document.paths.is_empty())
-	assert(not scene._history.has_undo())
+	assert(scene._history._target(false) < 0)
 	scene.get_node("%Connective").pressed.emit()
 	_click(Vector2.ZERO)
 	_click(Vector2(30, 0))

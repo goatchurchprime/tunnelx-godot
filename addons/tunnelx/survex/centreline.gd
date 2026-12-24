@@ -23,8 +23,8 @@ static func _survey(doc: Sketch, text: String, corner: Vector2) -> Topology:
 			angle = 1.5 * PI
 		var point := Vector2(cos(angle), -sin(angle)) if i < 12 else Vector2(sin(angle), 2 - cos(angle))
 		path.points.append(corner + 50 * point)
-	edit._node(doc, path.start, path.points[0])
-	edit._node(doc, path.finish, path.points[-1])
+	edit._node(path.start, path.points[0])
+	edit._node(path.finish, path.points[-1])
 	edit._added.append(path)
 	edit._result.append(doc.paths.size())
 	return edit
@@ -106,7 +106,7 @@ func _prepare(doc: Sketch, text: String, image, titles: bool, dates: bool, splay
 		var cm: Vector3i = fresh[name]
 		var xy := Vector2((cm.x - local[0] * 100) / 10.0, (local[1] * 100 - cm.y) / 10.0)
 		var z := (cm.z - local[2] * 100) / 10.0
-		edit._node(doc, next_id, xy, z, z)
+		edit._node(next_id, xy, z, z)
 		ids[name] = next_id
 		next_id += 1
 	for entry in pending:

@@ -89,7 +89,7 @@ func _open_survey(filename: String) -> void:
 	# Stage the S off-screen. Only replace the drawing after cavern and
 	# the merge have succeeded, without opening the full text in between.
 	var doc := Sketch.new()
-	Centreline._survey(doc, text, Vector2.ZERO)._apply(doc, true)
+	Centreline._survey(doc, text, Vector2.ZERO)._apply(doc)
 	_process_survey(doc, text, filename)
 
 # Set the size once, when creating the sketch. The S remains an ordinary
@@ -129,7 +129,7 @@ func _process_survey(doc: Sketch, text: String, filename: String) -> void:
 		_place_survey(doc, edit)
 		var title := filename.get_file().get_basename() + "-sketch.xml"
 		_editor._start_document(doc, title)
-		_editor._saved_version = -1 # Even after undoing the legs the S is unsaved.
+		_editor._history._unsaved[0] = true # Even after undoing the legs the S is unsaved.
 		_editor.camera.plan()
 		_editor._select_style(5)
 		%ConnectiveVisible.button_pressed = true
@@ -137,13 +137,7 @@ func _process_survey(doc: Sketch, text: String, filename: String) -> void:
 		%SaveFile.current_dir = ProjectSettings.globalize_path(filename).get_base_dir()
 	var first := doc.surveyed.is_empty()
 	%CentrelineVisible.button_pressed = true
-	_editor._begin_edit("Import Centreline")
-	var history: UndoRedo = _editor._history
-	history.add_do_property(doc, "offset", merge._origin)
-	history.add_undo_property(doc, "offset", doc.offset)
-	history.add_do_method(_editor._apply_topology.bind(edit, true, edit._result))
-	history.add_undo_method(_editor._apply_topology.bind(edit, false, _editor._selected.duplicate()))
-	history.commit_action()
+	_editor._commit_topology("Import Centreline", edit, merge._origin)
 	if filename:
 		_editor._fit()
 	elif first:

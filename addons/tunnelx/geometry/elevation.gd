@@ -66,6 +66,11 @@ static func _offer(queue: Array[Array], node: Sketch.OnePathNode, source: int,
 		elif step != old.step:
 			if step > old.step: return
 		elif parent.offset + step == old.offset:
+			# Parallel paths can represent the identical route. Repair visits
+			# them from the opposite end to derive(). Keep the same dependency
+			# pointer in both caches without propagating an unchanged value.
+			if path._index < old.via._index:
+				old.via = path
 			return
 		# The same first step can carry a better route further upstream.
 	var route := _Route.new()

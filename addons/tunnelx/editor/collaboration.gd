@@ -16,7 +16,6 @@ class Drawing:
 	var base: PackedByteArray
 	var path: String
 	var peer: Peer
-	var cursor := -1
 	var inbox: Array[PackedByteArray] = []
 	var released: Array[PackedByteArray] = []
 
@@ -183,8 +182,8 @@ func _load_peer(drawing: Drawing) -> Peer:
 		return null
 	Peer.Batch.Elevation.derive(doc)
 	Peer.Batch.Areas._derive(doc)
-	var peer := Peer.new(doc, _slot - 1)
-	return peer if peer._connect_base(drawing.base) else null
+	var peer := Peer.new(doc)
+	return peer if peer._hello() == drawing.base and peer._link(_slot) else null
 
 func _mirror(drawing: Drawing) -> void:
 	var peer := await _load_peer(drawing)
@@ -224,7 +223,6 @@ func _join() -> void:
 	for k in candidates.size():
 		var drawing: Drawing = _list.get_item_metadata(k)
 		drawing.inbox.clear()
-		candidates[k]._redisplay = false
 		_install(drawing, candidates[k], k == _list.selected)
 	_waiting(false)
 
@@ -246,8 +244,8 @@ func _opened(source: String) -> void:
 	if not _slot:
 		return
 	var state: Dictionary = %sketches._editing.get_metadata(0)
-	var peer := Peer.new(state.doc, _slot - 1)
-	if peer._error:
+	var peer: Peer = state.history
+	if not peer._link(_slot):
 		%Status.text = peer._error
 		return
 	_counter += 1
@@ -255,7 +253,6 @@ func _opened(source: String) -> void:
 	drawing.base = peer._hello()
 	drawing.source = source
 	drawing.path = source
-	peer._ready_for_edits = true
 	_bind(drawing, peer, state)
 	_activate(state)
 	var offer := drawing._offer()
@@ -265,26 +262,15 @@ func _opened(source: String) -> void:
 func _bind(drawing: Drawing, peer: Peer, state: Dictionary) -> void:
 	drawing.peer = peer
 	state.collaboration = drawing
-	state.history.version_changed.connect(_capture.bind(drawing, state.history))
+	state.history = peer
 
 func _activate(state: Dictionary) -> void:
 	if not _slot:
 		return
 	_active = state.get("collaboration")
-	_editor._shared_history = _active.peer if _active else null
 	if _active:
 		_active.peer._shared = _panel.get_node("Controls/Shared").button_pressed
 	_editor._update_history_buttons()
-
-func _capture(drawing: Drawing, history: UndoRedo) -> void:
-	var peer := drawing.peer
-	var current := history.get_current_action()
-	var fresh := history.is_committing_action()
-	peer._label = history.get_current_action_name() if fresh else ("Undo" if current < drawing.cursor else "Redo")
-	peer._submit(maxi(current, drawing.cursor), fresh)
-	drawing.cursor = current
-	_editor._update_history_buttons()
-	_panel._timeline(peer)
 
 func _process(_delta: float) -> void:
 	if not _panel.get_node("Controls/Hold").button_pressed:
@@ -303,11 +289,9 @@ func _process(_delta: float) -> void:
 		_editor._commit_subtype()
 		peer._receive(_active.inbox)
 		_active.inbox.clear()
+		_editor._refresh_history({})
 	if peer._error:
 		%Status.text = peer._error
-		return
-	if peer._redisplay:
-		_refresh(peer)
 
 func _fit_pane(editor) -> void:
 	# The hidden join panes do not have their final viewport size yet.
@@ -316,23 +300,3 @@ func _fit_pane(editor) -> void:
 	await get_tree().process_frame
 	if is_instance_valid(editor) and editor.document == doc:
 		editor._fit()
-
-func _refresh(peer: Peer) -> void:
-	var editor = _editor
-	peer._redisplay = false
-	editor._history.set_block_signals(true)
-	editor._history.clear_history()
-	editor._history.set_block_signals(false)
-	_active.cursor = -1
-	editor._saved_version = -1
-	editor._previous_version = editor._history.get_version()
-	editor._update_title()
-	editor._selected.clear()
-	editor._selected_area = -1
-	editor._areas = editor.document._areas
-	editor.get_node("%subs")._names.clear()
-	editor.get_node("%subs")._build(editor.document)
-	editor._refresh_document()
-	editor._refresh_fills()
-	editor._edit_status()
-	_panel._timeline(peer)

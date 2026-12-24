@@ -13,8 +13,9 @@ var peer: Batch
 func _initialize() -> void:
 	call_deferred("_run")
 
-func _commit() -> void:
-	var bytes := var_to_bytes(source._capture())
+func _commit(scene) -> void:
+	assert(scene._history._log.size() == packets.size() + 1)
+	var bytes := var_to_bytes(scene._history._history_batch(packets.size()))
 	packets.append(bytes)
 	var batch: Dictionary = bytes_to_var(bytes)
 	assert(peer._replay(batch))
@@ -54,7 +55,7 @@ func _independent_changes() -> void:
 		var d = sessions[i]._doc
 		var edit := Edit.new()
 		edit._reflect(d, 2 if i == 0 else 4)
-		edit._apply(d, true)
+		edit._apply(d)
 		Batch.Areas._repair(d, Batch.Elevation._repair(d))
 		packets_by_peer.append(bytes_to_var(var_to_bytes(sessions[i]._capture())))
 	assert(first._replay(packets_by_peer[1]))
@@ -69,7 +70,7 @@ func _run() -> void:
 	root.add_child(scene)
 	await process_frame
 	var filename := OS.get_cmdline_user_args()[0]
-	source = Batch.new(scene.document)
+	source = scene._history._batch
 	var a := source._doc
 	var b := Reader.new().read(filename)
 	Batch.Elevation.derive(b)
@@ -80,7 +81,6 @@ func _run() -> void:
 	assert(original == FileAccess.get_file_as_bytes(filename))
 	for i in a.paths.size():
 		assert(a.paths[i]._path_id == i + 1 and b.paths[i]._path_id == i + 1)
-	scene._history.version_changed.connect(_commit)
 	var wall := -1
 	var pitch := -1
 	var label := -1
@@ -99,17 +99,20 @@ func _run() -> void:
 		var duplicate := Edit.new()
 		duplicate._reflect(a, 901)
 		scene._commit_topology("Reflect", duplicate)
+		_commit(scene)
 		assert(peer._records[1014] == left)
 	if label >= 0:
 		var value := a.paths[label]._label.duplicate()
 		value.text += " test"
 		scene._edit_label(label, value)
+		_commit(scene)
 	var split := Edit.new()
 	var p := a.paths[wall]
 	var joint := int(a.positions.keys().max()) + 1
 	var mid := p.points[0].lerp(p.points[1], 0.5)
 	split._split(a, wall, {"left": 1, "right": 1, "point": mid}, joint)
 	scene._commit_topology("Split", split)
+	_commit(scene)
 	var added := a.paths[-1]._path_id
 	assert(added == a.paths.size())
 	var packet: Dictionary = bytes_to_var(packets[-1])
@@ -127,7 +130,7 @@ func _run() -> void:
 	# cannot add its second half if its first half is stale.
 	var competing := Edit.new()
 	competing._reflect(b, wall)
-	competing._apply(b, true)
+	competing._apply(b)
 	Batch.Areas._repair(b, Batch.Elevation._repair(b))
 	var local := peer._capture()
 	var snapshot := Writer._encode(b)
@@ -135,28 +138,34 @@ func _run() -> void:
 	assert(Writer._encode(b) == snapshot)
 	assert(peer._replay(local, false))
 	assert(peer._replay(packet))
-	scene._history.undo()
-	scene._history.redo()
+	scene._back()
+	_commit(scene)
+	scene._redo()
+	_commit(scene)
 	assert(a.paths[-1]._path_id == added)
 	var join := Edit.new()
 	assert(join._join(a, wall, a.paths.size() - 1).is_empty())
 	scene._commit_topology("Fuse", join)
+	_commit(scene)
 	if pitch >= 0:
 		var undercut := Edit.new()
 		undercut._undercut(a, pitch)
 		scene._commit_topology("Pitch Undercut", undercut)
+		_commit(scene)
 		assert(a.paths[-1]._path_id == pitch + 1 and a._next_path_id > added + 1)
 	scene._selected.assign([wall])
 	scene._delete_selected()
+	_commit(scene)
 	assert(not a._paths_by_id.has(wall + 1))
-	scene._history.undo()
+	scene._back()
+	_commit(scene)
 	assert(a.paths[wall]._path_id == wall + 1)
 	var offset := a.offset.duplicate()
 	offset[0] += 0.000123
-	scene._begin_edit("Change origin")
-	scene._history.add_do_property(a, "offset", offset)
-	scene._history.add_undo_property(a, "offset", a.offset)
-	scene._history.commit_action()
+	var view = scene._begin_edit()
+	a.offset = offset
+	scene._commit_edit("Change origin", view)
+	_commit(scene)
 	assert(b.offset == offset)
 	_verify()
 	for i in range(packets.size() - 1, -1, -1):

@@ -126,7 +126,7 @@ func _run() -> void:
 	doc.heights[0] = 30
 	scene.get_node("%Update").get_popup().id_pressed.emit(1)
 	assert(layer.mesh and layer.visible and scene._areas.size() == 2)
-	assert(doc.heights[0] == 30 and not scene._history.has_undo())
+	assert(doc.heights[0] == 30 and scene._history._target(false) < 0)
 	assert("user://diagnostics/" in scene.get_node("%Status").text)
 	if previous == null:
 		doc.heights.erase(0)
@@ -166,7 +166,7 @@ func _run() -> void:
 	scene.get_node("%AddSubset").pressed.emit()
 	assert(target._visible and "red" in doc.paths[9]._subsets)
 	assert(panel._direct == PackedStringArray(["red"]))
-	scene._history.undo()
+	scene._back()
 	assert(not target._visible and "red" not in doc.paths[9]._subsets)
 	scene._clear_subset_selection()
 	_pick(scene, Vector2(5,5))
@@ -217,7 +217,7 @@ func _run() -> void:
 	assert(scene._mask.get_pixel(3,0).r == 1 and scene._mask.get_pixel(2,0).r == 0)
 	_pick(scene, Vector2(12,12))
 	assert(scene._selected_area == -1)
-	scene._history.undo()
+	scene._back()
 	assert(scene._areas.size() == 2 and survivor in scene._areas)
 	_check_links(loops)
 	print("Area traversal, holes, crossings and editor tests passed")
@@ -287,9 +287,9 @@ func _edit_areas(scene) -> void:
 	assert("1 discrepancy" in scene.get_node("%Status").text and not diagonal.kaleft)
 	diagonal.kaleft = left
 	_check_links(doc)
-	scene._history.undo()
+	scene._back()
 	assert(scene._areas.size() == 1 and not diagonal.kaleft and not diagonal.karight)
-	scene._history.redo()
+	scene._redo()
 	_check_links(doc)
 	scene._change_style(7)
 	assert(diagonal.style == "connective" and scene._areas.size() == 1)

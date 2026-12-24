@@ -1,10 +1,59 @@
-extends "reconciliation.gd"
+extends SceneTree
+
+const Writer = preload("../addons/tunnelx/xml/writer.gd")
+const Edit = preload("../addons/tunnelx/editing/topology.gd")
+const Verify = preload("../addons/tunnelx/editor/verification.gd")
+const Sketch = preload("../addons/tunnelx/document/sketch.gd")
+var scene
+var session
+var guest
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+func _check() -> bool:
+	if session._error or guest._error:
+		print("Delivery failed: ", session._error, guest._error)
+		return false
+	var source = session._batch
+	var doc = source._doc
+	var bytes := Writer._encode(doc)
+	if is_same(session._log, guest._log) or session._log.size() != guest._log.size():
+		return false
+	for i in session._log.size():
+		var a: Dictionary = session._log[i]
+		var b: Dictionary = guest._log[i]
+		if is_same(a, b) or a != b:
+			print("History mismatch at ", i)
+			return false
+	var peer = guest._batch
+	var copy = peer._doc
+	if peer._records != source._records or peer._ids() != source._ids():
+		return false
+	if copy.positions.keys() != doc.positions.keys() or copy.positions != doc.positions:
+		return false
+	if copy.heights != doc.heights or copy.surveyed != doc.surveyed or copy._areas.size() != doc._areas.size():
+		return false
+	if Writer._encode(copy) != bytes:
+		return false
+	print(session._log.size(), " applied", "   ·   ", doc.paths.size(), " paths agree")
+	return true
+
+func _draw(editor, a: Vector2, b: Vector2, start := -1) -> Sketch.OnePath:
+	editor._draw_click(a, start, false, false)
+	editor._draw_click(b, -1, true, false)
+	return editor.document.paths[-1]
+
+func _reflect(editor, index: int) -> void:
+	var edit := Edit.new()
+	edit._reflect(editor.document, index)
+	editor._commit_topology("Reflect", edit)
 
 func _collab(i: int):
 	return scene._editors[i].get_node("Collaboration")
 
 func _peers() -> Array:
-	return scene._editors.map(func(editor): return editor._shared_history)
+	return scene._editors.map(func(editor): return editor._history)
 
 func _step() -> void:
 	await process_frame

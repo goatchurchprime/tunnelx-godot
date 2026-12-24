@@ -25,22 +25,22 @@ func _run() -> void:
 	# Corrupt a route without changing the resulting height.
 	var route = doc._nodes[2]._routes[0]
 	route.hops += 1
-	var version: int = scene._history.get_version()
+	var version: int = scene._history._timeline.size()
 	menu.id_pressed.emit(0)
 	var report := _report(status, doc)
 	assert("Node 2" in report and "station 0" in report and "hops=2" in report)
-	assert(scene._history.get_version() == version and route.hops == 2)
+	assert(scene._history._timeline.size() == version and route.hops == 2)
 	menu.id_pressed.emit(5)
 	scene._draw_click(Vector2(80,80), -1, false, false)
 	scene._draw_click(Vector2(100,80), -1, true, false)
 	assert("Draw path" in _report(status, doc))
-	scene._history.undo()
+	scene._back()
 	assert("Undo Draw path" in _report(status, doc))
 	route.hops -= 1
-	scene._history.redo()
+	scene._redo()
 	assert("8 nodes, 0 areas verified · No discrepancies" in status.text)
 	menu.id_pressed.emit(5)
-	scene._history.undo()
+	scene._back()
 	assert("verified" not in status.text)
 	# Removing both Connectives leaves two isolated measured stations.
 	scene._selected.assign([1,3])

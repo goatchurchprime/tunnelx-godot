@@ -48,7 +48,7 @@ func _run() -> void:
 	for layer in view._layers:
 		var state: Dictionary = layer._source._state
 		assert(Writer._encode(state.doc) == state.doc._source)
-		snapshots.append([state.doc.surveyed.duplicate(), state.doc.heights.duplicate(), state.history.get_version()])
+		snapshots.append([state.doc.surveyed.duplicate(), state.doc.heights.duplicate(), state.history._timeline.size()])
 	fish.hide()
 	view._mask()
 	assert(upper._drawn == upper._leg_ids.size() and master._drawn > reduced and master._drawn < count)
@@ -67,7 +67,7 @@ func _run() -> void:
 	for i in view._layers.size():
 		var state: Dictionary = view._layers[i]._source._state
 		assert(Writer._encode(state.doc) == state.doc._source)
-		assert(snapshots[i] == [state.doc.surveyed, state.doc.heights, state.history.get_version()])
+		assert(snapshots[i] == [state.doc.surveyed, state.doc.heights, state.history._timeline.size()])
 	var missing: int = view._layers[0]._without_z
 	var old_count: int = active.paths.size()
 	editor._draw_click(Vector2(40, 10), -1, false, false)
@@ -75,7 +75,7 @@ func _run() -> void:
 	assert(active.paths.size() == old_count + 1)
 	window._refresh()
 	assert(view._layers[0]._without_z == missing + 1)
-	editor._history.undo()
+	editor._back()
 	assert(active.paths.size() == old_count)
 	# Exercise the same double-click used by the window at two different
 	# depths. Hidden foreground surfaces and masked lines cannot win.

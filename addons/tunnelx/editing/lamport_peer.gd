@@ -1,16 +1,65 @@
-extends "reconciliation.gd"
+extends RefCounted
 
-# One peer, one drawing. _timeline retains every packet. The inherited _log
-# is just the applied subsequence, for local history and inverse construction.
+const Sketch = preload("../document/sketch.gd")
+const Batch = preload("edit_batch.gd")
+
+# Each open sketch owns one timeline. Only linked sketches publish events.
+var _doc: Sketch
+var _batch: Batch
+var _player := 0
+var _linked := false
+var _shared := false
+var _error := ""
+var _log := [] # applied subsequence, indexed by _applied
+var _unsaved := {} # original edits toggled since the last successful save
+var _views := {} # local selection by immutable event ID, never transmitted
 # Pack (logical time, participant) into a sortable int. Zero denotes the XML.
 var _clock := 0
 var _timeline := []
 var _writers := {} # path ID -> most recent applied edit, 0 key for origin
 var _applied := {} # stable edit ID -> temporary index in _log
 var _outbox: Array[PackedByteArray] = []
-var _label := ""
 var _rollbacks := 0
-var _redisplay := false
+
+func _init(doc: Sketch) -> void:
+	_doc = doc
+	_batch = Batch.new(doc)
+
+func _link(slot: int) -> bool:
+	for node in _doc.positions:
+		if node >= Sketch._ID_SPACE:
+			_error = "Loaded node number overlaps the session ID space"
+			return false
+	_player = slot - 1
+	_doc._set_player(slot)
+	_linked = true
+	return true
+
+func _hello() -> PackedByteArray:
+	return var_to_bytes(_batch._base)
+
+# Applying or retracting an edit or its inverse toggles the same root.
+func _toggle(root: int) -> void:
+	if not _unsaved.erase(root):
+		_unsaved[root] = true
+
+# The newest entry for an original edit describes its current state.
+# A fresh edit closes only that author's earlier redo branch.
+func _target(redo: bool) -> int:
+	var seen := {}
+	var branched := {}
+	for i in range(_log.size() - 1, -1, -1):
+		var entry: Dictionary = _log[i]
+		var author: int = _log[entry.root].player
+		if not _shared and author != _player:
+			continue
+		if not seen.has(entry.root):
+			seen[entry.root] = true
+			if entry.undone == redo and (not redo or not branched.has(author)):
+				return i
+		if entry.reverses == -1:
+			branched[author] = true
+	return -1
 
 static func _name(id: int) -> String:
 	return "%d/P%d" % [id >> 8, id & 255]
@@ -22,54 +71,57 @@ func _new_message(label: String) -> Dictionary:
 func _entry(message: Dictionary, packet: PackedByteArray) -> Dictionary:
 	return {"id": message.id, "action": message.action, "packet": packet, "index": -1, "reason": ""}
 
-# Native editor actions have already changed the sketch. Capture once, never
-# send a rollback, and never put an array index on the wire.
-func _stage(edit: Dictionary, slot: int, fresh: bool) -> void:
-	var message := _new_message(_label)
-	var target := -1
-	if fresh:
-		message.ids = PackedInt64Array(edit.before.paths.keys())
-		message.after = edit.after
-		message.retired = PackedInt64Array(edit.before.exclusive.keys())
-		message.versions = {}
-		for id in message.ids:
-			if _writers.has(id):
-				message.versions[id] = _writers[id]
-		if edit.before.has("origin"):
-			message.versions[0] = _writers.get(0, 0)
-	else:
-		message.target = _slots[slot]
-		target = _applied[message.target]
+# The editor already performed the forward operation. Its dirty paths
+# supply the single reversible record used by both local and remote undo.
+func _commit(label: String, before: Dictionary, after: Dictionary) -> void:
+	var edit := _batch._capture()
+	if not edit.before.paths and not edit.after.paths and not edit.before.has("origin"):
+		return
+	var message := _new_message(label)
+	message.ids = PackedInt64Array(edit.before.paths.keys())
+	message.after = edit.after
+	message.retired = PackedInt64Array(edit.before.exclusive.keys())
+	message.versions = {}
+	for id in message.ids:
+		if _writers.has(id):
+			message.versions[id] = _writers[id]
+	if edit.before.has("origin"):
+		message.versions[0] = _writers.get(0, 0)
+	_views[message.id] = [before, after]
+	_accept(_append(message), edit, -1, {})
+
+func _append(message: Dictionary) -> Dictionary:
 	var packet := var_to_bytes(message)
 	var event := _entry(message, packet)
 	_timeline.append(event)
-	_accept(event, edit, target, {})
-	_slots[slot] = message.id
-	_outbox.append(packet)
+	if _linked:
+		_outbox.append(packet)
+	return event
 
-func _request(redo: bool) -> String:
+func _reverse(redo: bool) -> Dictionary:
 	var index := _target(redo)
 	if index < 0 or _error:
-		return "No eligible edit"
+		return {}
 	var message := _new_message("Redo" if redo else "Undo")
 	message.target = _log[index].id
-	var packet := var_to_bytes(message)
-	var event := _entry(message, packet)
-	_timeline.append(event)
+	var event := _append(message)
 	_apply_event(event)
-	_outbox.append(packet)
 	_batch._finish_geometry()
-	_redisplay = true
-	return event.reason if event.reason else message.action + " " + _name(message.target)
+	if event.reason:
+		return {}
+	var root: int = _log[_log[index].root].id
+	return _views[root][int(redo)] if _views.has(root) else {}
 
 func _accept(event: Dictionary, edit: Dictionary, target: int, corrections: Dictionary) -> void:
 	event.index = _log.size()
 	_applied[event.id] = event.index
-	_record((event.id & 255) - 1, edit, target, event.packet.size(), corrections)
+	_record((event.id & 255) - 1, edit, target, corrections)
 	var entry: Dictionary = _log.back()
 	entry.id = event.id
+	entry.action = event.action
 	entry.previous = {}
 	var root: Dictionary = _log[entry.root]
+	_toggle(root.id)
 	for id in root.ids:
 		if _writers.has(id):
 			entry.previous[id] = _writers[id]
@@ -125,6 +177,7 @@ func _retract(event: Dictionary) -> void:
 		return
 	var entry: Dictionary = _log.back()
 	var root: Dictionary = _log[entry.root]
+	_toggle(root.id)
 	for id in root.ids:
 		_writers.erase(id)
 	if root.origin:
@@ -166,6 +219,63 @@ func _receive(packets: Array[PackedByteArray]) -> void:
 			return
 	for i in range(first, _timeline.size()):
 		_apply_event(_timeline[i])
-	_slots.clear()
 	_batch._finish_geometry()
-	_redisplay = true
+
+func _record(player: int, batch: Dictionary, target: int, corrections: Dictionary) -> void:
+	var root := _log.size() if target < 0 else int(_log[target].root)
+	var entry := {"player": player, "reverses": target, "root": root,
+		"undone": target >= 0 and not _log[target].undone, "corrections": corrections}
+	if target < 0:
+		entry.packet = var_to_bytes(batch)
+		entry.ids = PackedInt64Array(batch.before.paths.merged(batch.after.paths).keys())
+		entry.origin = batch.after.has("origin")
+	_log.append(entry)
+
+# Resolve directly from the root even after many undo/redo cycles. The
+# only mutable placement data are successor IDs and endpoint positions.
+func _history_batch(index: int) -> Dictionary:
+	var entry: Dictionary = _log[index]
+	var batch: Dictionary = bytes_to_var(_log[entry.root].packet)
+	if entry.undone:
+		batch = {"base": batch.base, "before": batch.after, "after": batch.before}
+	for side in entry.corrections:
+		for field in entry.corrections[side]:
+			batch[side][field].merge(entry.corrections[side][field], true)
+	return batch
+
+# A later append changes the successor of a previously appended path.
+# Removing it can use today's successor without moving any surviving path.
+# Keep the original preconditions for actual moves and all authored data.
+func _inverse(target: int, corrections := {}) -> Dictionary:
+	var original := _history_batch(target)
+	var before: Dictionary = original.after
+	var after: Dictionary = original.before
+	var previous: Dictionary = _log[target].corrections
+	if previous.has("before"):
+		corrections.after = previous.before
+	var placement: Dictionary = previous.get("after", {}).duplicate(true)
+	if before.order and not after.order:
+		var current := _batch._anchors(_batch._order, before.order)
+		if current.keys() == before.order.keys():
+			for id in current:
+				if before.order[id] != current[id]:
+					placement.get_or_add("order", {})[id] = current[id]
+			before.order = current
+	if before.exclusive:
+		for i in _batch._node_order.size():
+			var node = _batch._node_order[i]
+			if before.exclusive.has(node) and before.exclusive[node] != i:
+				placement.get_or_add("exclusive", {})[node] = i
+				before.exclusive[node] = i
+	if placement:
+		corrections.before = placement
+	return {"base": original.base, "before": before, "after": after}
+
+func _current(target: int) -> bool:
+	for i in range(target + 1, _log.size()):
+		# A queued shared redo can lose its branch before delivery.
+		if _log[target].undone and _log[i].reverses == -1 and _log[i].player == _log[_log[target].root].player:
+			return false
+		if _log[i].reverses == target:
+			return false
+	return true

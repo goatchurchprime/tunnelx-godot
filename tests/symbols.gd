@@ -92,21 +92,21 @@ func _run() -> void:
 	await _click(panel.get_node("Commands/Clear"))
 	assert(panel.visible and panel._assigned.text == "")
 	assert(not doc.paths[id]._symbols and not plan._items.has(id))
-	scene._history.undo()
+	scene._back()
 	var output := "user://symbols-%d.xml" % doc.paths.size()
 	scene._save_copy(output)
-	scene._history.undo() # remove the in-memory receipt
+	scene._back() # remove the in-memory receipt
 	var copy = Reader.new().read(output)
 	assert(copy.paths.size() == doc.paths.size())
 	for i in doc.paths.size():
 		assert(copy.paths[i]._symbols == doc.paths[i]._symbols)
 		assert(copy.paths[i]._label == doc.paths[i]._label)
 		assert(copy.paths[i]._area_signal == doc.paths[i]._area_signal)
-	scene._history.undo() # remove the save information path
-	scene._history.undo()
-	scene._history.undo()
+	scene._back() # remove the save information path
+	scene._back()
+	scene._back()
 	assert(Writer._encode(doc) == original)
-	scene._history.redo()
+	scene._redo()
 	assert(doc.paths[id]._symbols == PackedStringArray(["slope2"]))
 	print("Symbol preview, scale choice, editing and round trip passed ", ProjectSettings.globalize_path(output))
 	quit()

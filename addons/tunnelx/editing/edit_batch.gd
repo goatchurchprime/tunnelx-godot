@@ -5,16 +5,22 @@ const Elevation = preload("../geometry/elevation.gd")
 const Areas = preload("../geometry/areas.gd")
 
 # One recorder per independently loaded sketch. Start before the first edit.
-# Capture at UndoRedo.version_changed, including local undo and redo. Replay
-# targets a separate document and never creates another UndoRedo action.
+# The recorder tracks changed paths between completed editor commands.
 var _doc: Sketch
 var _base: PackedByteArray
+# Reuse sketch-owned paths when reversing a deletion or a topology edit.
+# Their endpoint links and identity are also used by the scan and label UI.
+var _instances := {}
 var _original := {}
 var _sources := {}
 var _records := {}
 var _order := []
 var _node_order := []
 var _origin: PackedFloat64Array
+# Accumulate display invalidation across a single rollback/replay delivery.
+var _annotations := {}
+var _rebuild := false
+var _subsets_changed := false
 
 func _init(doc: Sketch) -> void:
 	assert(doc._dirty_paths == null and doc._areas_ready)
@@ -29,6 +35,7 @@ func _init(doc: Sketch) -> void:
 		if p._xml:
 			_sources[p._xml.begin] = id
 			_original[id] = p._xml
+		_instances[id] = [p]
 		_order.append(id)
 		_records[id] = _record(p)
 		digest.update(var_to_bytes([id, _records[id]]))
@@ -56,7 +63,13 @@ func _record(p: Sketch.OnePath) -> Dictionary:
 	return values.duplicate(true)
 
 func _path(id: int, record: Dictionary) -> Sketch.OnePath:
-	var p := _doc._new_path()
+	var p: Sketch.OnePath
+	for candidate in _instances.get(id, []):
+		if candidate.start == record.start and candidate.finish == record.finish and candidate.points == record.points:
+			p = candidate
+			break
+	if not p:
+		p = _doc._new_path()
 	p._path_id = id
 	p._xml = _original.get(record.source, {})
 	var values := record.duplicate(true)
@@ -137,12 +150,6 @@ func _capture() -> Dictionary:
 	_remember(before, after)
 	return {"base": _base, "before": before, "after": after}
 
-# In this session both ends have the same loaded base. Old path values,
-# removal anchors and orphan marker positions belong in local history only.
-static func _compact(batch: Dictionary, revision: int) -> PackedByteArray:
-	return var_to_bytes({"base": batch.base, "revision": revision,
-		"ids": PackedInt64Array(batch.before.paths.keys()), "after": batch.after})
-
 func _expand(message: Dictionary) -> Dictionary:
 	if message.base != _base:
 		return {}
@@ -182,6 +189,11 @@ func _expand(message: Dictionary) -> Dictionary:
 func _remember(before: Dictionary, after: Dictionary) -> void:
 	for id in before.paths:
 		_records.erase(id)
+	for id in after.paths:
+		var path: Sketch.OnePath = _doc._paths_by_id[id]
+		var instances: Array = _instances.get_or_add(id, [])
+		if path not in instances:
+			instances.append(path)
 	_records.merge(after.paths.duplicate(true), true)
 	_doc._dirty_paths.clear()
 
@@ -253,7 +265,7 @@ func _apply(batch: Dictionary, forward := true) -> bool:
 	var after: Dictionary = batch.after if forward else batch.before
 	if before.has("origin") != after.has("origin"):
 		return false
-	if before.has("origin") and (before.origin != _doc.offset or after.origin.size() != 3):
+	if before.has("origin") and (before.origin != _doc.offset or after.origin.size() not in [0, 3]):
 		return false
 	for id in before.paths:
 		if not _doc._paths_by_id.has(id) or _record(_doc._paths_by_id[id]) != before.paths[id]:
@@ -284,9 +296,26 @@ func _apply(batch: Dictionary, forward := true) -> bool:
 			insertions.get_or_add(anchor, []).append(id)
 
 	# No graph mutation until all before values and joins have passed.
+	if moved or after.has("origin"):
+		_rebuild = true
 	for id in after.paths:
-		if not moved.has(id):
-			_doc._replace_path(_doc._paths_by_id[id]._index, _path(id, after.paths[id]))
+		if moved.has(id):
+			continue
+		var old: Dictionary = before.paths[id]
+		var current: Dictionary = after.paths[id]
+		# Labels, symbols and subset membership leave the face graph intact.
+		var path: Sketch.OnePath = _doc._paths_by_id[id]
+		var replacement := _path(id, current)
+		if path != replacement or old.style != current.style or old.z0 != current.z0 or old.z1 != current.z1 \
+				or old._area_signal != current._area_signal or old._z_relative != current._z_relative \
+				or old._frame_xml != current._frame_xml:
+			_doc._replace_path(path._index, replacement)
+			_rebuild = true
+		else:
+			_annotations[id] = true
+		if old._subsets != current._subsets:
+			_subsets_changed = true
+			_rebuild = true
 	if moved:
 		var removals: Array = before.order.keys()
 		removals.reverse()

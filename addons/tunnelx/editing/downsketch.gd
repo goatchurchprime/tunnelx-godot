@@ -168,7 +168,7 @@ func _import(exclude: bool, copy_tags: bool, clear_tags: bool) -> Topology:
 			var measured = null
 			if node in imported_stations and _detail.surveyed.has(node):
 				measured = _detail.surveyed[node] + dz
-			edit._node(_base, next_id, warp._node(node), measured, measured)
+			edit._node(next_id, warp._node(node), measured, measured)
 			_nodes[node] = next_id
 			next_id += 1
 		var moved := Topology._copy(_base, p)

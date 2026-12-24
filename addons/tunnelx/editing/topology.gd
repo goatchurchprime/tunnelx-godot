@@ -7,11 +7,8 @@ const Sketch = preload("../document/sketch.gd")
 var _before := {}
 var _after := {}
 var _removed_id := -1
-var _removed: Sketch.OnePath
 var _added: Array[Sketch.OnePath] = []
-var _old_nodes := {}
 var _new_nodes := {}
-var _node_order := []
 var _result: Array[int] = []
 
 static func _copy(doc: Sketch, path: Sketch.OnePath) -> Sketch.OnePath:
@@ -38,45 +35,27 @@ func _replace(doc: Sketch, id: int, path: Sketch.OnePath) -> void:
 	_before[id] = doc.paths[id]
 	_after[id] = path
 
-func _consume(doc: Sketch, id: int) -> void:
+func _consume(id: int) -> void:
 	_removed_id = id
-	_removed = doc.paths[id]
 
-func _node(doc: Sketch, id: int, position, height = null, survey = null) -> void:
-	_old_nodes[id] = [doc.positions.get(id), doc.heights.get(id), doc.surveyed.get(id)]
+func _node(id: int, position, height = null, survey = null) -> void:
 	_new_nodes[id] = [position, height, survey]
-	if position == null:
-		_node_order = doc.positions.keys()
 
-func _apply(doc: Sketch, forward: bool) -> void:
-	if not forward:
-		for path in _added:
-			doc._remove_path(doc.paths.size() - 1)
-		if _removed:
-			doc._insert_path(_removed_id, _removed)
-	var replacements := _after if forward else _before
-	for id in replacements:
-		doc._replace_path(id, replacements[id])
-	if forward:
-		if _removed:
-			doc._remove_path(_removed_id)
-		for path in _added:
-			doc._append_path(path)
+func _apply(doc: Sketch) -> void:
+	for id in _after:
+		doc._replace_path(id, _after[id])
+	if _removed_id >= 0:
+		doc._remove_path(_removed_id)
+	for path in _added:
+		doc._append_path(path)
 	doc._finish_edit(_removed_id)
-	var nodes := _new_nodes if forward else _old_nodes
 	var tables := [doc.positions, doc.heights, doc.surveyed]
-	for id in nodes:
+	for id in _new_nodes:
 		for i in tables.size():
-			if nodes[id][i] == null:
+			if _new_nodes[id][i] == null:
 				tables[i].erase(id)
 			else:
-				tables[i][id] = nodes[id][i]
-	# The marker used for coincident nodes depends on insertion order.
-	if not forward and not _node_order.is_empty():
-		var ordered := {}
-		for id in _node_order:
-			ordered[id] = doc.positions[id]
-		doc.positions = ordered
+				tables[i][id] = _new_nodes[id][i]
 
 # Removing the selected paths and stopping at their endpoints separates
 # branches. Cycle whole, complement, each branch, then the original selection.
@@ -164,7 +143,7 @@ func _split(doc: Sketch, id: int, hit: Dictionary, node: int) -> void:
 		lengths.y += extra.points[i - 1].distance_to(extra.points[i])
 	var near := p.start if lengths.x <= lengths.y else p.finish
 	var far_end := p.finish if near == p.start else p.start
-	_node(doc, node, hit.point, doc.heights.get(near, doc.heights.get(far_end)))
+	_node(node, hit.point, doc.heights.get(near, doc.heights.get(far_end)))
 
 func _reflect(doc: Sketch, id: int) -> void:
 	var path := doc.paths[id]
@@ -202,11 +181,11 @@ func _fuse(doc: Sketch, ids: Array[int], guide: int, shear: bool) -> String:
 		for id in axis.pnstart._indices():
 			if id != ids[0] and not _after.has(id):
 				_replace(doc, id, _warp(doc, doc.paths[id], axis, shear))
-	_consume(doc, ids[0])
-	_node(doc, axis.start, null)
+	_consume(ids[0])
+	_node(axis.start, null)
 	if doc.surveyed.has(axis.start):
 		var z: float = doc.surveyed[axis.start]
-		_node(doc, axis.finish, doc.positions[axis.finish], z, z)
+		_node(axis.finish, doc.positions[axis.finish], z, z)
 	if _after.size() == 1:
 		var id: int = _after.keys()[0]
 		_result.append(id - int(id > ids[0]))
@@ -257,8 +236,8 @@ func _join(doc: Sketch, a: int, b: int) -> String:
 		if subset not in joined._subsets:
 			joined._subsets.append(subset)
 	_replace(doc, a, joined)
-	_consume(doc, b)
-	_node(doc, joint, null)
+	_consume(b)
+	_node(joint, null)
 	_result.append(a - int(b < a))
 	return ""
 
@@ -275,10 +254,10 @@ func _translate(doc: Sketch, ids: Array[int], guide: int) -> String:
 			moved.points[i] += delta
 		for node in [moved.start, moved.finish]:
 			if not _new_nodes.has(node):
-				_node(doc, node, doc.positions[node] + delta, doc.heights.get(node), doc.surveyed.get(node))
+				_node(node, doc.positions[node] + delta, doc.heights.get(node), doc.surveyed.get(node))
 		_replace(doc, id, moved)
-	_consume(doc, guide)
-	_node(doc, axis.finish, null)
+	_consume(guide)
+	_node(axis.finish, null)
 	return ""
 
 # An elevation subset has a single centreline and a directed, unbranched
@@ -377,7 +356,7 @@ func _warp_elevation(doc: Sketch, guide: int) -> String:
 				sum += _elevation_point(doc.positions[node], centre.points[0], centre.points[-1],
 						fixed[centre.start], fixed[centre.finish])
 			moved[node] = sum / memberships.size()
-			_node(doc, node, moved[node], doc.heights.get(node), doc.surveyed.get(node))
+			_node(node, moved[node], doc.heights.get(node), doc.surveyed.get(node))
 	# Carry any other edges at moved junctions so their endpoints stay shared.
 	for node in moved:
 		if node != axis.start and moved[node] == doc.positions[node]:
@@ -425,12 +404,12 @@ func _undercut(doc: Sketch, id: int) -> void:
 			drop.start = node
 			drop.finish = target
 			drop.points = PackedVector2Array([doc.positions[node], doc.positions[node]])
-			_node(doc, target, doc.positions[node], doc.heights.get(node))
+			_node(target, doc.positions[node], doc.heights.get(node))
 			_added.append(drop)
 		ends.append(target)
 	lower.start = ends[0]
 	lower.finish = ends[1]
-	_consume(doc, id)
+	_consume(id)
 	_added.append(lower)
 	_added.append(pitch)
 	_result.append(doc.paths.size() + _added.size() - 2)

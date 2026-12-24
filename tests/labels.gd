@@ -80,22 +80,22 @@ func _run() -> void:
 	assert(labels._items[id].box and labels._items[id].arrow.size() == 5)
 	var output := "user://labels-%d.xml" % doc.paths.size()
 	scene._save_copy(output)
-	scene._history.undo() # remove the in-memory receipt
+	scene._back() # remove the in-memory receipt
 	var copy = Reader.new().read(output)
 	assert(copy.paths[id]._label == p._label)
 	assert(copy.paths[id]._subsets == p._subsets)
 	assert(copy.paths.size() == doc.paths.size())
 	for i in doc.paths.size():
 		assert(copy.paths[i]._label == doc.paths[i]._label)
-	while scene._history.has_undo():
-		scene._history.undo()
+	while scene._history._target(false) >= 0:
+		scene._back()
 	assert(Writer._encode(doc) == before)
-	while scene._history.has_redo():
-		scene._history.redo()
+	while scene._history._target(true) >= 0:
+		scene._redo()
 	assert(p._label.text == TEXT)
 	dialog.get_node("Fields/Options/Clear").pressed.emit()
 	assert(not labels._items.has(id) and p._label.is_empty())
-	scene._history.undo()
+	scene._back()
 	assert(labels._items.has(id))
 	scene._new_sketch()
 	scene._select_style(7)
