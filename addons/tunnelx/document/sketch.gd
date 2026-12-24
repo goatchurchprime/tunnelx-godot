@@ -176,7 +176,23 @@ class OnePathNode extends Object:
 				_insert(path, true)
 
 
+# Shared only by the in-process server and its editors. Replaying another
+# player's path must never advance our current block.
+class _PathRanges extends RefCounted:
+	const SIZE := 1024
+	var _next: int
+
+	func _init(first: int) -> void:
+		_next = first
+
+	func _claim() -> int:
+		var first := _next
+		_next += SIZE
+		return first
+
 var paths: Array[OnePath] = []
+var _ranges: _PathRanges
+var _limit := 0
 var _next_path_id := 1
 var _paths_by_id := {}
 # Only an active batch recorder needs to remember edits between commits.
@@ -237,11 +253,20 @@ func _changed(path: OnePath, reordered := false) -> void:
 	if _dirty_paths != null:
 		_dirty_paths[path._path_id] = reordered or _dirty_paths.get(path._path_id, false)
 
+func _reserve_paths(pool: _PathRanges) -> void:
+	_ranges = pool
+	_next_path_id = pool._claim()
+	_limit = _next_path_id + _PathRanges.SIZE
+
 func _attach(path: OnePath, index: int) -> void:
 	assert(path._index == -1)
 	if not path._path_id:
+		if _ranges and _next_path_id == _limit:
+			_reserve_paths(_ranges)
 		path._path_id = _next_path_id
-	_next_path_id = maxi(_next_path_id, path._path_id + 1)
+		_next_path_id += 1
+	elif not _ranges:
+		_next_path_id = maxi(_next_path_id, path._path_id + 1)
 	assert(not _paths_by_id.has(path._path_id))
 	_paths_by_id[path._path_id] = path
 	if _areas_ready:
