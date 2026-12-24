@@ -31,16 +31,17 @@ static func _lines(points: PackedVector3Array, colour: Color) -> ArrayMesh:
 
 # Interpolate along the path exactly as for a sloping area boundary.
 static func _append(points: PackedVector3Array, stroke: Sketch.OnePath, a: float, b: float) -> void:
+	var curve := stroke._curve()
 	var length := 0.0
-	for i in range(1, stroke.points.size()):
-		length += stroke.points[i - 1].distance_to(stroke.points[i])
-	var previous := Vector3(stroke.points[0].x, a, stroke.points[0].y) * 0.1
+	for i in range(1, curve.size()):
+		length += curve[i - 1].distance_to(curve[i])
+	var previous := Vector3(curve[0].x, a, curve[0].y) * 0.1
 	var distance := 0.0
-	for i in range(1, stroke.points.size()):
-		var p := stroke.points[i]
-		distance += stroke.points[i - 1].distance_to(p)
+	for i in range(1, curve.size()):
+		var p := curve[i]
+		distance += curve[i - 1].distance_to(p)
 		# A vertical pitch can have zero length in plan.
-		var t := distance / length if length else float(i) / (stroke.points.size() - 1)
+		var t := distance / length if length else float(i) / (curve.size() - 1)
 		var next := Vector3(p.x, lerpf(a, b, t), p.y) * 0.1
 		points.append(previous)
 		points.append(next)

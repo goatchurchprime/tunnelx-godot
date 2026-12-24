@@ -11,7 +11,6 @@ func _run() -> void:
 	var sketch := Sketch.new()
 	var wall := sketch._new_path()
 	wall.style = "wall"
-	wall.splined = true
 	wall.points = PackedVector2Array([Vector2(-100, 0), Vector2(0, -100), Vector2(100, 0)])
 	sketch.paths.append(wall)
 	var estimated := sketch._new_path()
@@ -50,6 +49,15 @@ func _run() -> void:
 	pixels = root.get_texture().get_image()
 	assert(pixels.get_pixelv(centre + Vector2i(-100, 50)).is_equal_approx(Color.MAGENTA))
 	assert(pixels.get_pixelv(centre + Vector2i(0, -100)).is_equal_approx(Color.MAGENTA))
+	wall.splined = true
+	world.display(sketch)
+	await RenderingServer.frame_post_draw
+	pixels = root.get_texture().get_image()
+	var d := Vector2(1, -1).normalized() * 5.0
+	for i in 101:
+		var point := wall.points[0].bezier_interpolate(wall.points[0] + d,
+				wall.points[1] - Vector2(2 * d.x, 0), wall.points[1], i / 100.0)
+		assert(pixels.get_pixelv(centre + Vector2i(point.floor())).is_equal_approx(Color.MAGENTA))
 	# A twofold zoom doubles both the line thickness and the dash period.
 	ink.set_shader_parameter("selected_path", -1)
 	camera.size *= 0.5

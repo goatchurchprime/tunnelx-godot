@@ -193,6 +193,16 @@ func _run() -> void:
 	await _drain()
 	assert(Writer._encode(a.document) == original)
 	print("Restored XML after conflict on original wall ", wall, " against ", count, " deletions")
+	a._clear_selection()
+	a._selected.append(wall)
+	a._publish_selection()
+	var was_splined: bool = a.document.paths[wall].splined
+	a.get_node("%Spline").button_pressed = not was_splined
+	await _drain()
+	assert(c.document.paths[wall].splined != was_splined)
+	a._back()
+	await _drain()
+	assert(Writer._encode(c.document) == original)
 	for peer in peers:
 		var size: int = peer._timeline.size()
 		var duplicate: Array[PackedByteArray] = [peer._timeline[0].packet]

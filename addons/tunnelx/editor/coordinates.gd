@@ -33,7 +33,7 @@ func _process(_delta: float) -> void:
 func _index(doc: Sketch) -> void:
 	for path in doc.paths:
 		var box := Rect2(path.points[0], Vector2.ZERO)
-		for point in path.points:
+		for point in path._curve(owner.world._tolerance):
 			box = box.expand(point)
 		var start := Vector2i((box.position / CELL).floor())
 		var end := Vector2i((box.end / CELL).floor())
@@ -94,9 +94,10 @@ func _sample(doc: Sketch, point: Vector2) -> Array:
 		if best_node >= 0:
 			continue
 		var length := 0.0
-		for i in range(1, path.points.size()):
-			var a := path.points[i - 1]
-			var b := path.points[i]
+		var curve := path._curve(owner.world._tolerance)
+		for i in range(1, curve.size()):
+			var a := curve[i - 1]
+			var b := curve[i]
 			var hit := Geometry2D.get_closest_point_to_segment(point, a, b)
 			var d := point.distance_squared_to(hit)
 			if d < nearest and d <= (margin + nodes._width) ** 2:
@@ -119,9 +120,9 @@ func _sample(doc: Sketch, point: Vector2) -> Array:
 			if index < 0 or index >= doc._areas.size():
 				continue
 			var face: Sketch.OneArea = doc._areas[index]
-			if not face._visible or face.effect != 0 or not face.bounds.has_point(point):
+			if not face._visible or face.effect != 0 or not face.bounds.grow(Sketch.OnePath._FLATNESS).has_point(point):
 				continue
-			if Geometry2D.is_point_in_polygon(point, face.points):
+			if Geometry2D.is_point_in_polygon(point, face._plan_points):
 				for step in face.boundary:
 					var p := doc.paths[absi(step) - 1]
 					if not doc.heights.has(p.finish if step > 0 else p.start):

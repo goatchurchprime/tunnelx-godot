@@ -53,7 +53,10 @@ func _order_layers(faces: Array, paths: Array) -> bool:
 	_layers = layers
 	return true
 
+var _tolerance := Sketch.OnePath._FLATNESS
+
 class Batch:
+	var _tolerance := Sketch.OnePath._FLATNESS
 	var _styles
 	var _detail := false
 	var vertices := PackedVector3Array()
@@ -68,7 +71,8 @@ class Batch:
 	var _shadow := false
 
 	func add(path: Sketch.OnePath, start: float, finish: float, path_id: int) -> void:
-		var points := path.points
+		var points := path._curve(_tolerance)
+		var tick_end := path._ends[1] if points.size() > path.points.size() else 1
 		var length := 0.0
 		for i in range(1, points.size()):
 			length += points[i].distance_to(points[i - 1])
@@ -134,7 +138,7 @@ class Batch:
 					_segment(pos, tip, right, Vector2(0, tick_length * 0.1), colour,
 							PackedFloat32Array([attributes[0], 0, 0, path_id]))
 					tick += interval
-			elif boundary and i == 1:
+			elif boundary and i == tick_end:
 				# The opaque stroke shader uses alpha only as the first-segment
 				# marker for Java's active path direction tick.
 				colour.a = 0
@@ -188,6 +192,7 @@ func _rebuild(doc: Sketch, layers: Array) -> void:
 	var batches := {}
 	for layer in layers:
 		batches[layer] = Batch.new()
+		batches[layer]._tolerance = _tolerance
 		batches[layer]._detail = _detail
 		batches[layer]._styles = _styles
 		if _detail:

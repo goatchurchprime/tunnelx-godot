@@ -35,6 +35,55 @@ class OnePath extends Object:
 	var _elevation_centreline := false
 	var _subsets := PackedStringArray()
 
+	# Java OnePath.BuildSplineContolPoints. Keep the editable knots separate
+	# from the polyline and remember which knot ends each run for Split.
+	const _FLATNESS := 0.0625
+	var _knots := PackedVector2Array()
+	var _samples := PackedVector2Array()
+	var _ends := PackedInt32Array()
+	var _flatness := 0.0
+	var _closed := false
+
+	func _curve(tolerance := _FLATNESS) -> PackedVector2Array:
+		if tolerance == 0.0 or not splined or style == "centreline" or points.size() < 3:
+			return points
+		var loop := start == finish and points[0] == points[-1]
+		if _flatness == tolerance and _closed == loop and _knots == points:
+			return _samples
+		_knots = points.duplicate()
+		_closed = loop
+		_flatness = tolerance
+		_samples = PackedVector2Array([points[0]])
+		_ends = PackedInt32Array([0])
+		var tangent := Vector2.ZERO
+		for i in points.size():
+			var p := points[i]
+			var prev := points[i - 1] if i else (points[-2] if loop else p)
+			var next := points[i + 1] if i + 1 < points.size() else (points[1] if loop else p)
+			var direction := prev.direction_to(p) + p.direction_to(next)
+			if i:
+				var scale := minf(5.0, prev.distance_to(p) * 0.25)
+				_flatten(prev, prev + tangent * scale, p - direction * scale, p, 0)
+				_ends.append(_samples.size() - 1)
+			tangent = direction
+		return _samples
+
+	# The Bezier lies in its control hull. Split at the midpoint until both
+	# control points are close to the chord, even at an inflection.
+	func _flatten(a: Vector2, b: Vector2, c: Vector2, d: Vector2, depth: int) -> void:
+		if depth >= 10 or (b.distance_to(Geometry2D.get_closest_point_to_segment(b, a, d)) <= _flatness
+				and c.distance_to(Geometry2D.get_closest_point_to_segment(c, a, d)) <= _flatness):
+			_samples.append(d)
+			return
+		var ab := a.lerp(b, 0.5)
+		var bc := b.lerp(c, 0.5)
+		var cd := c.lerp(d, 0.5)
+		var left := ab.lerp(bc, 0.5)
+		var right := bc.lerp(cd, 0.5)
+		var middle := left.lerp(right, 0.5)
+		_flatten(a, ab, left, middle, depth + 1)
+		_flatten(middle, right, cd, d, depth + 1)
+
 	func _link(fore: bool, path: OnePath, next_fore: bool) -> void:
 		if fore:
 			apforeright = path
@@ -64,6 +113,8 @@ class OneArea extends Object:
 	var _vertices := PackedVector3Array()
 	var _stripes := PackedVector2Array()
 	var _stripe_index := -1
+	var _plan_tolerance := -1.0 # Zero means Hide Splines.
+	var _plan_points := PackedVector2Array()
 	var _members := {}
 	var _visible := true
 	var _colour = null

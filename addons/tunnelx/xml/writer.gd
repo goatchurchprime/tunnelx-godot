@@ -80,7 +80,7 @@ static func _path_bytes(doc: Sketch, path: Sketch.OnePath, nodes: Dictionary) ->
 	# TunnelX puts pathcodes, station names, labels, symbols, frame settings,
 	# subsets and import provenance before the first point. Keep their bytes.
 	if xml and path.start == xml.start and path.finish == xml.finish and path.style == xml.style \
-			and path.points == xml.points \
+			and path.splined == xml.splined and path.points == xml.points \
 			and doc.surveyed.get(path.start) == doc._original_z.get(path.start) \
 			and doc.surveyed.get(path.finish) == doc._original_z.get(path.finish):
 		return _with_codes(doc, path, xml.begin, xml.end)

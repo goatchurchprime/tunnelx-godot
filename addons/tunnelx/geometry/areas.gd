@@ -221,13 +221,11 @@ static func _walk(doc: Sketch, seed: int, seen: Dictionary, exterior: bool) -> S
 		boundary = boundary.slice(trim, boundary.size() - trim)
 	if not boundary or effect == 3:
 		return null
-	var points := PackedVector2Array()
-	for step in boundary:
-		var path := doc.paths[absi(step) - 1]
-		for k in path.points.size() - 1:
-			points.append(path.points[k if step > 0 else -1 - k])
-	if points.size() < 3 or _interior(points) == exterior:
+	# Decide topology from the authored knots, independently of display resolution.
+	var knots := _outline(doc.paths, boundary, 0.0)
+	if knots.size() < 3 or _interior(knots) == exterior:
 		return null
+	var points := _outline(doc.paths, boundary, Sketch.OnePath._FLATNESS)
 	var subsets := doc.paths[absi(boundary[0]) - 1]._subsets.duplicate()
 	for step in boundary:
 		if subsets.is_empty():
@@ -250,6 +248,15 @@ static func _walk(doc: Sketch, seed: int, seen: Dictionary, exterior: bool) -> S
 	face.effect = effect
 	face.subsets = subsets
 	return face
+
+static func _outline(paths: Array, boundary: Array, tolerance: float) -> PackedVector2Array:
+	var outline := PackedVector2Array()
+	for step in boundary:
+		var path: Sketch.OnePath = paths[absi(step) - 1]
+		var points := path._curve(tolerance)
+		for k in points.size() - 1:
+			outline.append(points[k if step > 0 else -1 - k])
+	return outline
 
 # OneSArea.FindOrientationReliable checks turns at the four extrema. The
 # final occurrence of a tied extremum wins, with the start visited last.

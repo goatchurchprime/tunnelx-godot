@@ -48,9 +48,9 @@ func _run() -> void:
 	root.push_input(click)
 	assert(scene.get_node("%PathInfo").text.contains("test wall"))
 	assert(scene.get_node("%LineStyle").text == "Wall")
-	assert(scene.get_node("%Spline").disabled)
+	assert(scene.get_node("%Spline").button_pressed)
 	assert(doc.paths[2].splined)
-	assert(scene.world.get_node("Paths").mesh.surface_get_array_len(0) == 12)
+	assert(scene.world.get_node("Paths").mesh.surface_get_array_len(0) > 12)
 	var ink = scene.world.get_node("Paths").material_override
 	assert(ink.get_shader_parameter("selected_path") == 2)
 	var nodes = scene.get_node("%PlanNodes")
@@ -138,6 +138,18 @@ func _run() -> void:
 	assert(camera.basis.z.is_equal_approx(Vector3.UP))
 	scene.get_node("%CentrelineVisible").button_pressed = false
 	assert(not scene.world.get_node("Centreline").visible)
+	scene._clear_selection()
+	scene._selected.append(2)
+	scene._publish_selection()
+	var spline = scene.get_node("%Spline")
+	spline.button_pressed = false
+	assert(not doc.paths[2].splined and scene.world.get_node("Paths").mesh.surface_get_array_len(0) == 12)
+	assert(scene.Writer._save(doc, "user://straight.xml") == OK)
+	var loaded = scene.Reader.new().read("user://straight.xml")
+	assert(not loaded.paths[2].splined and loaded.paths[2].points == doc.paths[2].points)
+	scene._back()
+	assert(doc.paths[2].splined and spline.button_pressed)
+	assert(scene.Writer._encode(doc) == doc._source)
 	print("Viewer tests passed")
 	quit()
 

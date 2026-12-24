@@ -93,6 +93,7 @@ func read(filename: String) -> Sketch:
 				}
 				var spline := xml.get_named_attribute_value_safe("splined")
 				path.splined = default_spline if spline.is_empty() else spline == "1"
+				path._xml.splined = path.splined
 			"pathcodes":
 				if path and not xml.is_empty():
 					path._xml.codes_body = source.find(62, xml.get_node_offset()) + 1

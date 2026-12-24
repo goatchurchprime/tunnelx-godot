@@ -1,10 +1,11 @@
 extends RefCounted
 
+const Areas = preload("../geometry/areas.gd")
 const Sketch = preload("../document/sketch.gd")
 
 # Tessellate the even-odd path in horizontal bands. An edge spans [low, high).
 # Opposite traversals of a bridge cancel in pairs, leaving inner rings open.
-static func _triangles(points: PackedVector2Array) -> PackedVector2Array:
+static func _triangles(points: PackedVector2Array, heights := {}) -> PackedVector2Array:
 	var events := {}
 	for i in points.size():
 		var a := points[i - 1]
@@ -39,6 +40,10 @@ static func _triangles(points: PackedVector2Array) -> PackedVector2Array:
 			var x0 := a.x + (y0 - a.y) * slope
 			var x1 := b.x if y1 == b.y else a.x + (y1 - a.y) * slope
 			spans.append([x0, x1])
+			# For sloping surfaces the sweep already knows which segment
+			# intersects this row. Only new self-intersections need a search.
+			if heights:
+				heights.get_or_add(Vector2(x1, y1), lerpf(heights[a], heights[b], inverse_lerp(a.y, b.y, y1)))
 		_band(result, spans, y0, y1)
 	return result
 
@@ -107,7 +112,7 @@ static func _stripe_normal(index: int) -> Vector2:
 		step *= 0.5
 	return Vector2(sin(angle), -cos(angle))
 
-static func _mesh(faces: Array, detail := false) -> ArrayMesh:
+static func _mesh(faces: Array, detail := false, paths := [], tolerance := Sketch.OnePath._FLATNESS) -> ArrayMesh:
 	var vertices := PackedVector3Array()
 	var colours := PackedColorArray()
 	var depths := PackedVector2Array()
@@ -123,8 +128,12 @@ static func _mesh(faces: Array, detail := false) -> ArrayMesh:
 		var ramp: float = (face._fraction if face._fraction != null else fraction) + 2.0 * (index % 2)
 		# The plan still draws one mesh. Reuse the unchanged faces' packed
 		# vertices and regenerate stripe coordinates only if their rank moves.
-		if face._stripe_index < 0:
-			face.triangles = _triangles(face.points)
+		if face._plan_tolerance != tolerance:
+			face._plan_tolerance = tolerance
+			face._plan_points = face.points if tolerance == Sketch.OnePath._FLATNESS else Areas._outline(paths, face.boundary, tolerance)
+			face._stripe_index = -1
+			face._vertices.clear()
+			face.triangles = _triangles(face._plan_points)
 			for point in face.triangles:
 				face._vertices.append(Vector3(point.x, face.z, point.y) * 0.1)
 		if face._stripe_index != index:
@@ -209,7 +218,7 @@ static func _contour(doc: Sketch, boundary: Array) -> PackedVector3Array:
 		var path := doc.paths[absi(step) - 1]
 		if not doc.heights.has(path.start) or not doc.heights.has(path.finish):
 			return PackedVector3Array()
-		var points := path.points
+		var points := path._curve()
 		var lengths := PackedFloat64Array([0.0])
 		for i in range(1, points.size()):
 			lengths.append(lengths[i - 1] + points[i].distance_to(points[i - 1]))
@@ -251,7 +260,7 @@ static func _append_bands(out: PackedVector3Array, points: PackedVector2Array, h
 		var xs: Array = rows[y].keys()
 		xs.sort()
 		rows[y] = xs
-	var tris := _triangles(points)
+	var tris := _triangles(points, heights)
 	for p in tris:
 		if heights.has(p):
 			continue

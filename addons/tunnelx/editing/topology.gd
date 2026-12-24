@@ -100,7 +100,7 @@ static func _components(doc: Sketch, seed: Array[int]) -> Array:
 	return groups
 
 # Prefer a clicked vertex to an adjacent segment, as OnePath.ClosestPoint does.
-static func _split_hit(path: Sketch.OnePath, point: Vector2, tolerance: float) -> Dictionary:
+static func _split_hit(path: Sketch.OnePath, point: Vector2, tolerance: float, flatness := Sketch.OnePath._FLATNESS) -> Dictionary:
 	if path.style == "centreline":
 		return {}
 	var points := path.points
@@ -116,12 +116,18 @@ static func _split_hit(path: Sketch.OnePath, point: Vector2, tolerance: float) -
 			return {}
 		return {"point": points[vertex], "left": vertex, "right": vertex + 1}
 	var hit := {}
-	for i in range(1, points.size()):
-		var q := Geometry2D.get_closest_point_to_segment(point, points[i - 1], points[i])
+	var curve := path._curve(flatness)
+	var knot := 1
+	for i in range(1, curve.size()):
+		if curve.size() == points.size():
+			knot = i
+		elif i > path._ends[knot]:
+			knot += 1
+		var q := Geometry2D.get_closest_point_to_segment(point, curve[i - 1], curve[i])
 		var distance := point.distance_squared_to(q)
-		if distance < best and q != points[i - 1] and q != points[i]:
+		if distance < best:
 			best = distance
-			hit = {"point": q, "left": i, "right": i}
+			hit = {"point": q, "left": knot, "right": knot}
 	return hit
 
 func _split(doc: Sketch, id: int, hit: Dictionary, node: int) -> void:

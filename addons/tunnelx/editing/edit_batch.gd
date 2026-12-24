@@ -306,7 +306,7 @@ func _apply(batch: Dictionary, forward := true) -> bool:
 		# Labels, symbols and subset membership leave the face graph intact.
 		var path: Sketch.OnePath = _doc._paths_by_id[id]
 		var replacement := _path(id, current)
-		if path != replacement or old.style != current.style or old.z0 != current.z0 or old.z1 != current.z1 \
+		if path != replacement or old.style != current.style or old.splined != current.splined or old.z0 != current.z0 or old.z1 != current.z1 \
 				or old._area_signal != current._area_signal or old._z_relative != current._z_relative \
 				or old._frame_xml != current._frame_xml:
 			_doc._replace_path(path._index, replacement)

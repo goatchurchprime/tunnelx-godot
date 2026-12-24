@@ -98,7 +98,8 @@ func _append(parts: Array, transform: Transform2D, sketch: Dictionary, filled: b
 		var ink := [line] if filled else Geometry2D.offset_polyline(line, _width / 2, Geometry2D.JOIN_ROUND, Geometry2D.END_BUTT)
 		for strip in ink:
 			for face in trim.values():
-				var contours := Geometry2D.intersect_polygons(strip, face.points)
+				var outline: PackedVector2Array = face._plan_points if face is _Sketch.OneArea and face._plan_tolerance >= 0 else face.points
+				var contours := Geometry2D.intersect_polygons(strip, outline)
 				if contours.is_empty():
 					continue
 				if contours.size() == 1 and _add_ink(parts, contours[0]):

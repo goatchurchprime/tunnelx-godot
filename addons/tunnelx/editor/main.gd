@@ -19,6 +19,9 @@ var _detail_view := Rect2()
 var _editor_meshes := {}
 var _tints: Image
 var _draft: Draft
+var _draw_splined := false
+var _refine_delay := 0.0
+var _last_curve_error := 0.0
 var _split_hit := {}
 var _groups := []
 var _group_index := 0
@@ -163,6 +166,10 @@ func _ready() -> void:
 	%Thinner.pressed.connect(_stroke.bind(-1))
 	%Display.get_popup().id_pressed.connect(func(id):
 		_detail_preview(false)
+		if id == 10:
+			%Display.get_popup().toggle_item_checked(id)
+			_set_curve_tolerance(0.0 if %Display.get_popup().is_item_checked(id) else Sketch.OnePath._FLATNESS)
+			return
 		if id in [8, 9]:
 			%Display.get_popup().toggle_item_checked(id)
 			_subset_selection()
@@ -188,6 +195,7 @@ func _ready() -> void:
 	_sync_layers()
 	_set_not_dotted(false)
 	%LineStyle.item_selected.connect(_change_style)
+	%Spline.toggled.connect(_toggle_spline)
 	for i in range(1, 9):
 		%StyleButtons.get_child(i - 1).pressed.connect(_change_style.bind(i))
 	%Plan.get_parent().gui_input.connect(_inspect)
@@ -253,7 +261,7 @@ func _new_sketch() -> void:
 	_start_document(Sketch.new(), %sketches._untitled())
 	camera.plan()
 	camera.frame(AABB(Vector3(-10, 0, -10), Vector3(20, 0, 20)))
-	_select_style(5)
+	_change_style(5)
 	%Status.text = "Left click to draw   ·   Shift-click to finish"
 
 func _browse() -> void:
@@ -407,6 +415,8 @@ func _store_sketch(state: Dictionary) -> void:
 	state.tilt = camera.tilt
 	state.draft = _draft
 	state.line = %LineStyle.selected
+	state.draw_splined = _draw_splined
+	state.flatness = world._tolerance
 	state.directory = %img._directory
 	state.scan = %img._active
 	state.style = %PlanSymbols._styles._active
@@ -454,6 +464,13 @@ func _switch_sketch(row: TreeItem) -> void:
 	$Collaboration._activate(state)
 	_update_title()
 	_draft = state.get("draft")
+	_draw_splined = state.get("draw_splined", _style_spline(%LineStyle.selected) if %Motion.get_popup().is_item_checked(1) else _draw_splined)
+	world._tolerance = state.get("flatness", Sketch.OnePath._FLATNESS)
+	if %Display.get_popup().is_item_checked(10):
+		world._tolerance = 0.0
+	elif world._tolerance == 0.0:
+		world._tolerance = Sketch.OnePath._FLATNESS
+	_refine_delay = 0.0
 	if returning:
 		camera.focus = state.focus
 		camera.size = state.size
@@ -512,7 +529,7 @@ func _restore_layout(state: Dictionary) -> void:
 		symbols._bounds = state.layout.bounds
 		symbols._trimmed = state.layout.trimmed
 		symbols._laid_out = state.layout.counts
-		symbols.queue_redraw()
+		_reclip_symbols()
 
 func _refresh_document(tail_path: Sketch.OnePath = null) -> void:
 	%Coordinates._reset()
@@ -601,7 +618,7 @@ func _detail_preview(enabled: bool) -> void:
 	ink.set_shader_parameter("width_m", 0.0625 if enabled else %PlanNodes._width * 0.1)
 	if enabled:
 		world._rebuild(document, ["Paths", "Centreline"])
-		world.get_node("AreaFill").mesh = AreaFill._mesh(_areas, true)
+		world.get_node("AreaFill").mesh = AreaFill._mesh(_areas, true, document.paths, world._tolerance)
 	%InvisibleVisible.set_pressed_no_signal(not enabled)
 	%Display.get_popup().set_item_checked(2, not enabled)
 	world.get_node("Invisible").visible = not enabled
@@ -665,15 +682,18 @@ func _select_style(index: int) -> void:
 	for i in range(8):
 		%StyleButtons.get_child(i).set_pressed_no_signal(index == i + 1)
 
+func _reclip_symbols() -> void:
+	for id in %PlanSymbols._trimmed:
+		%PlanSymbols._reclip(id)
+	%PlanSymbols.queue_redraw()
+
 func _stroke(delta: int) -> void:
 	_detail_preview(false)
 	var ink: ShaderMaterial = world.get_node("Paths").material_override
 	var width := clampf(%PlanNodes._width * pow(2, delta), 0.01953125, 20.0)
 	%PlanNodes._width = width
 	%PlanSymbols._width = width
-	for id in %PlanSymbols._trimmed:
-		%PlanSymbols._reclip(id)
-	%PlanSymbols.queue_redraw()
+	_reclip_symbols()
 	_fill.set_shader_parameter("stroke_width", width)
 	%PlanNodes._rebuild_shapes()
 	_refresh_preview()
@@ -721,6 +741,35 @@ func _process(_delta: float) -> void:
 	if world._detail and _image_view() != _detail_view:
 		_detail_preview(false)
 
+	if not document or world._detail or world._tolerance == 0.0 or not is_visible_in_tree():
+		return
+	# A third of a pixel or a tenth of the base stroke. Only rebuild at
+	# discrete scales after zoom settles. Never change the document or Z.
+	var error := maxf(camera.size * 10.0 / (3.0 * %Plan.size.y), %PlanNodes._width * 0.1)
+	if error != _last_curve_error:
+		_last_curve_error = error
+		_refine_delay = 0.0
+	var tolerance := Sketch.OnePath._FLATNESS
+	# Retain the fine mesh on zoom-out until the stroke thickens again.
+	if error < tolerance or (world._tolerance < tolerance and %PlanNodes._width * 0.1 < tolerance):
+		tolerance *= 0.25
+	if tolerance == world._tolerance:
+		_refine_delay = 0.0
+		return
+	_refine_delay += _delta
+	if _refine_delay >= 0.15:
+		_set_curve_tolerance(tolerance)
+
+# Zero draws the authored segments. Keep the spline flag and history intact.
+func _set_curve_tolerance(tolerance: float) -> void:
+	_refine_delay = 0.0
+	world._tolerance = tolerance
+	_cancel_split()
+	world._rebuild(document, ["Paths", "Invisible", "Connective"])
+	_refresh_fills(true)
+	_reclip_symbols()
+	%Coordinates._reset()
+
 func _recolour() -> void:
 	if not _mask:
 		return
@@ -760,7 +809,7 @@ func _refresh_fills(new_only := false) -> void:
 		if new_only and face._colour != null:
 			continue
 		_colours._face(face, document.paths, _area_colour, %subs)
-	world.get_node("AreaFill").mesh = AreaFill._mesh(_areas)
+	world.get_node("AreaFill").mesh = AreaFill._mesh(_areas, false, document.paths, world._tolerance)
 	if _areas:
 		%AreaKey/Low.text = "%.1f m" % (_colours._low * 0.1)
 		%AreaKey/High.text = "%.1f m" % (_colours._high * 0.1)
@@ -811,7 +860,41 @@ func _clear_selection() -> void:
 	%PlanNodes._reset()
 	_publish_selection()
 
+func _sync_spline() -> void:
+	var count := 0
+	var curved := 0
+	for id in _selected:
+		var path := document.paths[id]
+		if path.style != "centreline":
+			count += 1
+			if path.splined:
+				curved += 1
+	%Spline.disabled = not _selected.is_empty() and count == 0
+	%Spline.set_pressed_no_signal(_draw_splined if _selected.is_empty() else curved > 0 and curved == count)
+
+func _toggle_spline(enabled: bool) -> void:
+	if _selected.is_empty():
+		_draw_splined = enabled
+		return
+	_commit_subtype()
+	var view := _begin_edit()
+	var layers := {}
+	for id in _selected:
+		var path := document.paths[id]
+		if path.style == "centreline" or path.splined == enabled:
+			continue
+		document._changed(path)
+		document._area_changes[path] = true
+		path.splined = enabled
+		layers[world._layer(path.style)] = true
+	if layers:
+		layers.merge(_repair_geometry())
+		world._rebuild(document, layers.keys())
+		%Coordinates._reset()
+		_commit_edit("Spline", view)
+
 func _publish_selection() -> void:
+	_sync_spline()
 	%Coordinates._last = Vector2.INF
 	%WriteText.disabled = _draft != null or _selected.size() != 1 \
 			or document.paths[_selected[0]].style != "connective"
@@ -954,7 +1037,10 @@ func _pick_area(pixel: Vector2) -> void:
 	for i in _areas.size():
 		var face: Sketch.OneArea = _areas[i]
 		# A hidden fill can still be picked for Add to Subset.
-		if face.bounds.has_point(point) and Geometry2D.is_point_in_polygon(point, face.points):
+		if not face.bounds.grow(Sketch.OnePath._FLATNESS).has_point(point):
+			continue
+		var outline := face._plan_points if face._plan_tolerance == world._tolerance else Areas._outline(document.paths, face.boundary, world._tolerance)
+		if Geometry2D.is_point_in_polygon(point, outline):
 			hits.append(i)
 	if hits:
 		_selected_area = hits[(hits.find(previous) + 1) % hits.size()]
@@ -983,7 +1069,7 @@ func _pick_path(pixel: Vector2, toggle: bool) -> void:
 		if not _visible_path(path):
 			continue
 		var radius: float = %PlanNodes._width * world.STYLES.get(path.style, world.STYLES.detail)[1] * 0.5
-		var points := path.points
+		var points := path._curve(world._tolerance)
 		for i in range(1, points.size()):
 			var nearest := Geometry2D.get_closest_point_to_segment(point, points[i - 1], points[i])
 			if point.distance_squared_to(nearest) <= (tolerance + radius) ** 2:
@@ -1041,6 +1127,7 @@ func _draw_click(point: Vector2, node: int, finish: bool, continuing: bool) -> v
 		if not path:
 			%Status.text = "Add another point before finishing this path."
 			return
+		path.splined = _draw_splined and path.style != "centreline"
 		if %Subset.get_popup().is_item_checked(3):
 			path._subsets = %subs._direct.duplicate()
 		var created: Array[int] = []
@@ -1324,24 +1411,32 @@ func _apply_label(id: int, label: Dictionary) -> void:
 		panel._open(id, path)
 	_edit_status()
 
+# Only explicit style choices reset S. Inspecting a path uses its stored flag.
+func _style_spline(index: int) -> bool:
+	return STYLES[index] not in ["connective", "centreline"]
+
 func _change_style(index: int) -> void:
 	_commit_subtype()
 	_select_style(index)
+	var defaults: bool = %Motion.get_popup().is_item_checked(1)
+	if defaults:
+		_draw_splined = _style_spline(index)
+	_sync_spline()
 	if _draft or _selected.is_empty():
 		return
 	var after := {}
 	for id in _selected:
 		var path := document.paths[id]
-		if path.style != STYLES[index]:
+		if path.style != STYLES[index] or (defaults and path.splined != _draw_splined):
 			after[id] = STYLES[index]
 	if after.is_empty():
 		return
 	var ids := _selected.duplicate()
 	var view := _begin_edit()
-	_apply_styles(after, ids)
+	_apply_styles(after, ids, defaults)
 	_commit_edit("Change path type", view)
 
-func _apply_styles(styles: Dictionary, ids: Array[int]) -> void:
+func _apply_styles(styles: Dictionary, ids: Array[int], defaults: bool) -> void:
 	_detail_preview(false)
 	var layers := {}
 	for id in styles:
@@ -1350,6 +1445,8 @@ func _apply_styles(styles: Dictionary, ids: Array[int]) -> void:
 		document._area_changes[path] = true
 		document._changed(path)
 		path.style = styles[id]
+		if defaults:
+			path.splined = _draw_splined
 		layers[world._layer(path.style)] = true
 	if layers.has("Connective"):
 		%img._index(document)
@@ -1476,7 +1573,7 @@ func _press_split(pixel: Vector2) -> void:
 	if _selected.size() != 1:
 		%Status.text = "Right-click one path before splitting it."
 		return
-	_split_hit = Topology._split_hit(document.paths[_selected[0]], _point(pixel), 50.0 * camera.size / %Plan.size.y)
+	_split_hit = Topology._split_hit(document.paths[_selected[0]], _point(pixel), 50.0 * camera.size / %Plan.size.y, world._tolerance)
 	if _split_hit.is_empty():
 		%Status.text = "Split inside a non-centreline path, within five pixels."
 		return

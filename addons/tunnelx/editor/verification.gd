@@ -22,6 +22,7 @@ func _check(doc: Sketch, check_z: bool, check_areas: bool) -> String:
 		p.start = original.start
 		p.finish = original.finish
 		p.style = original.style
+		p.splined = original.splined
 		p.points = original.points
 		p._area_signal = original._area_signal
 		p._z_relative = original._z_relative

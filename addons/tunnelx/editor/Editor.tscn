@@ -155,7 +155,7 @@ popup/item_1/id = 1
 unique_name_in_owner = true
 layout_mode = 2
 text = "Display"
-item_count = 10
+item_count = 11
 popup/item_0/text = "Centreline"
 popup/item_0/checkable = 1
 popup/item_0/id = 0
@@ -190,15 +190,22 @@ popup/item_8/checked = true
 popup/item_9/text = "Inverse Subset"
 popup/item_9/id = 9
 popup/item_9/checkable = 1
+popup/item_10/text = "Hide Splines"
+popup/item_10/id = 10
+popup/item_10/checkable = 1
 
 [node name="Motion" type="MenuButton" parent="Menus" unique_id=866872541]
 unique_name_in_owner = true
 layout_mode = 2
 text = "Motion"
-item_count = 1
+item_count = 2
 popup/item_0/text = "Shear Warp"
 popup/item_0/checkable = 1
 popup/item_0/id = 0
+popup/item_1/text = "Splines Default"
+popup/item_1/id = 1
+popup/item_1/checkable = 1
+popup/item_1/checked = true
 
 [node name="Action" type="MenuButton" parent="Menus" unique_id=864053838]
 unique_name_in_owner = true
@@ -485,10 +492,9 @@ text = "F"
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
-tooltip_text = "Splines disabled during editing development"
-disabled = true
+tooltip_text = "Spline selected paths, or finish new paths as curves. Drafts stay straight."
 toggle_mode = true
-text = "s"
+text = "S"
 
 [node name="PathCommands" type="HBoxContainer" parent="Workspace/SidePanel/SketchLineStyle" unique_id=1538986403]
 layout_mode = 2
