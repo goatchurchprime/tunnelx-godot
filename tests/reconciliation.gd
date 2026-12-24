@@ -153,6 +153,8 @@ func _run() -> void:
 	scene = load("res://tests/TwoEditors.tscn").instantiate()
 	root.add_child(scene)
 	scene.get_node("Delay").stop()
+	scene._join.get_node("Form/Buttons/Connect").pressed.emit()
+	assert(scene._current().guest and scene._current().guest._log.is_empty())
 	await process_frame
 	await process_frame
 	assert(await _layout_stable())
@@ -162,8 +164,8 @@ func _run() -> void:
 	assert(not tabs.get_tab_bar().get_offset_buttons_visible())
 	assert(monitor.get_index() == scene._editors[0].get_node("%files").get_index() + 1)
 	tabs.current_tab = monitor.get_index()
-	session = scene._host
-	guest = scene._guest
+	session = scene._current().host
+	guest = scene._current().guest
 	var a = scene._editors[0]
 	var b = scene._editors[1]
 	assert(monitor.visible and not b.get_node("%TransferMonitor").visible)
@@ -508,14 +510,14 @@ func _crossing(a, b, left, right) -> void:
 	var sent: int = right._sent
 	var first := _draw(b, Vector2(910, 20), Vector2(920, 30))
 	scene._tick()
-	assert(right._sent > sent and left._replayed == sent and scene._to_host.size() == 1)
+	assert(right._sent > sent and left._replayed == sent and scene._current().to_host.size() == 1)
 	scene._tick()
-	assert(session._doc._paths_by_id.has(first._path_id) and scene._to_guest.size() == 1)
-	assert(bytes_to_var(scene._to_guest.front().bytes).processed == base + 1)
+	assert(session._doc._paths_by_id.has(first._path_id) and scene._current().to_guest.size() == 1)
+	assert(bytes_to_var(scene._current().to_guest.front().bytes).processed == base + 1)
 	# The second request is already sent when the first reply arrives.
 	var second := _draw(b, Vector2(930, 20), Vector2(940, 30))
 	scene._tick()
-	assert(guest._sent_count == 2 and scene._to_host and scene._to_guest)
+	assert(guest._sent_count == 2 and scene._current().to_host and scene._current().to_guest)
 	scene._tick()
 	assert(guest._processed == base + 1 and guest._sent_count == 1)
 	assert(guest._pending.size() == 1 and guest._doc._paths_by_id.has(second._path_id))
@@ -550,7 +552,7 @@ func _crossing(a, b, left, right) -> void:
 	requests.select(0)
 	b._back()
 	scene._tick()
-	assert(scene._to_host.size() == 2 and guest._sent_count == 2)
+	assert(scene._current().to_host.size() == 2 and guest._sent_count == 2)
 	for i in 2:
 		scene._tick()
 	assert(guest._processed == base + 6 and not session._doc._paths_by_id.has(undone._path_id))
@@ -563,9 +565,9 @@ func _crossing(a, b, left, right) -> void:
 	replies.select(0)
 	_draw(a, Vector2(1010, 20), Vector2(1020, 30))
 	scene._tick()
-	assert(scene._to_guest.size() == 3 and guest._sent_count == 2)
+	assert(scene._current().to_guest.size() == 3 and guest._sent_count == 2)
 	for i in 4:
 		scene._tick()
-	assert(_check() and not scene._to_host and not scene._to_guest)
+	assert(_check() and not scene._current().to_host and not scene._current().to_guest)
 	assert(left._sent == right._replayed and right._sent == left._replayed)
 	print("Crossing messages passed through guest request ", guest._processed)

@@ -39,9 +39,11 @@ func _run() -> void:
 	var scene = load("res://tests/TwoEditors.tscn").instantiate()
 	root.add_child(scene)
 	scene.get_node("Delay").stop()
+	scene._join.get_node("Form/Buttons/Connect").pressed.emit()
+	assert(scene._current().guest and scene._current().guest._log.is_empty())
 	await process_frame
-	var session = scene._host
-	var guest = scene._guest
+	var session = scene._current().host
+	var guest = scene._current().guest
 	var sender = scene._editors[1]
 	var outbox = sender.get_node("%TransferMonitor")
 	var inbox = scene._editors[0].get_node("%TransferMonitor")
