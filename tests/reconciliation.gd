@@ -66,11 +66,32 @@ func _blocks() -> bool:
 			used[path._path_id] = true
 	return docs[0].paths[-1]._path_id == 2049 and docs[1].paths[-1]._path_id == 3073
 
+func _layout_stable() -> bool:
+	for control in scene.get_node("Server").get_children():
+		if control.get_theme_color("font_color").get_luminance() > 0.2:
+			return false
+	for editor in scene._editors:
+		var panel := editor.get_node("Workspace/SidePanel") as Control
+		var drawing := editor.get_node("Workspace/Drawing") as Control
+		var initial := panel.get_global_rect()
+		var plan := drawing.get_global_rect()
+		var coords := editor.get_node("%Coordinates") as Label
+		for value in ["X 411221.56   Y 5282009.50   Z 1583.78 m   Centreline", "X 0.00   Y 0.00   Z —", ""]:
+			coords.text = value
+			await process_frame
+			await process_frame
+			if initial != panel.get_global_rect() or plan != drawing.get_global_rect():
+				return false
+	return true
+
 func _run() -> void:
+	root.size = Vector2i(1280, 800)
 	assert(_blocks())
 	scene = load("res://tests/TwoEditors.tscn").instantiate()
 	root.add_child(scene)
 	await process_frame
+	await process_frame
+	assert(await _layout_stable())
 	scene.get_node("Server/Hold").button_pressed = true
 	session = scene._session
 	var a = scene._editors[0]

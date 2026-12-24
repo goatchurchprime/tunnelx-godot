@@ -23,6 +23,8 @@ func _ready() -> void:
 	var copies := []
 	for i in _editors.size():
 		var editor = _editors[i]
+		editor.get_viewport().size_changed.connect(_fit_footer.bind(editor))
+		_fit_footer(editor)
 		var doc := Reader.new().read(filename)
 		# No save destination on experimental copies.
 		editor._start_document(doc, "Player %d  ·  %s" % [i + 1, filename.get_file()])
@@ -36,6 +38,17 @@ func _ready() -> void:
 	$Server/Deliver.pressed.connect(_deliver)
 	$Delay.timeout.connect(_tick)
 	_status()
+
+# A changing minimum width recentres the whole editor in its SubViewport.
+# Give the readout a share of the available space in narrow panes instead.
+func _fit_footer(editor) -> void:
+	var narrow: bool = editor.get_viewport().size.x < 1200
+	editor.get_node("Footer/Hints").visible = not narrow
+	var coords: Label = editor.get_node("%Coordinates")
+	coords.clip_text = narrow
+	coords.size_flags_horizontal = Control.SIZE_EXPAND_FILL if narrow else Control.SIZE_FILL
+	coords.size_flags_stretch_ratio = 2.5
+	coords.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 
 func _submit(player: int) -> void:
 	var current: int = _editors[player]._history.get_current_action()
