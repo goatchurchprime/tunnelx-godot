@@ -3,12 +3,26 @@ extends HBoxContainer
 const Peer = preload("lamport_peer.gd")
 const Reader = preload("../addons/tunnelx/xml/reader.gd")
 const COLOURS := [Color("195b9b"), Color("116856"), Color("873977")]
-var _peers: Array[Peer] = []
+# The index in _routes is the simulator's sketch address. Even two copies
+# of the same XML have distinct timelines and six independent queues.
+class Drawing:
+	var source: String
+	var base: PackedByteArray
+	var peers: Array[Peer] = [null, null, null]
+	var cursor := [-1, -1, -1]
+	var queues := [[], [], [], [], [], []]
+
+var _routes: Array[Drawing] = []
+var _by_doc := {}
+var _joined := [true, false, false]
+var _forms := []
+var _paths := [[], [], []]
+var _seen := [null, null, null]
+var _peers: Array[Peer] = [null, null, null]
 var _editors := []
 var _panels := []
 var _lines := []
 var _links := []
-var _cursor := [-1, -1, -1]
 var _tick_number := 0
 
 func _ready() -> void:
@@ -18,30 +32,201 @@ func _ready() -> void:
 	for i in 3:
 		var pane := get_child(i)
 		var editor = pane.get_node("Container/View/Editor")
-		var doc := Reader.new().read(source)
-		if not doc:
-			push_error("Cannot load " + source)
-			process_mode = Node.PROCESS_MODE_DISABLED
-			return
-		editor._start_document(doc, source.get_file())
-		editor.camera.plan()
-		editor._fit()
-		var peer := Peer.new(doc, i)
-		if peer._error or (i and peer._hello() != _peers[0]._hello()):
-			push_error("Invalid or mismatched drawing")
-			process_mode = Node.PROCESS_MODE_DISABLED
-			return
-		peer._ready_for_edits = true
-		_peers.append(peer)
 		_editors.append(editor)
-		editor._shared_history = peer
-		editor._history.version_changed.connect(_capture.bind(i))
+		pane.get_node("Container").visible = _joined[i]
+		pane.get_node("Join").visible = not _joined[i]
+		_forms.append(pane.get_node("Join/Form"))
+		if not _joined[i]:
+			editor.process_mode = Node.PROCESS_MODE_DISABLED
+			_setup_form(i)
+		# Keep the active menus accessible even at three panes in 1280 px.
+		editor.get_node("Menus/Elevation").hide()
+		editor.get_node("Menus/Help").hide()
+		editor.get_viewport().size_changed.connect(_size_menus.bind(editor))
+		_size_menus(editor)
 		editor.get_node("Footer/Hints").hide()
 		editor.get_node("%Coordinates").clip_text = true
 		editor.get_node("%Coordinates").size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_setup_links(pane, i)
 		_setup_timeline(pane, editor, i)
+		editor.get_node("%OpenSketches").child_entered_tree.connect(_opened.bind(i), CONNECT_DEFERRED)
+	var doc := Reader.new().read(source)
+	if not doc:
+		push_error("Cannot load " + source)
+		process_mode = Node.PROCESS_MODE_DISABLED
+		return
+	_editors[0]._start_document(doc, source.get_file())
+	_editors[0].camera.plan()
+	_fit_pane(_editors[0])
+	_register(0, doc, source, _editors[0]._history)
+	_editors[0].get_node("%Panels").current_tab = _panels[0].get_index()
 	$Delay.timeout.connect(_tick)
+
+func _size_menus(editor) -> void:
+	var narrow: bool = editor.get_viewport().size.x < 470
+	for item in editor.get_node("Menus").get_children():
+		if item is MenuButton:
+			if narrow:
+				item.add_theme_font_size_override("font_size", 11)
+			else:
+				item.remove_theme_font_size_override("font_size")
+
+func _fit_pane(editor) -> void:
+	# The hidden join panes do not have their final viewport size yet.
+	var doc = editor.document
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if is_instance_valid(editor) and editor.document == doc:
+		editor._fit()
+
+func _setup_form(i: int) -> void:
+	var form = _forms[i]
+	var list: OptionButton = form.get_node("Sketch")
+	var field: LineEdit = form.get_node("Path")
+	form.get_node("Buttons/Connect").text = "Join as P%d" % (i + 1)
+	list.item_selected.connect(func(k): field.text = _paths[i][k])
+	field.text_changed.connect(func(value): _paths[i][list.selected] = value)
+	form.get_node("Buttons/Original").pressed.connect(func():
+		_paths[i][list.selected] = _routes[list.selected].source
+		field.text = _paths[i][list.selected])
+	form.get_node("Buttons/Connect").pressed.connect(_join.bind(i))
+
+func _register(i: int, doc, source: String, history: UndoRedo) -> void:
+	var route := Drawing.new()
+	route.source = source
+	var peer := Peer.new(doc, i)
+	if peer._error:
+		_editors[i].get_node("%Status").text = peer._error
+		return
+	route.base = peer._hello()
+	_routes.append(route)
+	_bind(route, peer, history)
+	for j in 3:
+		if not _joined[j]:
+			var form = _forms[j]
+			_paths[j].append(source)
+			var list: OptionButton = form.get_node("Sketch")
+			list.add_item(source.get_file())
+			list.select(_routes.size() - 1)
+			form.get_node("Path").text = source
+			form.get_node("Title").text = "Join %d open sketch%s" % [_routes.size(), "" if _routes.size() == 1 else "es"]
+		elif j != i:
+			_mirror(route, j)
+
+func _opened(sketch, i: int) -> void:
+	var state: Dictionary = sketch._state
+	if _by_doc.has(state.doc) or not state.file or state.doc._source.is_empty():
+		return
+	_register(i, state.doc, state.file, state.history)
+
+func _bind(route: Drawing, peer: Peer, history: UndoRedo) -> void:
+	var i := peer._player
+	route.peers[i] = peer
+	_by_doc[peer._doc] = route
+	peer._ready_for_edits = true
+	history.version_changed.connect(_capture.bind(route, i, history))
+	if _editors[i].document == peer._doc:
+		_activate(i)
+
+func _activate(i: int) -> void:
+	var editor = _editors[i]
+	_seen[i] = editor.document
+	var route: Drawing = _by_doc.get(editor.document)
+	var peer: Peer = route.peers[i] if route else null
+	_peers[i] = peer
+	editor._shared_history = peer
+	if peer:
+		peer._shared = _panels[i].get_node("Controls/Shared").button_pressed
+	editor._update_history_buttons()
+	_monitor(i)
+
+func _load_peer(route: Drawing, i: int, source: String) -> Peer:
+	var file: Dictionary = await _editors[i].get_node("%TunnelXFilesystem").fetch(source)
+	if file.error != OK:
+		return null
+	var doc := Reader.new().read(file.path)
+	if not doc:
+		return null
+	Peer.Batch.Elevation.derive(doc)
+	Peer.Batch.Areas._derive(doc)
+	var peer := Peer.new(doc, i)
+	if not peer._connect_base(route.base):
+		return null
+	return peer
+
+func _mirror(route: Drawing, i: int) -> void:
+	var peer := await _load_peer(route, i, route.source)
+	if not peer:
+		_editors[i].get_node("%Status").text = "Missing or different XML: " + route.source
+		return
+	_install(route, peer, route.source, true)
+
+func _install(route: Drawing, peer: Peer, source: String, active: bool) -> void:
+	var i := peer._player
+	var editor = _editors[i]
+	var row: TreeItem = editor.get_node("%sketches")._add(peer._doc, source.get_file())
+	var state: Dictionary = row.get_metadata(0)
+	state.source = source
+	# Startup copies, like P1’s, must use Save As for their first write.
+	state.file = "" if route == _routes[0] else source
+	state.directory = source.get_base_dir()
+	row.set_text(0, state.title)
+	row.set_tooltip_text(0, source)
+	_bind(route, peer, state.history)
+	if active:
+		editor._switch_sketch(row)
+		editor.camera.plan()
+		_fit_pane(editor)
+		editor._list_images()
+		_activate(i)
+
+# Load every candidate first. If any base fails, leave all queues intact.
+# No awaits between taking the released packets and enabling live delivery.
+func _join(i: int) -> void:
+	var form = _forms[i]
+	var button: Button = form.get_node("Buttons/Connect")
+	if _joined[i] or button.disabled:
+		return
+	button.disabled = true
+	var candidates: Array[Peer] = []
+	var paths: Array = []
+	while candidates.size() < _routes.size():
+		var k := candidates.size()
+		var path: String = _paths[i][k]
+		paths.append(path)
+		var candidate := await _load_peer(_routes[k], i, path)
+		if not candidate:
+			form.get_node("Sketch").select(k)
+			form.get_node("Path").text = path
+			form.get_node("Info").text = "Missing or different starting XML. Choose the original file and retry."
+			button.disabled = false
+			return
+		candidates.append(candidate)
+	_send()
+	for k in _routes.size():
+		var packets: Array[PackedByteArray] = []
+		for l in _links.size():
+			if _links[l].receiver == i:
+				for envelope in _routes[k].queues[l]:
+					packets.append(envelope.packet)
+		candidates[k]._receive(packets)
+		if candidates[k]._error:
+			form.get_node("Info").text = candidates[k]._error
+			button.disabled = false
+			return
+	var selected: int = form.get_node("Sketch").selected
+	for k in _routes.size():
+		for l in _links.size():
+			if _links[l].receiver == i:
+				_routes[k].queues[l].clear()
+		candidates[k]._redisplay = false
+		_install(_routes[k], candidates[k], paths[k], k == selected)
+	_joined[i] = true
+	get_child(i).get_node("Join").hide()
+	get_child(i).get_node("Container").show()
+	_editors[i].process_mode = Node.PROCESS_MODE_INHERIT
+	_editors[i].get_node("%Panels").current_tab = _panels[i].get_index()
+	_display(i)
 
 func _setup_links(pane, i: int) -> void:
 	var bar := pane.get_node("Links") as HBoxContainer
@@ -58,7 +243,7 @@ func _setup_links(pane, i: int) -> void:
 		bar.get_node("First" if first else "Second").text = "→ P%d" % (j + 1)
 		var delay := a if first else b
 		delay.select(_links.size() + 1)
-		_links.append({"sender": i, "receiver": j, "delay": delay, "queue": []})
+		_links.append({"sender": i, "receiver": j, "delay": delay})
 		first = false
 
 func _setup_timeline(pane, editor, i: int) -> void:
@@ -76,18 +261,21 @@ func _setup_timeline(pane, editor, i: int) -> void:
 		rows.set_column_title(col, ["Time / Peer", "Action", "Result"][col])
 		rows.set_column_custom_minimum_width(col, [82, 100, 100][col])
 	panel.get_node("Controls/Shared").toggled.connect(func(enabled):
-		_peers[i]._shared = enabled
+		if _peers[i]:
+			_peers[i]._shared = enabled
 		editor._update_history_buttons()
 		_display(i))
-	panel.visibility_changed.connect(func():
-		if panel.is_visible_in_tree():
-			var active: bool = editor.document == _peers[i]._doc
-			line.visible = active
-			panel.get_node("Controls").visible = active
-			for path in ["Bar", "Body", "Targets", "Summary"]:
-				panel.get_node(path).hide()
-			_display(i))
-	editor.get_node("%Panels").current_tab = panel.get_index()
+	panel.visibility_changed.connect(_monitor.bind(i))
+
+func _monitor(i: int) -> void:
+	var panel = _panels[i]
+	if not panel.is_visible_in_tree():
+		return
+	var active: bool = _peers[i] != null and _editors[i].document == _peers[i]._doc
+	_lines[i].visible = active
+	panel.get_node("Controls").visible = active
+	for path in ["Bar", "Body", "Targets", "Summary"]:
+		panel.get_node(path).hide()
 	_display(i)
 
 func _display(i: int) -> void:
@@ -118,47 +306,64 @@ func _display(i: int) -> void:
 
 func _stats(i: int) -> void:
 	var count := 0
-	for link in _links:
-		if link.sender == i:
-			count += link.queue.size()
-	_lines[i].get_node("Stats").text = "Clock %d   ·   %d held   ·   %d in flight" % [
-		_peers[i]._clock, _peers[i]._outbox.size(), count]
+	var waiting := 0
+	var route: Drawing = _by_doc[_peers[i]._doc]
+	for l in _links.size():
+		if _links[l].sender == i:
+			if route.peers[_links[l].receiver]:
+				count += route.queues[l].size()
+			else:
+				waiting += route.queues[l].size()
+	_lines[i].get_node("Stats").text = "Clock %d · %d held · %d in flight · %d for join" % [
+		_peers[i]._clock, _peers[i]._outbox.size(), count, waiting]
 
-func _capture(i: int) -> void:
-	var history: UndoRedo = _editors[i]._history
+func _capture(route: Drawing, i: int, history: UndoRedo) -> void:
+	var peer := route.peers[i]
 	var current := history.get_current_action()
 	var fresh := history.is_committing_action()
-	_peers[i]._label = history.get_current_action_name() if fresh else ("Undo" if current < _cursor[i] else "Redo")
-	_peers[i]._submit(maxi(current, _cursor[i]), fresh)
-	_cursor[i] = current
+	peer._label = history.get_current_action_name() if fresh else ("Undo" if current < route.cursor[i] else "Redo")
+	peer._submit(maxi(current, route.cursor[i]), fresh)
+	route.cursor[i] = current
 	_editors[i]._update_history_buttons()
 	_display(i)
 
 func _process(_delta: float) -> void:
-	for i in _peers.size():
-		if _peers[i]._redisplay:
+	for i in 3:
+		if _seen[i] != _editors[i].document:
+			_activate(i)
+		if _peers[i] and _peers[i]._redisplay:
 			_refresh(i)
+
+func _send() -> void:
+	for route in _routes:
+		for i in 3:
+			var peer := route.peers[i]
+			if not peer or not peer._outbox or _panels[i].get_node("Controls/Hold").button_pressed:
+				continue
+			for l in _links.size():
+				var link: Dictionary = _links[l]
+				if link.sender == i:
+					for packet in peer._outbox:
+						route.queues[l].append({"due": _tick_number + link.delay.selected, "packet": packet.duplicate()})
+			peer._outbox.clear()
 
 func _tick() -> void:
 	_tick_number += 1
-	for i in 3:
-		if _panels[i].get_node("Controls/Hold").button_pressed:
-			continue
-		for packet in _peers[i]._outbox:
-			for link in _links:
-				if link.sender == i:
-					link.queue.append({"due": _tick_number + link.delay.selected, "packet": packet.duplicate()})
-		_peers[i]._outbox.clear()
+	_send()
 	for i in 3:
 		var editor = _editors[i]
+		if _seen[i] != editor.document:
+			_activate(i)
 		var peer := _peers[i]
-		if editor.document != peer._doc or editor._draft:
+		if not peer or editor._draft:
 			continue
+		var route: Drawing = _by_doc[peer._doc]
 		var inbox: Array[PackedByteArray] = []
-		for link in _links:
-			if link.receiver == i:
-				while link.queue and link.queue.front().due <= _tick_number:
-					inbox.append(link.queue.pop_front().packet)
+		for l in _links.size():
+			if _links[l].receiver == i:
+				var queue: Array = route.queues[l]
+				while queue and queue.front().due <= _tick_number:
+					inbox.append(queue.pop_front().packet)
 		if inbox:
 			editor._commit_subtype()
 			peer._receive(inbox)
@@ -177,7 +382,7 @@ func _refresh(i: int) -> void:
 	editor._history.set_block_signals(true)
 	editor._history.clear_history()
 	editor._history.set_block_signals(false)
-	_cursor[i] = -1
+	_by_doc[peer._doc].cursor[i] = -1
 	editor._saved_version = -1
 	editor._previous_version = editor._history.get_version()
 	editor._update_title()

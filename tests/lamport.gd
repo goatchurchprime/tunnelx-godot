@@ -3,8 +3,8 @@ extends "reconciliation.gd"
 func _drain() -> void:
 	for tick in 8:
 		scene._tick()
-	for link in scene._links:
-		assert(link.queue.is_empty())
+	for queue in scene._by_doc[scene._peers[0]._doc].queues:
+		assert(queue.is_empty())
 	for peer in scene._peers:
 		assert(not peer._error and not peer._outbox)
 		assert(peer._timeline == scene._peers[0]._timeline)
@@ -20,6 +20,8 @@ func _run() -> void:
 	scene = load("res://tests/ThreeEditors.tscn").instantiate()
 	root.add_child(scene)
 	scene.get_node("Delay").stop()
+	scene._join(1)
+	scene._join(2)
 	await process_frame
 	var a = scene._editors[0]
 	var b = scene._editors[1]
@@ -31,7 +33,7 @@ func _run() -> void:
 	var second := _draw(b, Vector2(31, 20), Vector2(41, 52))
 	_draw(c, Vector2(85, 44), Vector2(113, 71))
 	scene._tick()
-	assert(scene._links.all(func(link): return link.queue.size() == 1))
+	assert(scene._routes[0].queues.all(func(queue): return queue.size() == 1))
 	_drain()
 	assert(a.document.paths[n]._path_id == first._path_id and a.document.paths[n + 1]._path_id == second._path_id)
 
