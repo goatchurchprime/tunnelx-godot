@@ -100,7 +100,7 @@ func _run() -> void:
 	var b = scene._editors[1]
 	var master: Sketch = session._server._doc
 	var n := master.paths.size()
-	assert(a.document != b.document and a.document != master and b.document != master)
+	assert(a.document == master and b.document != master and session._peers[0] == session._server)
 	assert(_check())
 	var p := _draw(a, Vector2(10, 30), Vector2(30, 40))
 	var q := _draw(b, Vector2(50, 70), Vector2(60, 80))
@@ -108,17 +108,19 @@ func _run() -> void:
 	assert(p.start >> 32 == 1 and q.start >> 32 == 2)
 	assert(p._path_id == (1 << 32) + 1 and q._path_id == (2 << 32) + 1)
 	var r := _draw(b, q.points[-1], Vector2(90, 90), q.finish)
-	assert(master.paths.size() == n and session._pending.size() == 3)
+	assert(master.paths.size() == n + 1 and session._pending.size() == 3)
+	assert(session._log.size() == 1 and session._views[1]._revision == 0)
 	assert(monitor._rows.get_root().get_child_count() == 3)
 	assert(monitor._rows.get_selected().get_text(3) == "Pending")
 	var submitted := 0
 	for proposal in session._pending:
-		submitted += proposal.packet.size()
+		if proposal.player != 0:
+			submitted += proposal.packet.size()
 	scene.get_node("Server/Deliver").pressed.emit()
 	assert(_check())
 	assert(session._log.size() == 3)
 	assert(monitor._sent == submitted and monitor._queued.is_empty())
-	assert(monitor._replayed == 2 * submitted - session._log[0].size)
+	assert(monitor._replayed == submitted + session._log[0].size)
 	assert(monitor._rows.get_root().get_child_count() == 3)
 	monitor._rows.get_root().get_first_child().select(0)
 	assert("Added path P1:1" in monitor._details.text)
@@ -142,12 +144,12 @@ func _run() -> void:
 	monitor.get_node("Bar/Follow").button_pressed = true
 	assert(monitor._rows.get_root().get_child_count() == 5)
 	monitor.get_node("Bar/Traffic").button_pressed = true
-	# Both submit against the same before value. First wins exactly once.
+	# P2's pending deletion loses to a local host edit, even when
+	# P2 clicked first. A different stroke still applies.
+	b._selected.assign([n])
+	b._delete_selected()
+	_reflect(a, n)
 	_reflect(b, n)
-	a._selected.assign([n])
-	a._delete_selected()
-	# A different stroke queued behind the rejected delete still applies.
-	_reflect(a, n + 1)
 	scene._deliver()
 	assert(_check())
 	assert(session._log.size() == 7 and session._rejected == 1)
@@ -168,7 +170,7 @@ func _run() -> void:
 	assert(master.paths[n].start == left.finish)
 	# The pre-delivery undo went onto redo, not the player's undo stack.
 	assert(a._shared_history._target(true) == 8 and session._log[8].reverses == 7)
-	assert(a._shared_history._target(false) == 6)
+	assert(a._shared_history._target(false) == 5)
 	scene.get_node("Server/Hold").button_pressed = true
 	# Both draw independently and retain their IDs. A later append makes B's stroke non-terminal.
 	var first := _draw(a, Vector2(240, 230), Vector2(300, 300))
@@ -186,10 +188,18 @@ func _run() -> void:
 	scene._deliver()
 	assert(_check() and not master._paths_by_id.has(id))
 	assert(master._paths_by_id.has(first._path_id) and master._paths_by_id.has(extra._path_id))
+	# B's stroke now precedes A's extra stroke. Keep this correction in
+	# both directions without modifying the original end-of-drawing anchor.
+	var undo_index: int = session._log.size() - 1
+	var initial: int = session._log[undo_index].root
+	assert(session._history_batch(initial).after.order[id] == 0)
+	assert(session._history_batch(undo_index).before.order[id] == extra._path_id)
 	_key(b, true)
 	scene._deliver()
 	assert(_check() and Writer._encode(master) == saved)
 	assert(master._paths_by_id[id].start == endpoint)
+	assert(session._history_batch(undo_index + 1).after.order[id] == extra._path_id)
+	assert(session._history_batch(initial).after.order[id] == 0)
 	# A remote change invalidates undo. Refusal must leave the stroke and
 	# history intact, including the ability to retry once A undoes Reflect.
 	_reflect(a, master._paths_by_id[id]._index)
@@ -293,7 +303,7 @@ func _run() -> void:
 		assert(master.heights.get(node) == reopened.heights.get(mapping.get(node, node)))
 	assert("Saved file" not in reopened.paths[-1]._label.text and "Saved file" in master.paths[-1]._label.text)
 	print("Shared undo, redo, fresh branch and compact save passed. Highest XML node ", reopened.positions.keys().max())
-	for doc in [master, a.document, b.document]:
+	for doc in [a.document, b.document]:
 		var check := Verify.new()
 		print(check._check(doc, true, true))
 		assert(check._issues.is_empty())
@@ -316,19 +326,32 @@ func _run() -> void:
 	assert(left_panel.get_node("Bar/History").button_pressed)
 	var previous_rejections: int = session._rejected
 	var initial_xml := Writer._encode(master)
-	_reflect(b, n)
-	b._back()
-	a._selected.assign([n])
-	a._delete_selected()
+	_reflect(a, n)
+	a._back()
+	b._selected.assign([n])
+	b._delete_selected()
 	var deletion: Dictionary = bytes_to_var(session._pending[-1].packet)
 	assert(deletion.ids.size() == 1 and not deletion.after.paths and not deletion.has("before"))
 	scene._deliver()
 	assert(_check() and session._rejected == previous_rejections + 1 and Writer._encode(master) == initial_xml)
 	assert(session._decisions[-1] == "Intervening edit")
-	assert(left_panel._sent == var_to_bytes(deletion).size() and left_panel._replayed == session._log[-2].size + session._log[-1].size)
-	assert(right_panel._sent > 0 and not right_panel._replayed and not monitor._traffic)
+	assert(left_panel._replayed == var_to_bytes(deletion).size() and left_panel._sent == session._log[-2].size + session._log[-1].size)
+	assert(right_panel._sent == left_panel._replayed and right_panel._replayed == left_panel._sent and not monitor._traffic)
 	for editor in [a, b]:
 		editor.get_node("%Update").get_popup().id_pressed.emit(6)
 	assert(not left_panel.is_processing() and not right_panel.is_processing() and not left_panel._traffic and not right_panel._traffic)
+	# Deleting a different path still conflicts when another player
+	# has just made an attachment to the endpoint being removed.
+	var isolated := _draw(a, Vector2(700, 710), Vector2(800, 850))
+	scene._deliver()
+	var joint := isolated.finish
+	_draw(a, master.positions[joint], Vector2(820, 900), joint)
+	b._selected.assign([b.document._paths_by_id[isolated._path_id]._index])
+	b._delete_selected()
+	scene._deliver()
+	assert(_check() and session._rejected == previous_rejections + 2)
+	assert(master._paths_by_id.has(isolated._path_id))
+	for entry in session._log:
+		assert(entry.has("packet") == (entry.reverses < 0))
 	print("Two-editor reconciliation passed")
 	quit()

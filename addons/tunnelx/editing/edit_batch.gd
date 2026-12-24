@@ -234,7 +234,19 @@ func _consistent(before: Dictionary, after: Dictionary, endpoints: Dictionary) -
 			return false
 	return true
 
+# Standalone replay is one delivery. Reconciliation applies all its
+# rollbacks and accepted edits first, then finishes each changed sketch.
 func _replay(batch: Dictionary, forward := true) -> bool:
+	if not _apply(batch, forward):
+		return false
+	_finish_geometry()
+	return true
+
+func _finish_geometry() -> void:
+	if _doc._area_changes:
+		Areas._repair(_doc, Elevation._repair(_doc))
+
+func _apply(batch: Dictionary, forward := true) -> bool:
 	if batch.base != _base or _doc._dirty_paths or _doc.offset != _origin:
 		return false
 	var before: Dictionary = batch.before if forward else batch.after
@@ -316,7 +328,5 @@ func _replay(batch: Dictionary, forward := true) -> bool:
 	if after.has("origin"):
 		_doc.offset = after.origin.duplicate()
 		_origin = _doc.offset.duplicate()
-	if _doc._area_changes:
-		Areas._repair(_doc, Elevation._repair(_doc))
 	_remember(before, after)
 	return true

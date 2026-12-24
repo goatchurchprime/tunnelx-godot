@@ -2,7 +2,6 @@ extends VBoxContainer
 
 const Session = preload("../addons/tunnelx/editing/reconciliation.gd")
 const Reader = preload("../addons/tunnelx/xml/reader.gd")
-const Batch = preload("../addons/tunnelx/editing/edit_batch.gd")
 
 @onready var _editors := [$Players/Left/View/Editor, $Players/Right/View/Editor]
 @onready var _monitors := [$Monitor]
@@ -15,24 +14,21 @@ func _ready() -> void:
 	var filename := fish if FileAccess.file_exists(fish) else "res://tests/network.xml"
 	if args:
 		filename = args[0]
-	var master := Reader.new().read(filename)
-	if not master:
-		$Server/Status.text = "Could not load " + filename
-		return
-	Batch.Elevation.derive(master)
-	Batch.Areas._derive(master)
 	var copies := []
 	for i in _editors.size():
 		var editor = _editors[i]
 		editor.get_viewport().size_changed.connect(_fit_footer.bind(editor))
 		_fit_footer(editor)
 		var doc := Reader.new().read(filename)
+		if not doc:
+			$Server/Status.text = "Could not load " + filename
+			return
 		# No save destination on experimental copies.
 		editor._start_document(doc, "Player %d  ·  %s" % [i + 1, filename.get_file()])
 		editor.camera.plan()
 		editor._fit()
 		copies.append(doc)
-	_session = Session.new(master, copies)
+	_session = Session.new(copies)
 	if _session._error:
 		_status()
 		return
@@ -82,7 +78,7 @@ func _submit(player: int) -> void:
 
 func _status() -> void:
 	$Server/Status.text = _session._error if _session._error else (
-		"Server   %d pending   ·   %d accepted   ·   %d rejected" %
+		"P1 hosts   %d queued   ·   %d accepted   ·   %d rejected" %
 		[_session._pending.size(), _session._log.size(), _session._rejected])
 
 func _tick() -> void:
@@ -123,6 +119,9 @@ func _deliver() -> void:
 		editor._update_title()
 		if i not in changed:
 			continue
+		# Network delivery is complete. Repair the final graph once, then
+		# publish it to the UI without displaying any intermediate state.
+		_session._peers[i]._finish_geometry()
 		editor._areas = editor.document._areas
 		editor._selected_area = -1
 		editor.get_node("%subs")._names.clear()

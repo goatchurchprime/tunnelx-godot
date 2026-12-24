@@ -164,4 +164,15 @@ func _run() -> void:
 	assert(Writer._encode(b) == original and b._next_path_id > added)
 	_verify()
 	print("Reversed ", packets.size(), " batches, restored ", b.paths.size(), " paths")
+	# Replay the same sequence as a single delivery, including split,
+	# fuse, deletion and restoration. Faces must survive until the end.
+	var faces := b._areas
+	for bytes in packets:
+		assert(peer._apply(bytes_to_var(bytes)))
+	assert(b._area_changes and is_same(faces, b._areas))
+	peer._finish_geometry()
+	assert(not b._area_changes and not b._before_paths)
+	assert(a.heights == b.heights and Writer._encode(a) == Writer._encode(b))
+	_verify()
+	print("Batched replay verified")
 	quit()

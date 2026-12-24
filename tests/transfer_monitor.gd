@@ -60,11 +60,23 @@ func _run() -> void:
 		", compact bytes ", payload)
 	for peer in session._peers:
 		assert(peer._records == session._server._records and peer._ids() == session._server._ids())
+	var deleted := Writer._encode(sender.document)
 	sender._back()
 	scene._deliver()
 	assert(not session._error and session._log.size() == 2)
 	assert(outbox._sent == payload + session._log[1].size and session._log[1].size == var_to_bytes({"target": 0}).size())
-	for peer in session._peers + [session._server]:
+	for peer in session._peers:
 		assert(Writer._encode(peer._doc) == original)
 	print("Restored identical XML on all three copies, undo bytes ", session._log[1].size)
+	assert("Reference to #1" in inbox._details.text and "Added path" in inbox._details.text)
+	sender._shared_history._request(true)
+	scene._deliver()
+	assert(not session._error and session._log.size() == 3)
+	for i in [1, 2]:
+		assert(session._log[i].root == 0 and not session._log[i].has("packet"))
+		assert(session._log[i].corrections.is_empty())
+	for peer in session._peers:
+		assert(Writer._encode(peer._doc) == deleted)
+	print("Serialized history entry sizes ", var_to_bytes(session._log[0]).size(), " / ",
+		var_to_bytes(session._log[1]).size(), " / ", var_to_bytes(session._log[2]).size())
 	quit()
