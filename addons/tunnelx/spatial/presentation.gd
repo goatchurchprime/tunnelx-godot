@@ -11,7 +11,7 @@ var _leg_ids := PackedInt32Array()
 var _labels := {}
 var _stations := {}
 var _colour: Color
-var _omitted := 0
+var _without_z := 0
 var _drawn := 0
 var _source: Node
 
@@ -46,7 +46,7 @@ static func _append(points: PackedVector3Array, stroke: Sketch.OnePath, a: float
 		points.append(next)
 		previous = next
 
-func _build(source: Node, offset: Vector3, matches: Dictionary, colour: Color) -> void:
+func _build(source: Node, offset: Vector3, matches: Dictionary, colour: Color, fallback_z: float) -> void:
 	_source = source
 	position = offset
 	_colour = colour
@@ -56,25 +56,28 @@ func _build(source: Node, offset: Vector3, matches: Dictionary, colour: Color) -
 		var p := doc.paths[i]
 		if p.style in ["connective", "invisible"] or p._elevation_centreline:
 			continue
-		if not doc.heights.has(p.start) or not doc.heights.has(p.finish):
-			_omitted += 1
-			continue
+		# Keep the whole path flat instead of inventing a slope to the floor.
+		var known := doc.heights.has(p.start) and doc.heights.has(p.finish)
+		if not known:
+			_without_z += 1
+		var a: float = doc.heights[p.start] if known else fallback_z
+		var b: float = doc.heights[p.finish] if known else fallback_z
 		if p.style == "centreline":
-			if p.tail:
+			if known and p.tail:
 				_labels[_leg_points.size()] = p.tail
-			_append(_leg_points, p, doc.heights[p.start], doc.heights[p.finish])
-			if p.head:
+			_append(_leg_points, p, a, b)
+			if known and p.head:
 				_labels[_leg_points.size() - 1] = p.head
 			for segment in p.points.size() - 1:
-				_leg_ids.append(matches.get(i, -1))
+				_leg_ids.append(matches.get(i, -1) if known else -1)
 		else:
-			_append(ink, p, doc.heights[p.start], doc.heights[p.finish])
+			_append(ink, p, a, b)
 	if not ink.is_empty():
 		$Paths.mesh = _lines(ink, Color("e7f5ff"))
 		# Derive from the intact topology. Removing paths invalidates signed
 		# boundary indices and can create spurious faces at unlevelled ends.
 		var faces := Areas._snapshot(doc)
-		var mesh := AreaFill.sloping_mesh(doc, faces)
+		var mesh := AreaFill._surface_mesh(doc, faces, fallback_z)
 		for face in faces:
 			face.free()
 		if mesh:

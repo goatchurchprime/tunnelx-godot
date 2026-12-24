@@ -170,12 +170,18 @@ static func _mesh(faces: Array, detail := false) -> ArrayMesh:
 # World-space fill in sketch-local metres. Keep the plan mesh and its cached
 # paint order independent of this geometry.
 static func sloping_mesh(doc: Sketch, faces: Array) -> ArrayMesh:
+	return _surface_mesh(doc, faces, NAN)
+
+static func _surface_mesh(doc: Sketch, faces: Array, fallback_z: float) -> ArrayMesh:
 	var vertices := PackedVector3Array()
 	var colours := PackedColorArray()
 	for face in faces:
 		if not face._visible or face.effect != 0:
 			continue
 		var contour := _contour(doc, face.boundary)
+		if contour.is_empty() and is_finite(fallback_z):
+			for point in face.points:
+				contour.append(Vector3(point.x, fallback_z, point.y))
 		if contour.size() < 3:
 			continue
 		var colour: Color = face._colour if face._colour != null else _subset_colour(face.subsets)

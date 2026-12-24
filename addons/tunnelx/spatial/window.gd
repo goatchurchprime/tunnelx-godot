@@ -83,13 +83,14 @@ func _refresh() -> void:
 		row.set_text(0, layer._source._state.title)
 		row.set_custom_color(0, layer._colour.darkened(0.48))
 		row.set_tooltip_text(0, layer._source._state.file)
-		row.set_text(2, "%d without Z" % layer._omitted)
+		row.set_text(2, "%d without Z" % layer._without_z)
+		row.set_tooltip_text(2, "Paths without Z are shown 1 m below the lowest known height, or 1 m below the view origin if all are unknown.")
 	_show_layers()
 	_pose()
 	if previous.is_empty() and not origin.is_empty():
 		_fit(%SpatialView._bounds())
 	elif bounds.size == Vector3.ZERO:
-		%Status.text = "No visible geometry. Open a drawing with heights and refresh."
+		%Status.text = "No visible geometry. Show a drawing and refresh."
 
 func _toggle() -> void:
 	var row: TreeItem = %Layers.get_edited()
@@ -109,7 +110,7 @@ func _show_layers() -> void:
 
 func _fit(bounds: AABB) -> void:
 	if bounds.size == Vector3.ZERO:
-		%Status.text = "No visible geometry. Open a drawing with heights and refresh."
+		%Status.text = "No visible geometry. Show a drawing and refresh."
 		return
 	_centre = bounds.get_center()
 	# A newly shown native window has not laid out its containers yet.

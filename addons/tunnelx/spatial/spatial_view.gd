@@ -7,6 +7,7 @@ const _COLOURS := [Color("ffbf54"), Color("51e1db"), Color("ff8bb8"), Color("b59
 
 var _origin := PackedFloat64Array()
 var _layers := []
+var _has_heights := false
 var _low := 0.0
 var _span := 0.0
 
@@ -73,6 +74,7 @@ func _rebuild(sources: Array, master: Node) -> void:
 			hidden[layer._source] = true
 		layer.free()
 	_layers.clear()
+	_has_heights = false
 	_low = 0.0
 	_span = 0.0
 	_origin = PackedFloat64Array()
@@ -80,6 +82,21 @@ func _rebuild(sources: Array, master: Node) -> void:
 		return
 	var anchor: Node = master if master else sources.front()
 	_origin = anchor._state.doc.offset.duplicate()
+	# Compare metres in the common frame before narrowing offsets to Vector3.
+	# Keep the diagnostic plane out of the survey depth scale.
+	var low := INF
+	var high := -INF
+	for source in sources:
+		var doc: Sketch = source._state.doc
+		var dz := doc.offset[2] - _origin[2] if _origin.size() == 3 and doc.offset.size() == 3 else 0.0
+		for height in doc.heights.values():
+			var z: float = dz + height * 0.1
+			low = minf(low, z)
+			high = maxf(high, z)
+	if is_finite(low):
+		_has_heights = true
+		_low = low
+		_span = high - low
 	# More recently opened detail drawings get first claim on shared shots.
 	var order := sources.duplicate()
 	order.reverse()
@@ -107,13 +124,10 @@ func _rebuild(sources: Array, master: Node) -> void:
 		var layer := Presentation.instantiate()
 		add_child(layer, true)
 		var colour: Color = Color("7296bf") if source == master else _COLOURS[_layers.size() % _COLOURS.size()]
-		layer._build(source, offset, matches, colour)
+		layer._build(source, offset, matches, colour, (_low - 1.0 - offset.y) * 10.0)
 		layer.visible = not hidden.has(source)
 		_layers.append(layer)
 	# All meshes share one elevation scale, fixed until the next rebuild.
-	var bounds := _bounds(false)
-	_low = bounds.position.y
-	_span = bounds.size.y
 	for layer in _layers:
 		for child in ["Areas", "Centreline"]:
 			var material: ShaderMaterial = layer.get_node(child).material_override

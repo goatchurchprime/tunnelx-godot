@@ -68,13 +68,13 @@ func _run() -> void:
 		var state: Dictionary = view._layers[i]._source._state
 		assert(Writer._encode(state.doc) == state.doc._source)
 		assert(snapshots[i] == [state.doc.surveyed, state.doc.heights, state.history.get_version()])
-	var missing: int = view._layers[0]._omitted
+	var missing: int = view._layers[0]._without_z
 	var old_count: int = active.paths.size()
 	editor._draw_click(Vector2(40, 10), -1, false, false)
 	editor._draw_click(Vector2(50, 10), -1, true, false)
 	assert(active.paths.size() == old_count + 1)
 	window._refresh()
-	assert(view._layers[0]._omitted == missing + 1)
+	assert(view._layers[0]._without_z == missing + 1)
 	editor._history.undo()
 	assert(active.paths.size() == old_count)
 	# Exercise the same double-click used by the window at two different

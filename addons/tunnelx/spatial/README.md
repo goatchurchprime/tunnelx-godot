@@ -13,7 +13,7 @@ orbit at that depth. The frontmost hit wins, so hide a foreground layer
 to pick behind it. Double-click a drawing in the list to fit it. **Fit all** includes the visible
 master. **Plan** looks straight down. **Refresh** takes a new snapshot of
 open drawings and derives passage surfaces from current paths and heights.
-Use **Update Node Z** in the plan editor first if heights need recalculating.
+Node heights update with edits. **Update → Verify Node Z** checks the result.
 
 **Depth** colours the centreline by elevation using the same ramp as the
 passage surfaces. The key includes the drawing's vertical offset, in metres.
@@ -30,8 +30,11 @@ refreshing clears the measurement.
 The standalone window owns the camera and controls. SpatialView.tscn contains
 the geometry alone. It assumes a common coordinate system, subtracting the
 master's offset (or the first sketch's offset) before converting to Godot
-east, up and south. It makes no adjustments to surveyed heights. Unlevelled
-paths and surfaces without a complete set of boundary heights are skipped.
+east, up and south. It makes no adjustments to surveyed heights. Paths and surfaces
+with missing heights lie flat on one shared plane, 1 m below the lowest known
+height across the refreshed sketches. With no known heights the plane is 1 m
+below the view origin. These display heights stay out of station measurements,
+the depth scale and the drawing itself.
 
 Select a master to suppress matching centreline segments. The newest open
 detail has priority, then the earlier details, then the master. Hiding a

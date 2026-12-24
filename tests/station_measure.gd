@@ -49,5 +49,35 @@ func _run() -> void:
 	window.get_node("%Lines").button_pressed = false
 	_click(canvas, camera.unproject_position(Vector3.ZERO))
 	assert(overlay._picks.is_empty())
+	# The disconnected detail is visible below the measured range.
+	var ink = layer.get_node("Paths").mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	assert(ink[-1].y == -1.0 and ink[-2].y == -1.0 and not doc.heights.has(4))
+	_check_floor(view, layer._source)
 	window.hide()
 	quit()
+
+func _check_floor(view, anchor) -> void:
+	var doc := preload("../addons/tunnelx/document/sketch.gd").new()
+	doc.offset = anchor._state.doc.offset.duplicate()
+	doc.offset[2] += 25.0
+	doc.positions = {0: Vector2.ZERO, 1: Vector2(0,10), 2: Vector2(10,0)}
+	for i in 3:
+		var p := doc._new_path()
+		p.start = i
+		p.finish = (i + 1) % 3
+		p.style = "wall"
+		p.points = PackedVector2Array([doc.positions[p.start], doc.positions[p.finish]])
+		doc._append_path(p)
+	var source := preload("../addons/tunnelx/editor/open_sketch.gd").new(doc, "Unknown Z")
+	for sources in [[anchor, source], [source]]:
+		view._rebuild(sources, null)
+		var layer = view._layers.front()
+		assert(layer._without_z == 3 and doc.heights.is_empty() and doc.surveyed.is_empty())
+		assert(view._has_heights == (sources.size() == 2))
+		for child in ["Paths", "Areas"]:
+			var vertices = layer.get_node(child).mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+			assert(vertices.size() >= 3)
+			for v in vertices:
+				assert(is_equal_approx(v.y + layer.position.y, -1.0))
+	view._rebuild([], null)
+	source.free()

@@ -70,7 +70,7 @@ func _station(pixel: Vector2) -> void:
 func _draw() -> void:
 	if not is_node_ready():
 		return
-	if %SpatialView._layers and (%Areas.button_pressed or (%Lines.button_pressed and %Depth.button_pressed)):
+	if %SpatialView._has_heights and (%Areas.button_pressed or (%Lines.button_pressed and %Depth.button_pressed)):
 		_key()
 	var previous := Vector2.ZERO
 	for i in _picks.size():
