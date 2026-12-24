@@ -8,10 +8,49 @@ const Batch = preload("edit_batch.gd")
 var _server: Batch
 var _peers: Array[Batch] = []
 var _pending := []
+var _histories: Array[_History] = []
+var _conflict := ""
 var _accepted := 0
 var _rejected := 0
 var _renumbered := 0
 var _error := ""
+
+# Only the shared sketch uses this history. Both stacks hold accepted
+# packets, so undoing an undo (redo) uses the same inversion rule.
+class _History extends RefCounted:
+	var _undo := []
+	var _redo := []
+	var _doc: Sketch
+	var _player: int
+	var _queue: Array
+
+	func _init(doc: Sketch, player: int, queue: Array) -> void:
+		_doc = doc
+		_player = player
+		_queue = queue
+
+	func _request(redo: bool) -> String:
+		var action := "Redo" if redo else "Undo"
+		for entry in _queue:
+			if entry[0] == _player:
+				return "Waiting for delivery before another history request"
+		var stack := _redo if redo else _undo
+		if stack.is_empty():
+			return "Nothing to " + action.to_lower()
+		_queue.append([_player, stack.back(), action])
+		return action + " queued for the server"
+
+	func _confirmed(packet: PackedByteArray, action: String) -> void:
+		match action:
+			"Undo", "Local undo":
+				_undo.pop_back()
+				_redo.append(packet)
+			"Redo":
+				_redo.pop_back()
+				_undo.append(packet)
+			_:
+				_redo.clear()
+				_undo.append(packet)
 
 func _init(master: Sketch, copies: Array) -> void:
 	_server = Batch.new(master)
@@ -22,12 +61,13 @@ func _init(master: Sketch, copies: Array) -> void:
 			_error = "Different starting sketches"
 			return
 		doc._reserve_paths(pool)
+		_histories.append(_History.new(doc, _peers.size(), _pending))
 		_peers.append(peer)
 
-func _submit(player: int) -> void:
+func _submit(player: int, local_undo := false) -> void:
 	var batch := _peers[player]._capture()
 	if batch.before.paths or batch.after.paths or batch.before.has("origin"):
-		_pending.append([player, var_to_bytes(batch)])
+		_pending.append([player, var_to_bytes(batch), "Local undo" if local_undo else "Edit"])
 
 # Only a new endpoint may be renamed. References to an existing junction
 # retain its number. Aliases last until this player's queued edits have
@@ -91,31 +131,74 @@ static func _depends_on_rejection(batch: Dictionary, missing: Dictionary) -> boo
 				return true
 	return false
 
+# A later append changes the successor of a previously appended path.
+# Removing it can use today's successor without moving any surviving path.
+# Keep the original preconditions for actual moves and all authored data.
+func _inverse(packet: PackedByteArray) -> Dictionary:
+	var original: Dictionary = bytes_to_var(packet)
+	var before: Dictionary = original.after
+	var after: Dictionary = original.before
+	_refresh_removal(before, after)
+	return {"base": original.base, "before": before, "after": after}
+
+func _refresh_removal(before: Dictionary, after: Dictionary) -> void:
+	if before.order and not after.order:
+		var current := _server._anchors(_server._order, before.order)
+		if current.keys() == before.order.keys():
+			before.order = current
+	if before.exclusive:
+		for i in _server._node_order.size():
+			var node = _server._node_order[i]
+			if before.exclusive.has(node):
+				before.exclusive[node] = i
+
 func _flush() -> Array:
+	_conflict = ""
 	var local := []
+	var outcomes := []
 	var aliases := []
 	var missing := []
 	var accepted := []
 	var changed := []
 	for peer in _peers:
 		local.append([])
+		outcomes.append([])
 		aliases.append({})
 		missing.append({})
 	for entry in _pending:
 		var player: int = entry[0]
-		local[player].append(entry[1])
-		var batch: Dictionary = bytes_to_var(entry[1])
+		var action: String = entry[2]
+		var request := action in ["Undo", "Redo"]
+		# History requests wait for acceptance. Only ordinary edits have
+		# already been applied on the originating editor.
+		if not request:
+			local[player].append(entry[1])
+		var batch: Dictionary = _inverse(entry[1]) if request else bytes_to_var(entry[1])
+		# If the local action lost a race, its pending undo must not
+		# reverse the winner's identical change or pop an older action.
+		if action == "Local undo":
+			if not outcomes[player].pop_back():
+				_rejected += 1
+				continue
+			_refresh_removal(batch.before, batch.after)
 		var proposed: Dictionary = aliases[player].duplicate()
 		var created: Array = batch.after.exclusive.keys()
 		for id in created:
 			missing[player].erase(id)
-		if _depends_on_rejection(batch, missing[player]) or not _accept(batch, proposed):
+		var ok := not _depends_on_rejection(batch, missing[player]) and _accept(batch, proposed)
+		if action == "Edit":
+			outcomes[player].append(ok)
+		if not ok:
 			for id in created:
 				missing[player][id] = true
+			if request:
+				_conflict = "Player %d: %s rejected. Paths or joins have changed." % [player + 1, action]
 			_rejected += 1
 		else:
 			aliases[player] = proposed
-			accepted.append(var_to_bytes(batch))
+			var packet := var_to_bytes(batch)
+			_histories[player]._confirmed(packet, action)
+			accepted.append(packet)
 			_accepted += 1
 	_pending.clear()
 	for player in _peers.size():

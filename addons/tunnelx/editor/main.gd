@@ -24,6 +24,7 @@ var _groups := []
 var _group_index := 0
 var _guide := -1
 var _history: UndoRedo
+var _shared_history = null
 var _saved_version := 0
 var _previous_version := 0
 var _source_file := ""
@@ -539,7 +540,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		if event.ctrl_pressed and event.keycode == KEY_Z:
 			if event.shift_pressed and not _draft and _history:
 				_detail_preview(false)
-				_history.redo()
+				if _history.has_redo() or not _shared_history or _shared_history._doc != document:
+					_history.redo()
+				else:
+					%Status.text = _shared_history._request(true)
 			else:
 				_back()
 			return
@@ -1111,7 +1115,10 @@ func _back() -> void:
 	_detail_preview(false)
 	_commit_subtype()
 	if not _draft:
-		_history.undo()
+		if _history.has_undo() or not _shared_history or _shared_history._doc != document:
+			_history.undo()
+		else:
+			%Status.text = _shared_history._request(false)
 		return
 	if _draft._points.size() > 1:
 		_draft._points.resize(_draft._points.size() - 1)

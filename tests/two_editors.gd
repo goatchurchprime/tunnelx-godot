@@ -6,6 +6,7 @@ const Batch = preload("../addons/tunnelx/editing/edit_batch.gd")
 
 @onready var _editors := [$Players/Left/View/Editor, $Players/Right/View/Editor]
 var _session: Session
+var _cursor := [-1, -1]
 
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -30,13 +31,16 @@ func _ready() -> void:
 		copies.append(doc)
 	_session = Session.new(master, copies)
 	for player in _editors.size():
+		_editors[player]._shared_history = _session._histories[player]
 		_editors[player]._history.version_changed.connect(_submit.bind(player))
 	$Server/Deliver.pressed.connect(_deliver)
 	$Delay.timeout.connect(_tick)
 	_status()
 
 func _submit(player: int) -> void:
-	_session._submit(player)
+	var current: int = _editors[player]._history.get_current_action()
+	_session._submit(player, current < _cursor[player])
+	_cursor[player] = current
 	_status()
 
 func _status() -> void:
@@ -45,6 +49,8 @@ func _status() -> void:
 		[_session._pending.size(), _session._accepted, _session._rejected, _session._renumbered])
 
 func _tick() -> void:
+	if _session._pending:
+		_status()
 	if not $Server/Hold.button_pressed:
 		_deliver()
 
@@ -58,16 +64,22 @@ func _deliver() -> void:
 			return
 	for editor in _editors:
 		editor._commit_subtype()
-	for i in _session._flush():
+	var changed := _session._flush()
+	for i in _editors.size():
 		var editor = _editors[i]
-		# The stock actions hold object references and drawing indices.
-		# A replay invalidates those references on this test copy only.
+		# Native UndoRedo owns only pending edits. Even if the server
+		# confirmed them unchanged, retire these index-based actions now.
+		if i not in changed and not editor._history.get_history_count():
+			continue
 		editor._history.set_block_signals(true)
 		editor._history.clear_history()
 		editor._history.set_block_signals(false)
+		_cursor[i] = -1
 		editor._saved_version = -1
 		editor._previous_version = editor._history.get_version()
 		editor._update_title()
+		if i not in changed:
+			continue
 		editor._areas = editor.document._areas
 		editor._selected_area = -1
 		editor.get_node("%subs")._names.clear()
@@ -76,3 +88,5 @@ func _deliver() -> void:
 		editor._refresh_fills()
 		editor._edit_status()
 	_status()
+	if _session._conflict:
+		$Server/Status.text = _session._conflict

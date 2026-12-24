@@ -40,6 +40,14 @@ func _reflect(editor, index: int) -> void:
 	edit._reflect(editor.document, index)
 	editor._commit_topology("Reflect", edit)
 
+func _key(editor, redo := false) -> void:
+	var event := InputEventKey.new()
+	event.keycode = KEY_Z
+	event.ctrl_pressed = true
+	event.shift_pressed = redo
+	event.pressed = true
+	editor.get_viewport().push_input(event, true)
+
 func _blocks() -> bool:
 	var pool := Sketch._PathRanges.new(1)
 	var docs := [Sketch.new(), Sketch.new()]
@@ -112,6 +120,72 @@ func _run() -> void:
 	assert(_check())
 	assert(session._accepted == 9 and session._rejected == 1)
 	assert(master.paths[n].start == left.finish)
+	# The pre-delivery undo went onto redo, not the player's undo stack.
+	assert(a._shared_history._redo.size() == 1)
+	assert(a._shared_history._undo.size() == 3)
+	scene.get_node("Server/Hold").button_pressed = true
+	# Both draw independently. Player B's accepted endpoints differ from
+	# the speculative ones. A later append makes B's stroke non-terminal.
+	var first := _draw(a, Vector2(240, 230), Vector2(300, 300))
+	var second := _draw(b, Vector2(350, 350), Vector2(380, 380))
+	scene._deliver()
+	assert(a._shared_history._redo.is_empty())
+	var id := second._path_id
+	var corrected: int = master._paths_by_id[id].start
+	assert(corrected != second.start)
+	var extra := _draw(a, Vector2(410, 410), Vector2(470, 470))
+	scene._deliver()
+	var saved := Writer._encode(master)
+	b.get_node("%Back").pressed.emit()
+	assert(session._pending.size() == 1 and master._paths_by_id.has(id))
+	scene._deliver()
+	assert(_check() and not master._paths_by_id.has(id))
+	assert(master._paths_by_id.has(first._path_id) and master._paths_by_id.has(extra._path_id))
+	_key(b, true)
+	scene._deliver()
+	assert(_check() and Writer._encode(master) == saved)
+	assert(master._paths_by_id[id].start == corrected)
+	# A remote change invalidates undo. Refusal must leave the stroke and
+	# history intact, including the ability to retry once A undoes Reflect.
+	_reflect(a, master._paths_by_id[id]._index)
+	scene._deliver()
+	var conflict := Writer._encode(master)
+	var count: int = b._shared_history._undo.size()
+	_key(b)
+	scene._deliver()
+	assert(session._conflict and session._rejected == 2)
+	assert(b._shared_history._undo.size() == count and b._shared_history._redo.is_empty())
+	assert(_check() and Writer._encode(master) == conflict)
+	_key(a)
+	scene._deliver()
+	assert(Writer._encode(master) == saved)
+	# Even without a change to the stroke, a new join protects its endpoint.
+	_draw(a, master.positions[corrected], Vector2(500, 500), corrected)
+	scene._deliver()
+	_key(b)
+	scene._deliver()
+	assert(session._conflict and session._rejected == 3)
+	assert(master._nodes[corrected].pathcount == 2 and _check())
+	_key(a)
+	scene._deliver()
+	_key(b)
+	scene._deliver()
+	assert(not master._paths_by_id.has(id) and not session._conflict)
+	_key(b, true)
+	scene._deliver()
+	assert(_check() and Writer._encode(master) == saved)
+	# Identical concurrent changes: the losing player also pressed Undo
+	# before delivery. That inverse cannot cancel the winning player's edit.
+	count = b._shared_history._undo.size()
+	_reflect(a, n)
+	_reflect(b, n)
+	_key(b)
+	scene._deliver()
+	assert(session._rejected == 5 and b._shared_history._undo.size() == count)
+	assert(Writer._encode(master) != saved and _check())
+	_key(a)
+	scene._deliver()
+	assert(_check() and Writer._encode(master) == saved)
 	for doc in [master, a.document, b.document]:
 		var check := Verify.new()
 		print(check._check(doc, true, true))
