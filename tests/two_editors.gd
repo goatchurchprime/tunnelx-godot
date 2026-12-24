@@ -1,11 +1,14 @@
 extends VBoxContainer
 
-const Session = preload("../addons/tunnelx/editing/reconciliation.gd")
+const Host = preload("../addons/tunnelx/editing/reconciliation_host.gd")
+const Guest = preload("../addons/tunnelx/editing/reconciliation_guest.gd")
 const Reader = preload("../addons/tunnelx/xml/reader.gd")
 
 @onready var _editors := [$Players/Left/View/Editor, $Players/Right/View/Editor]
 @onready var _monitors := [$Monitor]
-var _session: Session
+var _host: Host
+var _guest: Guest
+var _ends := []
 var _cursor := [-1, -1]
 
 func _ready() -> void:
@@ -14,7 +17,6 @@ func _ready() -> void:
 	var filename := fish if FileAccess.file_exists(fish) else "res://tests/network.xml"
 	if args:
 		filename = args[0]
-	var copies := []
 	for i in _editors.size():
 		var editor = _editors[i]
 		editor.get_viewport().size_changed.connect(_fit_footer.bind(editor))
@@ -27,21 +29,22 @@ func _ready() -> void:
 		editor._start_document(doc, "Player %d  ·  %s" % [i + 1, filename.get_file()])
 		editor.camera.plan()
 		editor._fit()
-		copies.append(doc)
-	_session = Session.new(copies)
-	if _session._error:
+	_host = Host.new(_editors[0].document, 0)
+	_guest = Guest.new(_editors[1].document, 1)
+	_ends = [_host, _guest]
+	if _host._error or _guest._error or not _host._connect_base(_guest._hello()) or not _guest._connect_base(_host._hello()):
 		_status()
 		return
 	for player in _editors.size():
 		var panel = _editors[player].get_node("%TransferMonitor")
-		panel._watch(_session, player)
+		panel._watch(_ends[player], player)
 		_monitors.append(panel)
-		_editors[player]._shared_history = _session._views[player]
+		_editors[player]._shared_history = _ends[player]
 		_editors[player]._history.version_changed.connect(_submit.bind(player))
-	$Monitor._watch(_session)
+	$Monitor._watch(_host)
 	$Server/Monitor.toggled.connect($Monitor.set_visible)
 	$Server/Shared.toggled.connect(func(enabled: bool):
-		for view in _session._views:
+		for view in _ends:
 			view._shared = enabled
 		for panel in _monitors:
 			if panel.is_processing():
@@ -68,31 +71,34 @@ func _submit(player: int) -> void:
 	# Only a fresh commit starts a new action. Pending undo and redo
 	# both reverse the last outcome for this native history slot.
 	var slot := maxi(current, _cursor[player])
-	_session._submit(player, slot, history.is_committing_action())
+	_ends[player]._submit(slot, history.is_committing_action())
 	for panel in _monitors:
-		if panel.is_processing():
+		if panel.is_processing() and panel._session == _ends[player]:
 			panel._observe(history.get_action_name(slot) if history.is_committing_action() else (
 			"Undo pending" if current < _cursor[player] else "Redo pending"))
 	_cursor[player] = current
 	_status()
 
 func _status() -> void:
-	$Server/Status.text = _session._error if _session._error else (
-		"P1 hosts   %d queued   ·   %d accepted   ·   %d rejected" %
-		[_session._pending.size(), _session._log.size(), _session._rejected])
+	if _host._error or _guest._error:
+		$Server/Status.text = _host._error if _host._error else _guest._error
+		$Players.process_mode = Node.PROCESS_MODE_DISABLED
+		return
+	$Server/Status.text = "P1 hosts   %d queued   ·   %d accepted   ·   %d rejected" % [
+		_host._pending.size() + _guest._pending.size(), _host._log.size(), _host._rejected]
 
 func _tick() -> void:
-	if _session._pending:
+	if _host._pending or _guest._pending:
 		_status()
 	if not $Server/Hold.button_pressed:
 		_deliver()
 
 func _deliver() -> void:
-	if not _session._pending or _session._error:
+	if _host._error or _guest._error or (not _host._pending and not _guest._pending):
 		return
 	for i in _editors.size():
 		var editor = _editors[i]
-		if editor.document != _session._peers[i]._doc or editor._draft:
+		if editor.document != _ends[i]._doc or editor._draft:
 			$Server/Status.text = "Waiting for both players to finish drawing and return to the shared sketch"
 			return
 	for editor in _editors:
@@ -100,15 +106,23 @@ func _deliver() -> void:
 	var active := _monitors.filter(func(panel): return panel.is_processing())
 	for panel in active:
 		panel._observe()
-	_session._profiling = not active.is_empty()
-	var changed := _session._flush()
+	# The transport passes only bytes, in order, for one synchronous round.
+	var requests := _guest._requests()
+	for packet in requests:
+		_host._receive(packet)
+	var reply := _host._reply()
+	if not _host._error:
+		_guest._receive(reply)
+	if _host._error or _guest._error:
+		_status()
+		return
 	for panel in active:
-		panel._delivered()
+		panel._delivered(requests, reply)
 	for i in _editors.size():
 		var editor = _editors[i]
 		# Native UndoRedo owns only pending edits. Even if the server
 		# confirmed them unchanged, retire these index-based actions now.
-		if i not in changed and not editor._history.get_history_count():
+		if not _ends[i]._changed and not editor._history.get_history_count():
 			continue
 		editor._history.set_block_signals(true)
 		editor._history.clear_history()
@@ -117,11 +131,9 @@ func _deliver() -> void:
 		editor._saved_version = -1
 		editor._previous_version = editor._history.get_version()
 		editor._update_title()
-		if i not in changed:
+		if not _ends[i]._changed:
 			continue
-		# Network delivery is complete. Repair the final graph once, then
-		# publish it to the UI without displaying any intermediate state.
-		_session._peers[i]._finish_geometry()
+		# Each endpoint has now repaired its final graph once.
 		editor._areas = editor.document._areas
 		editor._selected_area = -1
 		editor.get_node("%subs")._names.clear()
@@ -130,5 +142,5 @@ func _deliver() -> void:
 		editor._refresh_fills()
 		editor._edit_status()
 	_status()
-	if _session._conflict:
-		$Server/Status.text = _session._conflict
+	if _host._conflict or _guest._conflict:
+		$Server/Status.text = _host._conflict if _host._conflict else _guest._conflict

@@ -1,5 +1,7 @@
 extends SceneTree
 
+const Host = preload("../addons/tunnelx/editing/reconciliation_host.gd")
+const Guest = preload("../addons/tunnelx/editing/reconciliation_guest.gd")
 const Reader = preload("../addons/tunnelx/xml/reader.gd")
 const Writer = preload("../addons/tunnelx/xml/writer.gd")
 const Edit = preload("../addons/tunnelx/editing/topology.gd")
@@ -7,27 +9,36 @@ const Verify = preload("../addons/tunnelx/editor/verification.gd")
 const Sketch = preload("../addons/tunnelx/document/sketch.gd")
 var scene
 var session
+var guest
 
 func _initialize() -> void:
 	call_deferred("_run")
 
 func _check() -> bool:
-	if session._error or session._pending:
-		print("Delivery failed: ", session._error)
+	if session._error or guest._error or session._pending or guest._pending:
+		print("Delivery failed: ", session._error, guest._error)
 		return false
-	var server = session._server
+	var server = session._batch
 	var doc = server._doc
 	var bytes := Writer._encode(doc)
-	for peer in session._peers:
-		var copy = peer._doc
-		if peer._records != server._records or peer._ids() != server._ids():
+	if is_same(session._log, guest._log) or session._log.size() != guest._log.size():
+		return false
+	for i in session._log.size():
+		var a: Dictionary = session._log[i]
+		var b: Dictionary = guest._log[i]
+		if is_same(a, b) or a != b:
+			print("History mismatch at ", i)
 			return false
-		if copy.positions.keys() != doc.positions.keys() or copy.positions != doc.positions:
-			return false
-		if copy.heights != doc.heights or copy.surveyed != doc.surveyed or copy._areas.size() != doc._areas.size():
-			return false
-		if Writer._encode(copy) != bytes:
-			return false
+	var peer = guest._batch
+	var copy = peer._doc
+	if peer._records != server._records or peer._ids() != server._ids():
+		return false
+	if copy.positions.keys() != doc.positions.keys() or copy.positions != doc.positions:
+		return false
+	if copy.heights != doc.heights or copy.surveyed != doc.surveyed or copy._areas.size() != doc._areas.size():
+		return false
+	if Writer._encode(copy) != bytes:
+		return false
 	print(scene.get_node("Server/Status").text, "   ·   ", doc.paths.size(), " paths agree")
 	return true
 
@@ -84,7 +95,49 @@ func _layout_stable() -> bool:
 				return false
 	return true
 
+func _endpoint(host: bool, shifted := false):
+	var doc := Reader.new().read("res://tests/network.xml")
+	if shifted:
+		doc.offset[0] += 1
+	Verify.Elevation.derive(doc)
+	Host.Batch.Areas._derive(doc)
+	return Host.new(doc, 0) if host else Guest.new(doc, 1)
+
+func _ordering() -> void:
+	var h = _endpoint(true)
+	var g = _endpoint(false)
+	var wrong = _endpoint(false, true)
+	assert(not wrong._connect_base(h._hello()))
+	assert(h._connect_base(g._hello()) and g._connect_base(h._hello()))
+	var packet := var_to_bytes({"seq": 1, "target": 0})
+	h._receive(packet)
+	h._receive(packet)
+	assert(h._error and h._reply().is_empty() and h._log.is_empty())
+	h = _endpoint(true)
+	assert(h._connect_base(g._hello()))
+	h._receive(var_to_bytes({"seq": 2, "target": 0}))
+	assert(h._error and h._log.is_empty())
+	g._receive(var_to_bytes({"revision": 1, "accepted": [], "rejected": []}))
+	assert(g._error and g._log.is_empty())
+	# A delayed duplicate must stop the receiver before reapplying anything.
+	h = _endpoint(true)
+	g = _endpoint(false)
+	assert(h._connect_base(g._hello()) and g._connect_base(h._hello()))
+	var edit := Edit.new()
+	edit._reflect(h._doc, 2)
+	edit._apply(h._doc, true)
+	Host.Batch.Areas._repair(h._doc, Verify.Elevation._repair(h._doc))
+	h._submit(0, true)
+	var reply: PackedByteArray = h._reply()
+	g._receive(reply)
+	assert(not g._error and g._log == h._log)
+	var xml := Writer._encode(g._doc)
+	g._receive(reply)
+	assert(g._error and g._log.size() == 1 and Writer._encode(g._doc) == xml)
+	print("Independent base and message ordering checks passed")
+
 func _run() -> void:
+	_ordering()
 	root.size = Vector2i(1280, 800)
 	assert(_prefixes())
 	scene = load("res://tests/TwoEditors.tscn").instantiate()
@@ -95,12 +148,13 @@ func _run() -> void:
 	scene.get_node("Server/Hold").button_pressed = true
 	scene.get_node("Server/Monitor").button_pressed = true
 	var monitor = scene.get_node("Monitor")
-	session = scene._session
+	session = scene._host
+	guest = scene._guest
 	var a = scene._editors[0]
 	var b = scene._editors[1]
-	var master: Sketch = session._server._doc
+	var master: Sketch = session._batch._doc
 	var n := master.paths.size()
-	assert(a.document == master and b.document != master and session._peers[0] == session._server)
+	assert(a.document == master and b.document != master and guest._doc == b.document)
 	assert(_check())
 	var p := _draw(a, Vector2(10, 30), Vector2(30, 40))
 	var q := _draw(b, Vector2(50, 70), Vector2(60, 80))
@@ -108,19 +162,19 @@ func _run() -> void:
 	assert(p.start >> 32 == 1 and q.start >> 32 == 2)
 	assert(p._path_id == (1 << 32) + 1 and q._path_id == (2 << 32) + 1)
 	var r := _draw(b, q.points[-1], Vector2(90, 90), q.finish)
-	assert(master.paths.size() == n + 1 and session._pending.size() == 3)
-	assert(session._log.size() == 1 and session._views[1]._revision == 0)
-	assert(monitor._rows.get_root().get_child_count() == 3)
-	assert(monitor._rows.get_selected().get_text(3) == "Pending")
+	assert(master.paths.size() == n + 1 and session._pending.size() == 1 and guest._pending.size() == 2)
+	assert(session._log.size() == 1 and guest._log.is_empty())
+	assert(monitor._rows.get_root().get_child_count() == 1)
+	assert(not guest._doc._paths_by_id.has(p._path_id))
+	assert(not master._paths_by_id.has(q._path_id))
 	var submitted := 0
-	for proposal in session._pending:
-		if proposal.player != 0:
-			submitted += proposal.packet.size()
+	for proposal in guest._pending:
+		submitted += proposal.packet.size()
 	scene.get_node("Server/Deliver").pressed.emit()
 	assert(_check())
 	assert(session._log.size() == 3)
-	assert(monitor._sent == submitted and monitor._queued.is_empty())
-	assert(monitor._replayed == submitted + session._log[0].size)
+	assert(monitor._replayed == submitted and monitor._queued.is_empty())
+	assert(monitor._sent > session._log[0].size)
 	assert(monitor._rows.get_root().get_child_count() == 3)
 	monitor._rows.get_root().get_first_child().select(0)
 	assert("Added path P1:1" in monitor._details.text)
@@ -156,7 +210,7 @@ func _run() -> void:
 	var notes := []
 	for row in monitor._rows.get_root().get_children():
 		notes.append(row.get_text(3))
-	assert("Private rollback" in notes and "Rejected · Intervening edit" in notes)
+	assert("Rejected · Intervening edit" in notes)
 	monitor.get_node("Bar/History").button_pressed = true
 	assert(monitor._rows.get_root().get_child_count() == 7)
 	assert(master.paths[n].start == left.finish)
@@ -184,7 +238,7 @@ func _run() -> void:
 	scene._deliver()
 	var saved := Writer._encode(master)
 	b.get_node("%Back").pressed.emit()
-	assert(session._pending.size() == 1 and master._paths_by_id.has(id))
+	assert(guest._pending.size() == 1 and master._paths_by_id.has(id))
 	scene._deliver()
 	assert(_check() and not master._paths_by_id.has(id))
 	assert(master._paths_by_id.has(first._path_id) and master._paths_by_id.has(extra._path_id))
@@ -280,7 +334,7 @@ func _run() -> void:
 	# Save through the real editor. A staged receipt must use compact
 	# XML numbers and a fresh generation without changing live IDs.
 	var live := master.positions.keys()
-	var ids: Array = session._server._ids()
+	var ids: Array = session._batch._ids()
 	var target := "user://shared-save.xml"
 	assert(a._write_copy(target) == OK)
 	scene._deliver()
@@ -288,7 +342,7 @@ func _run() -> void:
 	var reopened := Reader.new().read(target)
 	assert(reopened._generation > 0 and master._generation == 0)
 	assert(master.positions.keys().slice(0, live.size()) == live)
-	assert(session._server._ids().slice(0, ids.size()) == ids)
+	assert(session._batch._ids().slice(0, ids.size()) == ids)
 	var mapping := Writer._xml_nodes(master.paths)
 	for i in master.paths.size():
 		var original := master.paths[i]
@@ -311,7 +365,7 @@ func _run() -> void:
 	assert(not monitor.is_processing() and not monitor._traffic and not monitor._queued)
 	_reflect(a, n)
 	scene._deliver()
-	assert(not session._decisions and not session._kept and not monitor._traffic)
+	assert(not monitor._traffic)
 	scene.get_node("Server/Monitor").button_pressed = true
 	assert(monitor._rows.get_root().get_child_count() == session._log.size())
 	assert(not monitor._sent and not monitor._replayed)
@@ -330,12 +384,13 @@ func _run() -> void:
 	a._back()
 	b._selected.assign([n])
 	b._delete_selected()
-	var deletion: Dictionary = bytes_to_var(session._pending[-1].packet)
-	assert(deletion.ids.size() == 1 and not deletion.after.paths and not deletion.has("before"))
+	var deletion: Dictionary = bytes_to_var(guest._pending[-1].packet)
+	assert(bytes_to_var(deletion.edit).ids.size() == 1 and not bytes_to_var(deletion.edit).after.paths and not bytes_to_var(deletion.edit).has("before"))
 	scene._deliver()
 	assert(_check() and session._rejected == previous_rejections + 1 and Writer._encode(master) == initial_xml)
-	assert(session._decisions[-1] == "Intervening edit")
-	assert(left_panel._replayed == var_to_bytes(deletion).size() and left_panel._sent == session._log[-2].size + session._log[-1].size)
+	assert("Intervening edit" in guest._conflict)
+	assert(left_panel._replayed == var_to_bytes(deletion).size() and left_panel._sent > session._log[-2].size + session._log[-1].size)
+	assert("Private rollback" in right_panel._traffic.map(func(event): return event.note))
 	assert(right_panel._sent == left_panel._replayed and right_panel._replayed == left_panel._sent and not monitor._traffic)
 	for editor in [a, b]:
 		editor.get_node("%Update").get_popup().id_pressed.emit(6)

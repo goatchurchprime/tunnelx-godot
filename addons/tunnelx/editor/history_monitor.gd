@@ -54,7 +54,7 @@ func _visibility() -> void:
 		_replayed = 0
 		_round = 1
 		return
-	var shared: bool = _session != null and (_player < 0 or _editor.document == _session._peers[_player]._doc)
+	var shared: bool = _session != null and (_player < 0 or _editor.document == _session._doc)
 	if _player >= 0:
 		$Bar/History.text = "History"
 		$Bar/Traffic.text = "Traffic"
@@ -115,13 +115,8 @@ static func _ref(index: int) -> String:
 	return "#%d" % (index + 1) if index >= 0 else "—"
 
 func _targets() -> void:
-	var labels := PackedStringArray()
-	for view in _session._views:
-		if _player >= 0 and view._player != _player:
-			continue
-		labels.append("P%d   Undo %s   Redo %s" % [view._player + 1,
-			_ref(view._target(false)), _ref(view._target(true))])
-	$Bar/Targets.text = "        ·        ".join(labels)
+	$Bar/Targets.text = "P%d   Undo %s   Redo %s" % [_session._player + 1,
+		_ref(_session._target(false)), _ref(_session._target(true))]
 	$Bar/Targets.tooltip_text = "Targets in the accepted history. Draft points and pending local edits take priority."
 
 func _observe(label := "") -> void:
@@ -141,7 +136,7 @@ func _observe(label := "") -> void:
 			var host: Dictionary = _session._log[accepted]
 			if host.reverses >= 0:
 				_names[accepted] = ("Undo " if host.undone else "Redo ") + _ref(host.reverses)
-		_queued.append({"player": entry.player, "action": action, "packet": packet, "accepted": accepted,
+		_queued.append({"player": _session._player, "action": action, "packet": packet, "accepted": accepted,
 			"target": entry.get("target", -1), "round": _round})
 	_changed()
 
@@ -152,60 +147,46 @@ func _event(route: String, action: String, index: int, packet: PackedByteArray,
 	_traffic.append({"round": _round, "route": route, "action": action, "index": index,
 		"packet": packet, "note": note, "colour": colour, "target": target})
 
-func _delivered() -> void:
+func _delivered(requests: Array[PackedByteArray], packet: PackedByteArray) -> void:
+	var reply: Dictionary = bytes_to_var(packet)
+	var labels := {}
 	var local := []
-	for peer in _session._peers:
-		local.append([])
-	var accepted := []
-	for i in _queued.size():
-		var q: Dictionary = _queued[i]
-		var player := "P%d" % (q.player + 1)
-		var decision = _session._decisions[i]
-		var watching: bool = _player in [-1, 0, q.player]
-		if q.player != 0:
-			if watching:
-				if _player == 0:
-					_replayed += q.packet.size()
-				else:
-					_sent += q.packet.size()
-				_event(player + " → P1", q.action, -1, q.packet,
-					"Submitted" if q.target < 0 else "History request by reference", BLUE, q.target)
-			if q.target < 0:
-				local[q.player].append(q)
-		elif watching:
-			_event("P1 local", q.action, -1, q.packet, "Host action", BLUE, q.target)
-		if decision is String:
-			if watching:
-				_event("P1 → " + player if q.player else "P1 local", q.action, -1, q.packet, "Rejected · " + decision, RED, q.target)
-			continue
-		var entry: Dictionary = _session._log[decision]
-		var name: String = q.action
+	for q in _queued:
+		var request: Dictionary = bytes_to_var(q.packet)
+		labels[request.seq] = q.action
+		if q.target < 0:
+			local.append(q)
+	for bytes in requests:
+		var request: Dictionary = bytes_to_var(bytes)
+		if _player == 1:
+			_sent += bytes.size()
+		else:
+			_replayed += bytes.size()
+		_event("P2 → P1", "Request %d" % request.seq, -1, bytes, "Submitted", BLUE)
+	if _player == 1:
+		_replayed += packet.size()
+	else:
+		_sent += packet.size()
+	_event("P1 → P2", "Delivery", -1, packet, "Reply", BLUE)
+	for rejection in reply.rejected:
+		_event("P1 → P2", "Request %d" % rejection.seq, -1, PackedByteArray(),
+			"Rejected · " + rejection.reason, RED)
+	var kept: int = _session._kept
+	if _player == 1:
+		for i in range(local.size() - 1, kept - 1, -1):
+			var q: Dictionary = local[i]
+			_event("P2 local", q.action, -1, q.packet, "Private rollback", OCHRE)
+	for i in reply.accepted.size():
+		var item: Dictionary = reply.accepted[i]
+		var index: int = reply.revision + i
+		var entry: Dictionary = _session._log[index]
+		var name: String = labels.get(item.seq, "Edit") if item.author == _session._player else "Edit"
 		if entry.reverses >= 0:
 			name = ("Undo " if entry.undone else "Redo ") + _ref(entry.reverses)
-		if q.accepted < 0:
+		if index == _names.size():
 			_names.append(name)
-		accepted.append(decision)
-		if watching:
-			_event("P1 → " + player if q.player else "P1 local", name, decision, PackedByteArray(), "Accepted " + _ref(decision), GREEN)
-	accepted.sort()
-	for player in _session._kept:
-		if _player not in [-1, 0, player]:
-			continue
-		var kept: int = _session._kept[player]
-		var who := "P%d" % (player + 1)
-		if _player != 0:
-			for i in kept:
-				_event(who + " local", _names[accepted[i]], accepted[i], PackedByteArray(), "Kept in place", GREEN)
-			for i in range(local[player].size() - 1, kept - 1, -1):
-				var q: Dictionary = local[player][i]
-				_event(who + " local", q.action, -1, q.packet, "Private rollback", OCHRE)
-		for i in range(kept, accepted.size()):
-			var index: int = accepted[i]
-			if _player == 0:
-				_sent += _session._log[index].size
-			else:
-				_replayed += _session._log[index].size
-			_event("P1 → " + who, _names[index], index, PackedByteArray(), "Replay " + _ref(index), BLUE)
+		var note := "Kept in place" if i < kept else "Accepted " + _ref(index)
+		_event("P%d" % (item.author + 1), name, index, PackedByteArray(), note, GREEN)
 	_round += 1
 	_queued.clear()
 	_targets()
@@ -223,14 +204,14 @@ func _summary() -> void:
 	var text := "%d edits   ·   %s estimated compact payload   ·   No network connection" % [
 		_round - 1, String.humanize_size(_sent)]
 	if not _local:
-		var totals := "%s submitted / %s replayed" if _player < 0 else "%s sent / %s received"
+		var totals := "%s sent / %s received"
 		text = (totals + "   ·   %d queued   ·   %d accepted   ·   %d rejected") % [
 			String.humanize_size(_sent), String.humanize_size(_replayed),
 			_queued.size(), _session._log.size(), _session._rejected]
 	if _dirty:
 		text = "New activity — tick Follow to resume     " + text
 	$Summary.text = text
-	$Summary.tooltip_text = text + "\nPayload totals while open. In-process simulation. No network headers or response sizes. Last %d traffic events retained." % TRACE_LIMIT
+	$Summary.tooltip_text = text + "\nPayload totals while open. In-process simulation. Serialized requests and replies, excluding transport headers. Last %d traffic events retained." % TRACE_LIMIT
 
 func _row(parent: TreeItem, cells: Array, data: Dictionary, colour: Color) -> void:
 	var row := _rows.create_item(parent)
@@ -255,10 +236,8 @@ func _refresh() -> void:
 	if traffic:
 		for event in _traffic:
 			var bytes := "—"
-			if event.note in ["Submitted", "History request by reference", "Estimate"]:
+			if event.note in ["Submitted", "Reply", "Estimate"]:
 				bytes = str(event.packet.size())
-			elif event.note.begins_with("Replay "):
-				bytes = str(_session._log[event.index].size)
 			_row(root, [event.round, event.route, event.action, event.note, bytes], event, event.colour)
 	else:
 		var reversed_by := {}
@@ -309,9 +288,9 @@ func _inspect() -> void:
 	if index >= 0:
 		var entry: Dictionary = _session._log[index]
 		if entry.reverses < 0:
-			lines.append("%d bytes transferred   ·   %d bytes in original batch" % [entry.size, entry.packet.size()])
+			lines.append("%d compact bytes   ·   %d bytes in original batch" % [entry.size, entry.packet.size()])
 		else:
-			lines.append("%d bytes transferred   ·   Reference to %s" % [entry.size, _ref(entry.root)])
+			lines.append("%d compact bytes   ·   Reference to %s" % [entry.size, _ref(entry.root)])
 		lines.append("%s   P%d   %s     Original %s by P%d" % [_ref(index), entry.player + 1,
 			_names[index], _ref(entry.root), _session._log[entry.root].player + 1])
 		if data.get("target", -1) >= 0:
@@ -319,6 +298,11 @@ func _inspect() -> void:
 		_describe(_session._history_batch(index), lines)
 	elif packet:
 		var message: Dictionary = bytes_to_var(packet)
+		if message.has("accepted"):
+			lines.append("From revision %d   ·   %d accepted   ·   %d rejected" % [
+				message.revision, message.accepted.size(), message.rejected.size()])
+		if message.has("edit"):
+			message = bytes_to_var(message.edit)
 		if message.has("ids"):
 			lines.append("Revision %d   ·   %d existing paths   ·   %d after records" % [
 				message.revision, message.ids.size(), message.after.paths.size()])
@@ -326,8 +310,10 @@ func _inspect() -> void:
 				lines.append(("Changed " if message.after.paths.has(id) else "Deleted ") + _id(id))
 			for id in message.after.paths.keys().slice(0, 50):
 				lines.append("After %s   %s" % [_id(id), message.after.paths[id].style])
-		elif message.has("slot"):
-			lines.append("Reverse pending action %d" % message.slot)
+		elif message.has("target"):
+			lines.append("Reverse " + _ref(message.target))
+		elif message.has("reverse"):
+			lines.append("Reverse pending request %d" % message.reverse)
 	$Body/Inspection/Title.text = heading
 	$Body/Inspection/Title.tooltip_text = heading
 	_details.text = "\n".join(lines)

@@ -33,7 +33,8 @@ func _run() -> void:
 	root.add_child(scene)
 	await process_frame
 	scene.get_node("Server/Hold").button_pressed = true
-	var session = scene._session
+	var session = scene._host
+	var guest = scene._guest
 	var sender = scene._editors[1]
 	var outbox = sender.get_node("%TransferMonitor")
 	var inbox = scene._editors[0].get_node("%TransferMonitor")
@@ -46,37 +47,41 @@ func _run() -> void:
 		if sender.document.heights.has(path.start) and sender.document.heights.has(path.finish):
 			sender._selected.append(i)
 	sender._delete_selected()
-	var proposal: Dictionary = session._pending[0]
+	var proposal: Dictionary = guest._pending[0]
 	var count: int = proposal.local.before.paths.size()
 	var payload: int = proposal.packet.size()
-	assert(bytes_to_var(proposal.packet).ids.size() == count)
+	assert(bytes_to_var(bytes_to_var(proposal.packet).edit).ids.size() == count)
 	scene._deliver()
-	assert(not session._error and session._log.size() == 1)
+	assert(not guest._error and not session._error and session._log.size() == 1)
 	assert(outbox._sent == payload and inbox._replayed == payload)
-	assert(not outbox._replayed and not inbox._sent)
-	assert(int(inbox._rows.get_selected().get_text(4)) == payload)
+	assert(outbox._replayed == inbox._sent and inbox._sent > 0)
+	var response: Dictionary = bytes_to_var(inbox._traffic[1].packet)
+	assert(not response.accepted[0].has("edit") and response.accepted[0].seq == proposal.seq)
+	assert(int(inbox._rows.get_selected().get_text(4)) == session._log[0].size)
 	print("Deleted ", count, ", remaining paths ", sender.document.paths.size(),
 		", nodes ", sender.document.positions.size(), ", full bytes ", session._log[0].packet.size(),
-		", compact bytes ", payload)
-	for peer in session._peers:
-		assert(peer._records == session._server._records and peer._ids() == session._server._ids())
+		", request bytes ", payload, ", ack bytes ", inbox._sent)
+	assert(guest._batch._records == session._batch._records and guest._batch._ids() == session._batch._ids())
 	var deleted := Writer._encode(sender.document)
 	sender._back()
+	var undo_size: int = guest._pending[0].packet.size()
 	scene._deliver()
-	assert(not session._error and session._log.size() == 2)
-	assert(outbox._sent == payload + session._log[1].size and session._log[1].size == var_to_bytes({"target": 0}).size())
-	for peer in session._peers:
+	assert(not guest._error and not session._error and session._log.size() == 2)
+	assert(outbox._sent == payload + undo_size and session._log[1].size == var_to_bytes({"target": 0}).size())
+	for peer in [session._batch, guest._batch]:
 		assert(Writer._encode(peer._doc) == original)
-	print("Restored identical XML on all three copies, undo bytes ", session._log[1].size)
+	print("Restored identical XML on both editors, undo request bytes ", undo_size)
+	assert(session._log == guest._log)
 	assert("Reference to #1" in inbox._details.text and "Added path" in inbox._details.text)
 	sender._shared_history._request(true)
 	scene._deliver()
-	assert(not session._error and session._log.size() == 3)
+	assert(not guest._error and not session._error and session._log.size() == 3)
 	for i in [1, 2]:
 		assert(session._log[i].root == 0 and not session._log[i].has("packet"))
 		assert(session._log[i].corrections.is_empty())
-	for peer in session._peers:
+	for peer in [session._batch, guest._batch]:
 		assert(Writer._encode(peer._doc) == deleted)
+	assert(session._log == guest._log)
 	print("Serialized history entry sizes ", var_to_bytes(session._log[0]).size(), " / ",
 		var_to_bytes(session._log[1]).size(), " / ", var_to_bytes(session._log[2]).size())
 	quit()
