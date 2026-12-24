@@ -1190,6 +1190,7 @@ func _change_symbols(key: String) -> void:
 	_history.commit_action()
 
 func _apply_symbols(id: int, names: PackedStringArray) -> void:
+	document._changed(document.paths[id])
 	document.paths[id]._symbols = names
 	%PlanSymbols._layout(id, document.paths[id])
 	if _selected.size() == 1 and _selected[0] == id:
@@ -1243,6 +1244,7 @@ func _edit_label(id: int, label: Dictionary) -> void:
 
 func _apply_label(id: int, label: Dictionary) -> void:
 	var path := document.paths[id]
+	document._changed(path)
 	path._label = label
 	%PlanLabels._layout(id, path, label)
 	var panel := %WriteTextDialog
@@ -1277,6 +1279,7 @@ func _apply_styles(styles: Dictionary, ids: Array[int]) -> void:
 		var path := document.paths[id]
 		layers[world._layer(path.style)] = true
 		document._area_changes[path] = true
+		document._changed(path)
 		path.style = styles[id]
 		layers[world._layer(path.style)] = true
 	if layers.has("Connective"):
@@ -1569,6 +1572,7 @@ func _set_signal(kind: String, z: float, frame: String) -> void:
 func _apply_signal(id: int, kind: String, z: float, frame: String) -> void:
 	var path := document.paths[id]
 	document._area_changes[path] = true
+	document._changed(path)
 	path._area_signal = kind
 	path._z_relative = z
 	path._frame_xml = frame
@@ -1783,6 +1787,7 @@ func _change_membership(add: bool) -> void:
 func _apply_membership(changes: Dictionary) -> void:
 	var rebuild := false
 	for path in changes:
+		document._changed(path)
 		path._subsets = changes[path]
 		# Undo can restore a subset whose last member was removed before
 		# a topology edit rebuilt the tree (including a first Save As).

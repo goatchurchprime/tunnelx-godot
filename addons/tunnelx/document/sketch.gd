@@ -14,6 +14,7 @@ class OnePath extends Object:
 	var bapfrfore: bool
 	# Current drawing order, only for selection and signed area snapshots.
 	var _index := -1
+	var _path_id := 0 # Session identity, independent of drawing order.
 	var _z_length := INF
 
 	# Immutable source ranges shared by topology edits and undo.
@@ -176,6 +177,11 @@ class OnePathNode extends Object:
 
 
 var paths: Array[OnePath] = []
+var _next_path_id := 1
+var _paths_by_id := {}
+# Only an active batch recorder needs to remember edits between commits.
+var _dirty_paths = null
+
 var _areas := []
 var _areas_ready := false
 var _area_changes := {}
@@ -227,8 +233,17 @@ func _endpoint(id: int, previous: OnePathNode) -> OnePathNode:
 	_nodes[id] = previous
 	return previous
 
+func _changed(path: OnePath, reordered := false) -> void:
+	if _dirty_paths != null:
+		_dirty_paths[path._path_id] = reordered or _dirty_paths.get(path._path_id, false)
+
 func _attach(path: OnePath, index: int) -> void:
 	assert(path._index == -1)
+	if not path._path_id:
+		path._path_id = _next_path_id
+	_next_path_id = maxi(_next_path_id, path._path_id + 1)
+	assert(not _paths_by_id.has(path._path_id))
+	_paths_by_id[path._path_id] = path
 	if _areas_ready:
 		_area_changes[path] = true
 	path._index = index
@@ -240,6 +255,7 @@ func _attach(path: OnePath, index: int) -> void:
 func _detach(path: OnePath) -> void:
 	if _areas_ready:
 		_area_changes[path] = true
+	_paths_by_id.erase(path._path_id)
 	path.pnstart._remove(path, false)
 	path.pnend._remove(path, true)
 	_touched[path.pnstart] = true
@@ -249,10 +265,14 @@ func _detach(path: OnePath) -> void:
 func _append_path(path: OnePath) -> void:
 	_attach(path, paths.size())
 	paths.append(path)
+	_changed(path, true)
 
 func _replace_path(index: int, path: OnePath) -> void:
 	if _areas_ready and not _before_paths:
 		_before_paths = paths.duplicate()
+	assert(path._path_id in [0, paths[index]._path_id])
+	path._path_id = paths[index]._path_id
+	_changed(path)
 	_detach(paths[index])
 	_attach(path, index)
 	_touched[path.pnstart] = true
@@ -264,6 +284,7 @@ func _remove_path(index: int) -> void:
 		_before_paths = paths.duplicate()
 	if _areas_ready and index < paths.size() - 1:
 		_area_shifted = true
+	_changed(paths[index], true)
 	_detach(paths[index])
 	paths.remove_at(index)
 
@@ -274,6 +295,7 @@ func _insert_path(index: int, path: OnePath) -> void:
 		_area_shifted = true
 	_attach(path, index)
 	paths.insert(index, path)
+	_changed(path, true)
 	_touched[path.pnstart] = true
 	_touched[path.pnend] = true
 

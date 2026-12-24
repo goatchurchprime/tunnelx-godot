@@ -1,0 +1,275 @@
+extends RefCounted
+
+const Sketch = preload("../document/sketch.gd")
+const Elevation = preload("../geometry/elevation.gd")
+const Areas = preload("../geometry/areas.gd")
+
+# One recorder per independently loaded sketch. Start before the first edit.
+# Capture at UndoRedo.version_changed, including local undo and redo. Replay
+# targets a separate document and never creates another UndoRedo action.
+var _doc: Sketch
+var _base: PackedByteArray
+var _original := {}
+var _sources := {}
+var _records := {}
+var _order := []
+var _node_order := []
+var _origin: PackedFloat64Array
+
+func _init(doc: Sketch) -> void:
+	assert(doc._dirty_paths == null and doc._areas_ready)
+	_doc = doc
+	_origin = doc.offset.duplicate()
+	_node_order = doc.positions.keys()
+	var digest := HashingContext.new()
+	digest.start(HashingContext.HASH_SHA256)
+	digest.update(var_to_bytes([doc._generation, _origin]))
+	for p in doc.paths:
+		var id := p._path_id
+		if p._xml:
+			_sources[p._xml.begin] = id
+			_original[id] = p._xml
+		_order.append(id)
+		_records[id] = _record(p)
+		digest.update(var_to_bytes([id, _records[id]]))
+	_base = digest.finish()
+	doc._dirty_paths = {}
+
+# Source ordinals refer to the receiving copy's own XML ranges. A split
+# can leave two different path IDs backed by the same original element.
+const FIELDS := {
+	"start": TYPE_INT, "finish": TYPE_INT, "points": TYPE_PACKED_VECTOR2_ARRAY,
+	"style": TYPE_STRING, "splined": TYPE_BOOL, "tail": TYPE_STRING, "head": TYPE_STRING,
+	"_label": TYPE_DICTIONARY, "_symbols": TYPE_PACKED_STRING_ARRAY,
+	"_frame_xml": TYPE_STRING, "_area_signal": TYPE_STRING, "_z_relative": TYPE_FLOAT,
+	"_elevation_path": TYPE_BOOL, "_elevation_centreline": TYPE_BOOL,
+	"_subsets": TYPE_PACKED_STRING_ARRAY,
+}
+
+func _record(p: Sketch.OnePath) -> Dictionary:
+	var values := {
+		"source": _sources[p._xml.begin] if p._xml else 0,
+		"z0": _doc.surveyed.get(p.start), "z1": _doc.surveyed.get(p.finish),
+	}
+	for key in FIELDS:
+		values[key] = p.get(key)
+	return values.duplicate(true)
+
+func _path(id: int, record: Dictionary) -> Sketch.OnePath:
+	var p := _doc._new_path()
+	p._path_id = id
+	p._xml = _original.get(record.source, {})
+	var values := record.duplicate(true)
+	for key in FIELDS:
+		p.set(key, values[key])
+	return p
+
+func _ids() -> Array:
+	var result := []
+	for p in _doc.paths:
+		result.append(p._path_id)
+	return result
+
+# Each moved or inserted path precedes an unaffected neighbour (0 = end).
+# Keeping the entries in drawing order also handles a run of deletions.
+func _anchors(order: Array, moved: Dictionary) -> Dictionary:
+	var result := {}
+	var pending := []
+	for id in order:
+		if moved.has(id):
+			pending.append(id)
+		elif pending:
+			for item in pending:
+				result[item] = id
+			pending.clear()
+	for item in pending:
+		result[item] = 0
+	return result
+
+func _capture() -> Dictionary:
+	var dirty: Dictionary = _doc._dirty_paths
+	var before := {"paths": {}, "order": {}, "exclusive": {}}
+	var after := {"paths": {}, "order": {}, "exclusive": {}}
+	var moved := {}
+	# A surveyed height lives at a shared endpoint. Include unchanged
+	# strokes incident there if a Fuse transferred a station to it.
+	for id in dirty.keys():
+		if not _records.has(id):
+			continue
+		var old: Dictionary = _records[id]
+		for end in [[old.start, old.z0], [old.finish, old.z1]]:
+			if _doc.surveyed.get(end[0]) != end[1] and _doc._nodes.has(end[0]):
+				for index in _doc._nodes[end[0]]._indices():
+					_doc._changed(_doc.paths[index])
+	for id in dirty:
+		var old = _records.get(id)
+		var current = _record(_doc._paths_by_id[id]) if _doc._paths_by_id.has(id) else null
+		if dirty[id]:
+			moved[id] = true
+		elif old == current:
+			continue
+		if old != null:
+			before.paths[id] = old
+		if current != null:
+			after.paths[id] = current
+	if moved:
+		before.order = _anchors(_order, moved)
+		_order = _ids()
+		after.order = _anchors(_order, moved)
+	# Only endpoints created or retired by this edit require exclusive
+	# ownership. Record their marker order, never independent node geometry.
+	var nodes := _doc.positions.keys()
+	if nodes != _node_order:
+		var previous := {}
+		for node in _node_order:
+			previous[node] = true
+		for i in _node_order.size():
+			if not _doc.positions.has(_node_order[i]):
+				before.exclusive[_node_order[i]] = i
+		for i in nodes.size():
+			if not previous.has(nodes[i]):
+				after.exclusive[nodes[i]] = i
+		_node_order = nodes
+	if _origin != _doc.offset:
+		before.origin = _origin
+		_origin = _doc.offset.duplicate()
+		after.origin = _origin
+	_remember(before, after)
+	return {"base": _base, "before": before, "after": after}
+
+func _remember(before: Dictionary, after: Dictionary) -> void:
+	for id in before.paths:
+		_records.erase(id)
+	_records.merge(after.paths.duplicate(true), true)
+	_doc._dirty_paths.clear()
+
+func _endpoints(paths: Dictionary, result: Dictionary) -> bool:
+	for r in paths.values():
+		for key in FIELDS:
+			if typeof(r.get(key)) != FIELDS[key]:
+				return false
+		if r.size() != FIELDS.size() + 3 or not r.has_all(["source", "z0", "z1"]):
+			return false
+		for z in [r.z0, r.z1]:
+			if z != null and (typeof(z) not in [TYPE_FLOAT, TYPE_INT] or not is_finite(z)):
+				return false
+		for point in r.points:
+			if not point.is_finite():
+				return false
+		if r.points.size() < 2 or (r.source and not _original.has(r.source)):
+			return false
+		for end in [[r.start, r.points[0], r.z0], [r.finish, r.points[-1], r.z1]]:
+			if result.has(end[0]) and result[end[0]] != end:
+				return false
+			result[end[0]] = end
+	return true
+
+func _consistent(before: Dictionary, after: Dictionary, endpoints: Dictionary) -> bool:
+	var old := {}
+	if not _endpoints(before.paths, old) or not _endpoints(after.paths, endpoints):
+		return false
+	for node in before.exclusive:
+		if not old.has(node) or endpoints.has(node):
+			return false
+	for node in after.exclusive:
+		if not endpoints.has(node) or _doc._nodes.has(node):
+			return false
+	old.merge(endpoints)
+	for node in old:
+		var outside := false
+		if _doc._nodes.has(node):
+			for i in _doc._nodes[node]._indices():
+				if not before.paths.has(_doc.paths[i]._path_id):
+					outside = true
+					break
+		elif not after.exclusive.has(node):
+			return false
+		if outside and endpoints.has(node):
+			var end: Array = endpoints[node]
+			if _doc.positions[node] != end[1] or _doc.surveyed.get(node) != end[2]:
+				return false
+		if before.exclusive.has(node) != (not outside and not endpoints.has(node)):
+			return false
+	return true
+
+func _replay(batch: Dictionary, forward := true) -> bool:
+	if batch.base != _base or _doc._dirty_paths or _doc.offset != _origin:
+		return false
+	var before: Dictionary = batch.before if forward else batch.after
+	var after: Dictionary = batch.after if forward else batch.before
+	if before.has("origin") != after.has("origin"):
+		return false
+	if before.has("origin") and (before.origin != _doc.offset or after.origin.size() != 3):
+		return false
+	for id in before.paths:
+		if not _doc._paths_by_id.has(id) or _record(_doc._paths_by_id[id]) != before.paths[id]:
+			return false
+		if not after.paths.has(id) and not before.order.has(id):
+			return false
+	for id in after.paths:
+		if id <= 0 or _doc._paths_by_id.has(id) != before.paths.has(id):
+			return false
+		if not before.paths.has(id) and not after.order.has(id):
+			return false
+	var endpoints := {}
+	if not _consistent(before, after, endpoints):
+		return false
+	var moved: Dictionary = before.order.merged(after.order)
+	var insertions := {}
+	if moved:
+		var actual := _anchors(_order, moved)
+		if actual != before.order or actual.keys() != before.order.keys():
+			return false
+		for id in moved:
+			if before.paths.has(id) != before.order.has(id) or after.paths.has(id) != after.order.has(id):
+				return false
+		for id in after.order:
+			var anchor: int = after.order[id]
+			if anchor and (moved.has(anchor) or not _doc._paths_by_id.has(anchor)):
+				return false
+			insertions.get_or_add(anchor, []).append(id)
+
+	# No graph mutation until all before values and joins have passed.
+	for id in after.paths:
+		if not moved.has(id):
+			_doc._replace_path(_doc._paths_by_id[id]._index, _path(id, after.paths[id]))
+	if moved:
+		var removals: Array = before.order.keys()
+		removals.reverse()
+		for id in removals:
+			_doc._remove_path(_doc._paths_by_id[id]._index)
+		var index := 0
+		for anchor in _order + [0]:
+			if moved.has(anchor):
+				continue
+			for id in insertions.get(anchor, []):
+				_doc._insert_path(index, _path(id, after.paths[id]))
+				index += 1
+			index += 1
+		_order = _ids()
+	_doc._finish_edit(0 if moved else -1)
+	for node in before.exclusive:
+		_doc.positions.erase(node)
+		_doc.heights.erase(node)
+		_doc.surveyed.erase(node)
+		_node_order.erase(node)
+	for node in after.exclusive:
+		_node_order.insert(mini(after.exclusive[node], _node_order.size()), node)
+	for end in endpoints.values():
+		_doc.positions[end[0]] = end[1]
+		if end[2] == null:
+			_doc.surveyed.erase(end[0])
+		else:
+			_doc.surveyed[end[0]] = end[2]
+	if after.exclusive:
+		var ordered := {}
+		for node in _node_order:
+			ordered[node] = _doc.positions[node]
+		_doc.positions = ordered
+	if after.has("origin"):
+		_doc.offset = after.origin.duplicate()
+		_origin = _doc.offset.duplicate()
+	if _doc._area_changes:
+		Areas._repair(_doc, Elevation._repair(_doc))
+	_remember(before, after)
+	return true
