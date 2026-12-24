@@ -1,6 +1,6 @@
 [gd_scene format=3]
 
-[ext_resource type="Script" path="res://addons/tunnelx/rendering/sketch_world.gd" id="1"]
+[ext_resource type="Script" path="res://addons/tunnelx/rendering/plan_world.gd" id="1"]
 
 [ext_resource type="Shader" path="res://addons/tunnelx/rendering/stroke.gdshader" id="2"]
 

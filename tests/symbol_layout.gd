@@ -101,5 +101,18 @@ func _run() -> void:
 		assert(plan._items[2839] == local and plan._laid_out.size() > 750)
 	assert(heights == doc.heights and before == Writer._encode(doc))
 	assert(scene._history._target(false) < 0)
+	if doc.paths.size() == 11212:
+		var kept = plan._items[2839]
+		var placed: int = plan._laid_out.size()
+		scene._change_style(1)
+		scene._draw_click(Vector2(100000,100000), -1, false, false)
+		scene._draw_click(Vector2(100010,100000), -1, true, false)
+		scene._back()
+		assert(plan._laid_out.size() == placed and is_same(plan._items[2839], kept))
+		scene._selected.assign([10508])
+		scene._publish_selection()
+		scene._reflect()
+		assert(not plan._laid_out.has(10508) and plan._laid_out.size() > 0)
+		scene._stroke(1)
 	print("Symbol layout, overlaps, chains, area union and hole clipping passed")
 	quit()

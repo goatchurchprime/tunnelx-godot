@@ -9,11 +9,30 @@ var _items := {}
 var _width := 0.625
 var _missing := {}
 var _laid_out := {}
+var _dependencies := {}
+
+func _invalidated(nodes: Dictionary, removed: PackedInt64Array) -> Dictionary:
+	var dirty := {}
+	for id in _dependencies:
+		var group: Dictionary = _dependencies[id]
+		for node in nodes:
+			if group.nodes.has(node):
+				dirty[id] = true
+				break
+		for face in removed:
+			if group.faces.has(face):
+				dirty[id] = true
+				break
+	for id in dirty:
+		_dependencies.erase(id)
+	return dirty
+
 var _bounds := {}
 var _trimmed := {}
 
 func _load_symbols(doc: _Sketch) -> void:
 	_laid_out.clear()
+	_dependencies.clear()
 	_bounds.clear()
 	_trimmed.clear()
 	_items.clear()
@@ -58,6 +77,8 @@ func _update_layout(doc: _Sketch, faces: Array, view: Rect2) -> String:
 	var layout := _Layout.new()
 	var result := layout._run(doc, faces, _styles, view)
 	for id in result:
+		var pid := doc.paths[id]._path_id
+		_dependencies[pid] = layout._dependencies[pid]
 		_laid_out[id] = result[id].size()
 		_trimmed.erase(id)
 		var parts := []

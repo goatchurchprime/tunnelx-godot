@@ -18,7 +18,7 @@ func _run() -> void:
 	var distance := 30 + sqrt(500)
 	assert(is_equal_approx(doc.heights[2], 100.0 / (1 + distance * distance / 100)))
 	assert(not doc.heights.has(4))
-	assert(scene.world.get_node("Paths").mesh.surface_get_array_len(0) > 6)
+	assert(_vertices(scene.world) > 6)
 	assert(scene.world.get_node("Centreline").get_aabb().size.y == 10)
 	assert(scene.get_node("%ConnectiveVisible").button_pressed)
 	assert(scene.world.get_node("Connective").visible)
@@ -50,7 +50,7 @@ func _run() -> void:
 	assert(scene.get_node("%LineStyle").text == "Wall")
 	assert(scene.get_node("%Spline").button_pressed)
 	assert(doc.paths[2].splined)
-	assert(scene.world.get_node("Paths").mesh.surface_get_array_len(0) > 12)
+	assert(_vertices(scene.world) > 12)
 	var ink = scene.world.get_node("Paths").material_override
 	assert(ink.get_shader_parameter("selected_path") == 2)
 	var nodes = scene.get_node("%PlanNodes")
@@ -98,7 +98,7 @@ func _run() -> void:
 	assert(scene.get_node("%Display").get_popup().is_item_disabled(2))
 	scene.get_node("%Display").get_popup().id_pressed.emit(4)
 	assert(ink.get_shader_parameter("not_dotted"))
-	var editor_mesh = scene.world.get_node("Paths").mesh
+	var editor_mesh = scene.world._lines[doc.paths[2]._path_id].mesh
 	assert(not scene.get_node("%DetailRender").toggle_mode)
 	assert(not scene.get_node("%Update").get_popup().is_item_checkable(3))
 	scene.get_node("%Update").get_popup().id_pressed.emit(3)
@@ -111,7 +111,7 @@ func _run() -> void:
 	zoom.button_index = MOUSE_BUTTON_WHEEL_UP
 	zoom.pressed = true
 	scene._inspect(zoom)
-	assert(not scene.world._detail and scene.world.get_node("Paths").mesh == editor_mesh)
+	assert(not scene.world._detail and scene.world._lines[doc.paths[2]._path_id].mesh == editor_mesh)
 	assert(scene.get_node("%Plan").render_target_update_mode == SubViewport.UPDATE_ALWAYS)
 	assert(ink.get_shader_parameter("not_dotted"))
 	assert(scene.world.get_node("Invisible").visible and nodes.visible)
@@ -143,7 +143,7 @@ func _run() -> void:
 	scene._publish_selection()
 	var spline = scene.get_node("%Spline")
 	spline.button_pressed = false
-	assert(not doc.paths[2].splined and scene.world.get_node("Paths").mesh.surface_get_array_len(0) == 12)
+	assert(not doc.paths[2].splined and _vertices(scene.world) == 12)
 	assert(scene.Writer._save(doc, "user://straight.xml") == OK)
 	var loaded = scene.Reader.new().read("user://straight.xml")
 	assert(not loaded.paths[2].splined and loaded.paths[2].points == doc.paths[2].points)
@@ -161,3 +161,10 @@ func _button(pixel: Vector2, button: MouseButton, ctrl := false, down := true) -
 	event.ctrl_pressed = ctrl
 	event.pressed = down
 	return event
+
+
+func _vertices(world) -> int:
+	var count := 0
+	for item in world.get_node("Paths").get_children():
+		count += item.mesh.surface_get_array_len(0)
+	return count

@@ -430,7 +430,8 @@ func _store_sketch(state: Dictionary) -> void:
 	state.layout = {}
 	if symbols._laid_out:
 		state.layout = {"items": symbols._items.duplicate(), "bounds": symbols._bounds.duplicate(),
-			"trimmed": symbols._trimmed.duplicate(), "counts": symbols._laid_out.duplicate()}
+			"trimmed": symbols._trimmed.duplicate(), "counts": symbols._laid_out.duplicate(),
+			"dependencies": symbols._dependencies.duplicate()}
 
 func _switch_sketch(row: TreeItem) -> void:
 	_open_generation += 1
@@ -451,6 +452,8 @@ func _switch_sketch(row: TreeItem) -> void:
 	%img._reset(state.get("directory", ""))
 	%img._active = state.get("scan")
 	_selected.clear()
+	if document and document.geometry_committed.is_connected(_settled):
+		document.geometry_committed.disconnect(_settled)
 	document = state.doc
 	_title = state.title
 	_current_file = state.file
@@ -485,7 +488,7 @@ func _switch_sketch(row: TreeItem) -> void:
 		if not document.positions.has(_draft._start):
 			%PlanNodes._preview_start(_draft._start, _draft._points[0])
 		%PlanNodes._endpoints = {_draft._start: Color("ff80ff")}
-	if document.paths.size() and not world.get_node("Paths").mesh and not world.get_node("Centreline").mesh:
+	if document.paths.size() and not world.get_node("Paths").get_child_count() and not world.get_node("Centreline").mesh:
 		%ConnectiveVisible.button_pressed = true
 	if returning:
 		if _current_file:
@@ -520,7 +523,17 @@ func _restore_layout(state: Dictionary) -> void:
 	_fill.set_shader_parameter("colour_mode", 1 if _area_colour >= 3 else _area_colour)
 	for i in %Colour.get_popup().item_count:
 		%Colour.get_popup().set_item_checked(i, %Colour.get_popup().get_item_id(i) == _area_colour)
+	world._open_plan(document)
+	document.geometry_committed.connect(_settled)
+	%PlanLabels._load_labels(document)
+	%PlanSymbols._load_symbols(document)
+	_annotation_indices.clear()
+	for path in document.paths:
+		if path._label or path._symbols:
+			_annotation_indices[path._path_id] = path._index
+	%PlanNodes._load_nodes(document.positions)
 	_refresh_document()
+	_sync_layers()
 	_refresh_fills()
 	_show_areas(state.get("fills", true))
 	if state.get("layout"):
@@ -529,6 +542,7 @@ func _restore_layout(state: Dictionary) -> void:
 		symbols._bounds = state.layout.bounds
 		symbols._trimmed = state.layout.trimmed
 		symbols._laid_out = state.layout.counts
+		symbols._dependencies = state.layout.dependencies
 		_reclip_symbols()
 
 func _refresh_document(tail_path: Sketch.OnePath = null) -> void:
@@ -536,30 +550,85 @@ func _refresh_document(tail_path: Sketch.OnePath = null) -> void:
 	%Downsketch._clear()
 	_detail_preview(false)
 	_refresh_preview()
-	var layers := _repair_geometry()
-	# An append or tail removal preserves all other shader path IDs.
-	if tail_path:
-		layers[world._layer(tail_path.style)] = true
-		world._rebuild(document, layers.keys())
-	else:
+	_repair_geometry()
+	if not tail_path:
 		%img._index(document)
 		if %Panels.current_tab == 1:
 			_list_images()
-		world.display(document)
-		%PlanLabels._load_labels(document)
-		%PlanSymbols._load_symbols(document)
-	%PlanNodes._load_nodes(document.positions)
 	var rows := maxi(1, ceili(document.paths.size() / 256.0))
 	if not _mask or _mask.get_height() != rows:
 		_tints = null
 		_mask = Image.create(256, rows, false, Image.FORMAT_RGBA8)
 		_selection_texture = ImageTexture.create_from_image(_mask)
 		world.get_node("Paths").material_override.set_shader_parameter("selection_mask", _selection_texture)
+	_recolour()
 	_clear_selection()
-	_sync_layers()
+
+# Annotation drawing and picking use current array indices. Re-key only
+# cached entries when an insertion or deletion moves their owners.
+var _annotation_indices := {}
+var _marked_notes := false
+
+func _remap_annotations() -> void:
+	var moved := {}
+	for id in _annotation_indices:
+		var path: Sketch.OnePath = document._paths_by_id.get(id)
+		var next := path._index if path else -1
+		if next != _annotation_indices[id]:
+			moved[_annotation_indices[id]] = next
+			_annotation_indices[id] = next
+	if not moved:
+		return
+	%PlanLabels.queue_redraw()
+	%PlanSymbols.queue_redraw()
+	var symbols := %PlanSymbols
+	for cache in [%PlanLabels._items, symbols._items, symbols._missing, symbols._bounds,
+			symbols._laid_out, symbols._trimmed]:
+		var updates := {}
+		for index in moved:
+			if cache.has(index):
+				if moved[index] >= 0:
+					updates[moved[index]] = cache[index]
+				cache.erase(index)
+		cache.merge(updates, true)
+
+func _settled(ids: PackedInt64Array, removed: PackedInt64Array, _faces: PackedInt64Array, _origin: bool) -> void:
+	_detail_preview(false)
+	var shifted := false
+	for id in ids:
+		var path: Sketch.OnePath = document._paths_by_id.get(id)
+		if not path or (not world._ends.has(id) and path._index < world._ends.size()):
+			shifted = true
+			break
+	if shifted:
+		_remap_annotations()
+	var nodes: Dictionary = world._update_plan(ids)
+	var dirty: Dictionary = %PlanSymbols._invalidated(nodes, removed)
+	for id in ids:
+		dirty[id] = true
+	for id in dirty:
+		var path: Sketch.OnePath = document._paths_by_id.get(id)
+		var had := _annotation_indices.erase(id)
+		if not path or (not had and not path._label and not path._symbols):
+			continue
+		if path._label or path._symbols:
+			_annotation_indices[id] = path._index
+		%PlanLabels._layout(path._index, path, path._label if path.style == "connective" else {})
+		%PlanSymbols._layout(path._index, path)
+	var markers := %PlanNodes
+	markers._repair(document.positions, nodes)
+	for node in nodes:
+		markers._visible_ids.erase(node)
+		if document._nodes.has(node):
+			for index in document._nodes[node]._indices():
+				var path := document.paths[index]
+				if _visible_path(path) and %subs._matches(path):
+					markers._visible_ids[node] = true
+					break
 
 func _fit() -> void:
 	if document and not document.paths.is_empty():
+		world._frame_bounds()
 		camera.frame(world.bounds)
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -598,10 +667,11 @@ func _detail_preview(enabled: bool) -> void:
 	# retains the single rendered frame in the Plan viewport until then.
 	if enabled:
 		%Downsketch._clear()
+		_end_stripes()
 		if not world._detail:
+			world._show_instances(false)
 			for layer in ["Paths", "Centreline", "AreaFill"]:
 				_editor_meshes[layer] = world.get_node(layer).mesh
-		_end_stripes()
 		_clear_selection()
 		_detail_view = _image_view()
 		world._order_layers(_areas, document.paths)
@@ -610,6 +680,7 @@ func _detail_preview(enabled: bool) -> void:
 		for layer in _editor_meshes:
 			world.get_node(layer).mesh = _editor_meshes[layer]
 		_editor_meshes.clear()
+		world._show_instances(true)
 		world._layers.clear()
 		%Plan.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	world._detail = enabled
@@ -765,7 +836,7 @@ func _set_curve_tolerance(tolerance: float) -> void:
 	_refine_delay = 0.0
 	world._tolerance = tolerance
 	_cancel_split()
-	world._rebuild(document, ["Paths", "Invisible", "Connective"])
+	world._resample()
 	_refresh_fills(true)
 	_reclip_symbols()
 	%Coordinates._reset()
@@ -773,6 +844,9 @@ func _set_curve_tolerance(tolerance: float) -> void:
 func _recolour() -> void:
 	if not _mask:
 		return
+	if _tints or %subs._included:
+		%PlanLabels.queue_redraw()
+		%PlanSymbols.queue_redraw()
 	_tints = null
 	%PlanLabels._outside.clear()
 	if %subs._included.is_empty():
@@ -791,11 +865,15 @@ func _stripe_areas() -> void:
 		return
 	_detail_preview(false)
 	_show_areas(true)
+	world._show_faces(false)
+	world.get_node("AreaFill").mesh = AreaFill._build_fill(_areas, document.paths, world._tolerance, false, true)
 	_fill.set_shader_parameter("stripes", true)
 
 func _end_stripes() -> void:
 	if _fill.get_shader_parameter("stripes"):
 		_fill.set_shader_parameter("stripes", false)
+		world.get_node("AreaFill").mesh = null
+		world._show_faces(true)
 
 func _show_areas(enabled: bool) -> void:
 	%Display.get_popup().set_item_checked(5, enabled)
@@ -809,7 +887,8 @@ func _refresh_fills(new_only := false) -> void:
 		if new_only and face._colour != null:
 			continue
 		_colours._face(face, document.paths, _area_colour, %subs)
-	world.get_node("AreaFill").mesh = AreaFill._mesh(_areas, false, document.paths, world._tolerance)
+	_end_stripes()
+	world._areas_now(_areas)
 	if _areas:
 		%AreaKey/Low.text = "%.1f m" % (_colours._low * 0.1)
 		%AreaKey/High.text = "%.1f m" % (_colours._high * 0.1)
@@ -888,8 +967,7 @@ func _toggle_spline(enabled: bool) -> void:
 		path.splined = enabled
 		layers[world._layer(path.style)] = true
 	if layers:
-		layers.merge(_repair_geometry())
-		world._rebuild(document, layers.keys())
+		_repair_geometry()
 		%Coordinates._reset()
 		_commit_edit("Spline", view)
 
@@ -937,10 +1015,21 @@ func _publish_selection() -> void:
 			for id in document.paths.size():
 				if members.has(document.paths[id]):
 					_mask.set_pixel(id % 256, id >> 8, Color.WHITE)
-		_selection_texture.update(_mask)
+		if world._detail:
+			_selection_texture.update(_mask)
+			ink.set_shader_parameter("selection_mask", _selection_texture)
+		else:
+			world._selection(_mask, _selected, _tints != null or _selected_area >= 0)
 		%PlanLabels._mask = _mask
+	var marked := _selected_area >= 0
+	for index in _selected:
+		if %PlanLabels._items.has(index) or %PlanSymbols._items.has(index):
+			marked = true
+			break
+	if _marked_notes or marked:
 		%PlanLabels.queue_redraw()
-	%PlanSymbols.queue_redraw()
+		%PlanSymbols.queue_redraw()
+	_marked_notes = marked
 	if _selected.size() == 1:
 		var path := document.paths[_selected[0]]
 		endpoints[path.start] = Color("ff80ff")
@@ -1196,22 +1285,15 @@ func _update_title() -> void:
 
 # Run once after all paths and surveyed stations in the batch are final.
 # Heights must be ready before building either area fills or path meshes.
-func _repair_geometry() -> Dictionary:
-	var layers := {}
+func _repair_geometry() -> void:
 	if not document._area_changes:
-		return layers
+		return
 	var changed := Elevation._repair(document)
-	for node: Sketch.OnePathNode in changed:
-		for id in node._indices():
-			layers[world._layer(document.paths[id].style)] = true
 	if Areas._repair(document, changed):
 		_areas = document._areas
 		_selected_area = -1
-		if %PlanSymbols._laid_out:
-			%PlanSymbols._load_symbols(document)
 		_refresh_fills(true)
 	%Coordinates._last = Vector2.INF
-	return layers
 
 func _edit_status() -> void:
 	%Status.text = "%d paths   ·   %d nodes" % [document.paths.size(), document.positions.size()]
@@ -1236,10 +1318,6 @@ func _refresh_history(view: Dictionary) -> void:
 			_refresh_fills()
 	else:
 		_clear_selection()
-		for id in batch._annotations:
-			var path: Sketch.OnePath = document._paths_by_id[id]
-			%PlanLabels._layout(path._index, path, path._label)
-			%PlanSymbols._layout(path._index, path)
 	batch._annotations.clear()
 	batch._rebuild = false
 	batch._subsets_changed = false
@@ -1283,7 +1361,7 @@ func _back() -> void:
 
 func _cancel_draft() -> void:
 	_draft = null
-	%PlanNodes._load_nodes(document.positions)
+	%PlanNodes._drop_preview(document.positions)
 	_clear_selection()
 	_sync_layers()
 	%Status.text = "Drawing cancelled"
@@ -1353,7 +1431,6 @@ func _change_symbols(key: String) -> void:
 func _apply_symbols(id: int, names: PackedStringArray) -> void:
 	document._changed(document.paths[id])
 	document.paths[id]._symbols = names
-	%PlanSymbols._layout(id, document.paths[id])
 	if _selected.size() == 1 and _selected[0] == id:
 		_show_symbols()
 	_edit_status()
@@ -1405,7 +1482,6 @@ func _apply_label(id: int, label: Dictionary) -> void:
 	var path := document.paths[id]
 	document._changed(path)
 	path._label = label
-	%PlanLabels._layout(id, path, label)
 	var panel := %WriteTextDialog
 	if panel.visible and panel._path == path and panel._value() != label:
 		panel._open(id, path)
@@ -1450,12 +1526,7 @@ func _apply_styles(styles: Dictionary, ids: Array[int], defaults: bool) -> void:
 		layers[world._layer(path.style)] = true
 	if layers.has("Connective"):
 		%img._index(document)
-	layers.merge(_repair_geometry())
-	world._rebuild(document, layers.keys())
-	for id in styles:
-		var path := document.paths[id]
-		%PlanSymbols._layout(id, path)
-		%PlanLabels._layout(id, path, path._label if path.style == "connective" else {})
+	_repair_geometry()
 	_selected.assign(ids)
 	for box in [%CentrelineVisible, %ConnectiveVisible]:
 		if layers.has(box.text) and styles.values().has(box.text.to_lower()):
@@ -1587,8 +1658,7 @@ func _press_split(pixel: Vector2) -> void:
 func _cancel_split() -> void:
 	if not _split_hit.is_empty():
 		_split_hit = {}
-		%PlanNodes._load_nodes(document.positions)
-		_collect_visible_nodes()
+		%PlanNodes._drop_preview(document.positions)
 
 func _release_split(node: int) -> void:
 	if node < 0:
@@ -1709,9 +1779,7 @@ func _apply_signal(id: int, kind: String, z: float, frame: String) -> void:
 	path._z_relative = z
 	path._frame_xml = frame
 	path._elevation_path = kind == "elev"
-	var layers := _repair_geometry()
-	if layers:
-		world._rebuild(document, layers.keys())
+	_repair_geometry()
 	_publish_selection()
 	%img._index(document)
 	if frame or %AreaPanel.visible:
@@ -1926,12 +1994,5 @@ func _apply_membership(changes: Dictionary) -> void:
 	if rebuild:
 		%subs._build(document)
 	_clear_selection()
-	if %PlanSymbols._laid_out:
-		%PlanSymbols._load_symbols(document)
-	for id in document.paths.size():
-		var path := document.paths[id]
-		if changes.has(path) and path.style == "connective":
-			%PlanLabels._layout(id, path, path._label)
-			%PlanSymbols._layout(id, path)
 	_subset_selection()
 	_edit_status()

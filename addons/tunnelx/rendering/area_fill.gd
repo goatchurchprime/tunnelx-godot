@@ -113,10 +113,13 @@ static func _stripe_normal(index: int) -> Vector2:
 	return Vector2(sin(angle), -cos(angle))
 
 static func _mesh(faces: Array, detail := false, paths := [], tolerance := Sketch.OnePath._FLATNESS) -> ArrayMesh:
+	return _build_fill(faces, paths, tolerance, detail, false)
+
+static func _build_fill(faces: Array, paths: Array, tolerance: float, detail: bool, striped: bool) -> ArrayMesh:
 	var vertices := PackedVector3Array()
 	var colours := PackedColorArray()
 	var depths := PackedVector2Array()
-	var stripes := PackedVector2Array()
+	var effects := PackedVector2Array()
 	for index in faces.size():
 		var face: Sketch.OneArea = faces[index]
 		if not face._visible or (detail and face.effect != 0):
@@ -125,24 +128,14 @@ static func _mesh(faces: Array, detail := false, paths := [], tolerance := Sketc
 		var colour: Color = face._colour if face._colour != null else _subset_colour(face.subsets)
 		# Keep depth ordering independent of the display ramp. The two
 		# ranges [0,1] and [2,3] distinguish alternating stripe colours.
-		var ramp: float = (face._fraction if face._fraction != null else fraction) + 2.0 * (index % 2)
-		# The plan still draws one mesh. Reuse the unchanged faces' packed
-		# vertices and regenerate stripe coordinates only if their rank moves.
+		var ramp: float = (face._fraction if face._fraction != null else fraction) + (2.0 * (index % 2) if striped else 0.0)
 		if face._plan_tolerance != tolerance:
 			face._plan_tolerance = tolerance
 			face._plan_points = face.points if tolerance == Sketch.OnePath._FLATNESS else Areas._outline(paths, face.boundary, tolerance)
-			face._stripe_index = -1
 			face._vertices.clear()
 			face.triangles = _triangles(face._plan_points)
 			for point in face.triangles:
 				face._vertices.append(Vector3(point.x, face.z, point.y) * 0.1)
-		if face._stripe_index != index:
-			face._stripe_index = index
-			var normal := _stripe_normal(index)
-			var centre: Vector2 = (face.bounds.position.floor() + face.bounds.end.ceil()) * 0.5
-			face._stripes.clear()
-			for point in face.triangles:
-				face._stripes.append(Vector2(normal.dot(point - centre), face.effect))
 		# Java paints a translucent mask immediately before each quality fill.
 		# Use the area rank for depth so even equal-height crossings are ordered.
 		var depth := (index + 1.0) / (faces.size() + 1.0) if detail else fraction
@@ -157,13 +150,23 @@ static func _mesh(faces: Array, detail := false, paths := [], tolerance := Sketc
 			tint.fill(mask)
 			colours.append_array(tint)
 			depths.append_array(uv)
-			for stripe in face._stripes:
-				stripes.append(Vector2(stripe.x, -1))
+			uv.fill(Vector2(0, -1))
+			effects.append_array(uv)
+			uv.fill(Vector2(depth, ramp))
 		vertices.append_array(face._vertices)
 		tint.fill(colour)
 		colours.append_array(tint)
 		depths.append_array(uv)
-		stripes.append_array(face._stripes)
+		# The preview owns all stripe coordinates. Neither the ordinary
+		# area meshes nor OneArea retain a copy after the preview ends.
+		if striped:
+			var normal := _stripe_normal(index)
+			var centre: Vector2 = (face.bounds.position.floor() + face.bounds.end.ceil()) * 0.5
+			for point in face.triangles:
+				effects.append(Vector2(normal.dot(point - centre), face.effect))
+		else:
+			uv.fill(Vector2(0, face.effect))
+			effects.append_array(uv)
 	if vertices.is_empty():
 		return null
 	var arrays := []
@@ -171,7 +174,7 @@ static func _mesh(faces: Array, detail := false, paths := [], tolerance := Sketc
 	arrays[Mesh.ARRAY_VERTEX] = vertices
 	arrays[Mesh.ARRAY_COLOR] = colours
 	arrays[Mesh.ARRAY_TEX_UV] = depths
-	arrays[Mesh.ARRAY_TEX_UV2] = stripes
+	arrays[Mesh.ARRAY_TEX_UV2] = effects
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	return mesh

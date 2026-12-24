@@ -132,6 +132,8 @@ func _run() -> void:
 			await process_frame
 		spatial._check(view)
 	assert(a.document.paths.size() == n + 3)
+	for pane in scene._editors:
+		preload("plan_check.gd")._check(pane)
 	print("Previously skipped edit revived after a late conflict")
 
 	# Reversals name the original edit even if another entry slots in ahead.
@@ -222,4 +224,6 @@ func _run() -> void:
 		print(check._check(peer._doc, true, true))
 		assert(check._issues.is_empty())
 	print("Three-peer convergence passed. Rollbacks ", peers.map(func(peer): return peer._rollbacks))
+	for pane in scene._editors:
+		preload("plan_check.gd")._check(pane)
 	quit()

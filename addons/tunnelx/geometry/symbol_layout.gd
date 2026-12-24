@@ -6,6 +6,7 @@ const _CELL := 8.0
 const _MAX_CELLS := 131072
 
 var _bins := {}
+var _dependencies := {}
 
 var _attempts := 0
 var _placed := 0
@@ -38,6 +39,7 @@ static func _components(doc: _Sketch, faces: Array) -> Array:
 		var stack := [id]
 		var ids := []
 		var areas := {}
+		var nodes := {}
 		while stack:
 			var current: int = stack.pop_back()
 			if current in seen:
@@ -50,10 +52,11 @@ static func _components(doc: _Sketch, faces: Array) -> Array:
 				if faces[index].effect == 0:
 					areas[index] = faces[index]
 			for node in [path.start, path.finish]:
+				nodes[node] = true
 				if node not in blocked and node in links:
 					stack.append_array(links[node])
 					links.erase(node)
-		groups.append({"ids": ids, "areas": areas})
+		groups.append({"ids": ids, "areas": areas, "nodes": nodes})
 	return groups
 
 # A batch contains components that share at least one face, transitively.
@@ -314,6 +317,15 @@ func _run(doc: _Sketch, faces: Array, styles, view: Rect2) -> Dictionary:
 	for batch in _batches(_components(doc, faces), view, doc):
 		_bins.clear()
 		_batch(batch, doc, styles, output)
+		# Placements compete within a batch. Retire the whole batch if a
+		# contributing face disappears or its Connective network changes.
+		var dependencies := {"nodes": {}, "faces": {}}
+		for group in batch:
+			dependencies.nodes.merge(group.nodes)
+			for face in group.areas.values():
+				dependencies.faces[face.get_instance_id()] = true
+			for index in group.ids:
+				_dependencies[doc.paths[index]._path_id] = dependencies
 	return output
 
 func _batch(batch: Array, doc: _Sketch, styles, output: Dictionary) -> void:

@@ -55,4 +55,6 @@ func _run() -> void:
 	await _drain()
 	assert(Writer._encode(c.document) == edited)
 	print("Inline text, symbol assignment, Clear, personal and shared reversals converged")
+	for pane in scene._editors:
+		preload("plan_check.gd")._check(pane)
 	quit()

@@ -135,8 +135,6 @@ class OneArea extends Object:
 	var subsets := PackedStringArray()
 	var triangles := PackedVector2Array()
 	var _vertices := PackedVector3Array()
-	var _stripes := PackedVector2Array()
-	var _stripe_index := -1
 	var _plan_tolerance := -1.0 # Zero means Hide Splines.
 	var _plan_points := PackedVector2Array()
 	var _members := {}

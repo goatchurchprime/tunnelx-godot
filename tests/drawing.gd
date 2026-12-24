@@ -128,7 +128,7 @@ func _test_spline() -> void:
 	scene._process(0.5)
 	assert(display.is_item_checked(10) and scene.world._tolerance == 0.0)
 	assert(scene._areas[0]._plan_points.size() == 4 and wall.splined and button.button_pressed)
-	assert(scene.world.get_node("Paths").mesh.surface_get_array_len(0) == 16)
+	assert(scene.world._lines[wall._path_id].mesh.surface_get_array_len(0) == 16)
 	scene._pick_path(camera.unproject_position(Vector3(point.x, 0, point.y) * 0.1), false)
 	assert(scene._selected.is_empty())
 	scene._pick_path(camera.unproject_position(Vector3(0, 0, 1.5)), false)

@@ -171,8 +171,6 @@ func _crossing(world, camera, sketch: Sketch, centre: Vector2i) -> void:
 	world._order_layers(faces, sketch.paths)
 	world.display(sketch)
 	world.get_node("AreaFill").mesh = preload("../addons/tunnelx/rendering/area_fill.gd")._mesh(faces, true)
-	for face in faces:
-		face.free()
 	await RenderingServer.frame_post_draw
 	var image := root.get_texture().get_image()
 	assert(image.get_pixelv(centre).is_equal_approx(Color.BLACK))
@@ -183,3 +181,19 @@ func _crossing(world, camera, sketch: Sketch, centre: Vector2i) -> void:
 	assert(absf(lower_ink.r - 0.25) < 0.02 and absf(lower_ink.b - 0.75) < 0.02)
 	assert(absf(overlap.g - 0.375) < 0.02 and absf(overlap.b - 0.875) < 0.02)
 	print("Detail area mask, wall outline and crossing order passed")
+
+	# The plan uses independent translucent instances. Sorting must agree
+	# with a single batch even if their existing nodes swap altitude order.
+	world._detail = false
+	world._doc = sketch
+	world.get_node("AreaFill").mesh = null
+	world.get_node("Paths").hide()
+	for i in 2:
+		world._areas_now(faces)
+		await RenderingServer.frame_post_draw
+		var pixel := root.get_texture().get_image().get_pixelv(centre + Vector2i(20, 20))
+		assert(absf(pixel.b - (0.75 if i == 0 else 0.5)) < 0.02 and absf(pixel.g - 0.25) < 0.02, str(pixel))
+		faces.reverse()
+	for face in faces:
+		face.free()
+	print("Hybrid area crossing and reordering passed")

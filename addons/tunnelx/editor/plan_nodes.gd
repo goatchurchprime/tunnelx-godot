@@ -16,46 +16,114 @@ var _active := -1
 var _last_scale := 0.0
 @onready var _camera := get_viewport().get_camera_3d()
 
+var _buckets := {}
+var _stored := {}
+var _order := {}
+var _next_order := 0
+var _preview := -1
+var _reranked := 0
+
 func _load_nodes(positions: Dictionary) -> void:
 	_positions = positions
+	_preview = -1
 	_visible_ids.clear()
 	_reset()
 	_rebuild_shapes()
 
-func _preview_start(id: int, point: Vector2) -> void:
-	# Appending the last node cannot change ranks of earlier nodes.
-	var rank := 0
-	for other in _positions.values():
-		var delta: Vector2 = (point - other).abs()
-		if delta.x < _width and delta.y < _width:
-			rank += 1
-	_positions = _positions.duplicate()
-	_positions[id] = point
+func _cell(point: Vector2) -> Vector2i:
+	return Vector2i((point / _width).floor())
+
+func _near(point: Vector2) -> Array:
+	var cell := _cell(point)
+	var result := []
+	for x in range(-1, 2):
+		for y in range(-1, 2):
+			for id in _buckets.get(cell + Vector2i(x, y), []):
+				var delta: Vector2 = (point - _stored[id]).abs()
+				if delta.x < _width and delta.y < _width:
+					result.append(id)
+	return result
+
+func _rank(id: int, rank: int) -> void:
+	_reranked += 1
 	_ranks[id] = rank
 	if not _shapes.has(rank):
 		_shapes[rank] = _outline(rank)
+
+func _preview_start(id: int, point: Vector2) -> void:
+	_preview = id
+	_positions = _positions.duplicate()
+	_positions[id] = point
+	_rank(id, _near(point).size())
 	_visible_ids[id] = true
+
+func _drop_preview(positions: Dictionary) -> void:
+	if _preview >= 0:
+		_visible_ids.erase(_preview)
+		_ranks.erase(_preview)
+		_preview = -1
+	_positions = positions
+	_reset()
+
+func _insert(id: int, point: Vector2) -> void:
+	_stored[id] = point
+	_buckets.get_or_add(_cell(point), []).append(id)
+	if not _order.has(id):
+		_order[id] = _next_order
+		_next_order += 1
 
 func _rebuild_shapes() -> void:
 	_ranks.clear()
 	_shapes.clear()
-	var buckets := {}
+	_buckets.clear()
+	_stored.clear()
+	_order.clear()
+	_next_order = 0
 	for id in _positions:
 		var point: Vector2 = _positions[id]
-		var cell := Vector2i((point / _width).floor())
+		_rank(id, _near(point).size())
+		if id != _preview:
+			_insert(id, point)
+
+func _repair(positions: Dictionary, touched: Dictionary) -> void:
+	# Undo can restore an earlier marker. Its neighbours count earlier
+	# entries in the document, independent of node ID or insertion time here.
+	var reordered := _preview < 0 and not is_same(_positions, positions)
+	_drop_preview(positions)
+	if reordered:
+		_order.clear()
+		_next_order = 0
+		for id in positions:
+			_order[id] = _next_order
+			_next_order += 1
+	var dirty := {}
+	for id in touched:
+		if _stored.get(id) == positions.get(id) and not reordered:
+			continue
+		if _stored.has(id):
+			var old: Vector2 = _stored[id]
+			for other in _near(old):
+				dirty[other] = true
+			var cell := _cell(old)
+			_buckets[cell].erase(id)
+			if not _buckets[cell]:
+				_buckets.erase(cell)
+			_stored.erase(id)
+			_ranks.erase(id)
+		if positions.has(id):
+			_insert(id, positions[id])
+			for other in _near(positions[id]):
+				dirty[other] = true
+		else:
+			_order.erase(id)
+	for id in dirty:
+		if not _stored.has(id):
+			continue
 		var rank := 0
-		for x in range(-1, 2):
-			for y in range(-1, 2):
-				for other in buckets.get(cell + Vector2i(x, y), []):
-					var delta: Vector2 = (point - other).abs()
-					if delta.x < _width and delta.y < _width:
-						rank += 1
-		if not buckets.has(cell):
-			buckets[cell] = []
-		buckets[cell].append(point)
-		_ranks[id] = rank
-		if not _shapes.has(rank):
-			_shapes[rank] = _outline(rank)
+		for other in _near(_stored[id]):
+			if _order[other] < _order[id]:
+				rank += 1
+		_rank(id, rank)
 
 static func _outline(rank: int) -> PackedVector2Array:
 	if rank == 0:
