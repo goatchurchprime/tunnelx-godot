@@ -80,6 +80,11 @@ func _run() -> void:
 	editor._draw_click(Vector2(40, 10), -1, false, false)
 	editor._draw_click(Vector2(50, 10), -1, true, false)
 	assert(active.paths.size() == old_count + 1)
+	var unaffected = view._layers[1].get_node("Areas").mesh
+	await process_frame
+	await process_frame
+	assert(view._layers[0]._without_z == missing + 1)
+	assert(view._layers[1].get_node("Areas").mesh == unaffected)
 	window._refresh()
 	assert(view._layers[0]._without_z == missing + 1)
 	editor._back()
@@ -87,6 +92,19 @@ func _run() -> void:
 	# Exercise the same double-click used by the window at two different
 	# depths. Hidden foreground surfaces and masked lines cannot win.
 	_test_pick(window, view)
+	# Closing the two details must restore all covered master shots.
+	for layer in view._layers:
+		layer.show()
+	var parent = editor.get_node("%OpenSketches")
+	var detail = view._layers[0]._source
+	var second = view._layers[1]._source
+	parent.remove_child(detail)
+	parent.remove_child(second)
+	await process_frame
+	await process_frame
+	assert(view._layers.size() == 1 and view._layers[0]._drawn == count)
+	parent.add_child(second)
+	parent.add_child(detail)
 	window.hide()
 	print("Spatial placement, visibility, document preservation and unsaved refresh passed")
 	quit()
@@ -103,7 +121,9 @@ func _test_pick(window, view) -> void:
 	data[Mesh.ARRAY_VERTEX] = PackedVector3Array([Vector3(-10, 6, -10), Vector3(10, 6, -10), Vector3(0, 6, 10)])
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, data)
-	layer.get_node("Areas").mesh = mesh
+	var extra = MeshInstance3D.new()
+	extra.mesh = mesh
+	layer.get_node("Areas").add_child(extra)
 	layer.get_node("Paths").hide()
 	layer.get_node("Centreline").mesh = layer._lines(PackedVector3Array([Vector3(-3, 2, 0), Vector3(3, 2, 0)]), Color.RED)
 	window._centre = Vector3(5, 0, 4)
@@ -116,6 +136,7 @@ func _test_pick(window, view) -> void:
 	click.position = canvas.size * 0.5
 	canvas.gui_input.emit(click)
 	assert(window._centre.is_equal_approx(Vector3(5, 16, 4)))
+	extra.free()
 	layer.get_node("Areas").hide()
 	canvas.gui_input.emit(click)
 	assert(window._centre.is_equal_approx(Vector3(5, 12, 4)))

@@ -30,6 +30,8 @@ func _exercise(first: int) -> void:
 	var b = scene._editors[first]
 	var c = scene._editors[last]
 	var original = _collab(0)._active
+	var spatial = preload("spatial_check.gd")
+	var live = spatial._attach(a)
 	assert(not _collab(0).visible and _collab(1).visible and _collab(2).visible)
 	var n: int = a.document.paths.size()
 	var path := _draw(a, Vector2(11, 33), Vector2(69, 93))
@@ -58,6 +60,7 @@ func _exercise(first: int) -> void:
 	await _settle()
 	assert(_collab(0)._routes.size() == 2)
 	var other = _collab(first)._active
+	var second = spatial._attach(a)
 	assert(_peers()[first] == _peer(first, other) and _peers()[0] == _peer(0, other))
 	_draw(a, Vector2(12, 11), Vector2(16, 13))
 	await _step()
@@ -128,4 +131,8 @@ func _exercise(first: int) -> void:
 	await process_frame
 	await _drain()
 	assert(session._log[0].player == 0 and _collab(0)._routes.size() == 3)
+	for view in [live, second]:
+		while view._layers[0]._faces or view._layers[0]._pending:
+			await process_frame
+		spatial._check(view)
 	print("P1 then P%d then P%d passed, including failed join retry and equal XML bases" % [first + 1, last + 1])

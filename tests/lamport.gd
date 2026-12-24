@@ -102,6 +102,8 @@ func _run() -> void:
 	var b = scene._editors[1]
 	var c = scene._editors[2]
 	var peers = _peers()
+	var spatial = preload("spatial_check.gd")
+	var views = [spatial._attach(a), spatial._attach(c)]
 	assert(scene._links.map(func(link): return link.delay.selected) == [1,2,3,4,5,6])
 	var n: int = a.document.paths.size()
 	var first := _draw(a, Vector2(12, 22), Vector2(23, 26))
@@ -125,6 +127,10 @@ func _run() -> void:
 	assert(peers[2]._timeline[-1].reason == "Path changed")
 	await _drain()
 	assert(peers[2]._timeline[-1].reason == "" and peers[2]._timeline[-2].reason == "Path changed")
+	for view in views:
+		while view._layers[0]._faces or view._layers[0]._pending:
+			await process_frame
+		spatial._check(view)
 	assert(a.document.paths.size() == n + 3)
 	print("Previously skipped edit revived after a late conflict")
 
@@ -203,6 +209,10 @@ func _run() -> void:
 	a._back()
 	await _drain()
 	assert(Writer._encode(c.document) == original)
+	for view in views:
+		while view._layers[0]._faces or view._layers[0]._pending:
+			await process_frame
+		spatial._check(view)
 	for peer in peers:
 		var size: int = peer._timeline.size()
 		var duplicate: Array[PackedByteArray] = [peer._timeline[0].packet]

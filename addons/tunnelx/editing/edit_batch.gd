@@ -187,9 +187,15 @@ func _expand(message: Dictionary) -> Dictionary:
 	return {"base": _base, "before": before, "after": after}
 
 func _remember(before: Dictionary, after: Dictionary) -> void:
+	# _remember runs for local capture, retraction and replay. Accumulate
+	# the union here, but publish only when the whole operation is over.
+	if after.has("origin"):
+		_doc._origin_changed = true
 	for id in before.paths:
+		_doc._changed_paths[id] = true
 		_records.erase(id)
 	for id in after.paths:
+		_doc._changed_paths[id] = true
 		var path: Sketch.OnePath = _doc._paths_by_id[id]
 		var instances: Array = _instances.get_or_add(id, [])
 		if path not in instances:
@@ -257,6 +263,7 @@ func _replay(batch: Dictionary, forward := true) -> bool:
 func _finish_geometry() -> void:
 	if _doc._area_changes:
 		Areas._repair(_doc, Elevation._repair(_doc))
+	_doc._publish_geometry()
 
 func _apply(batch: Dictionary, forward := true) -> bool:
 	if batch.base != _base or _doc._dirty_paths or _doc.offset != _origin:

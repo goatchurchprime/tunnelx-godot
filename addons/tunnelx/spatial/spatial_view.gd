@@ -10,6 +10,12 @@ var _layers := []
 var _has_heights := false
 var _low := 0.0
 var _span := 0.0
+var _master: Node
+var _revision := 0
+var _station_revision := 0
+var _builds := 0
+var _range_scans := 0
+var _surface_budget_us := 2000
 
 # The import matcher requires one-to-one correspondence. For display only,
 # collapse repeated straight shots between the same named nodes. Keep every
@@ -68,6 +74,8 @@ static func _terminal_matches(base: Sketch, ends: Dictionary, detail: Sketch, hi
 			used[j] = true
 
 func _rebuild(sources: Array, master: Node) -> void:
+	_builds += 1
+	_master = master
 	$Labels._reset()
 	var hidden := {}
 	for layer in _layers:
@@ -83,6 +91,60 @@ func _rebuild(sources: Array, master: Node) -> void:
 		return
 	var anchor: Node = master if master else sources.front()
 	_origin = anchor._state.doc.offset.duplicate()
+	_range(sources)
+	# More recently opened detail drawings get first claim on shared shots.
+	var order := sources.duplicate()
+	order.reverse()
+	if master:
+		order.erase(master)
+		order.append(master)
+	var base := _survey(master._state.doc) if master else {}
+	var ends := _ends(base.doc) if master else {}
+	# In the standalone editor use its current library and per-sketch style.
+	# An independent OpenSketch (e.g. XR) also works without the editor or XML styles.
+	var directory := ProjectSettings.globalize_path("res://").path_join("../tunnelx/symbols").simplify_path()
+	for source in order:
+		var parent: Node = source.get_parent()
+		var editor := parent.owner if parent and parent.name == "OpenSketches" else null
+		var plan = editor.get_node_or_null("%PlanSymbols") if editor else null
+		var styles := preload("../xml/symbol_styles.gd").new()
+		var library_path: String = plan._styles._directory if plan else directory
+		if styles._directory != library_path:
+			styles._load_directory(library_path)
+		var active: bool = plan != null and source._state.doc == editor.document
+		styles._active = plan._styles._active if active else source._state.get("style", "base250")
+		styles._mapping = plan._styles._mapping if active else source._state.get("mapping", {})
+		var doc: Sketch = source._state.doc
+		var offset := _offset(doc)
+		var matches := _matches(source, base, ends)
+		var layer := Presentation.instantiate()
+		add_child(layer, true)
+		var colour: Color = Color("7296bf") if source == master else _COLOURS[_layers.size() % _COLOURS.size()]
+		layer._build(source, offset, matches, colour, (_low - 1.0 - offset.y) * 10.0, styles)
+		layer.visible = not hidden.has(source)
+		_layers.append(layer)
+	_materials()
+	_mask()
+
+func _matches(source: Node, base: Dictionary, ends: Dictionary) -> Dictionary:
+	var doc: Sketch = source._state.doc
+	var matches := {}
+	if _master == source:
+		matches = base.ids
+	elif _master:
+		var detail := _survey(doc)
+		var hits := Match.match_paths(base.doc, detail.doc)
+		_terminal_matches(base.doc, ends, detail.doc, hits)
+		for i in detail.ids:
+			if hits.has(detail.ids[i]):
+				matches[i] = hits[detail.ids[i]]
+	return matches
+
+func _range(sources: Array) -> void:
+	_range_scans += 1
+	_has_heights = false
+	_low = 0
+	_span = 0
 	# Compare metres in the common frame before narrowing offsets to Vector3.
 	# Keep the diagnostic plane out of the survey depth scale.
 	var low := INF
@@ -98,63 +160,20 @@ func _rebuild(sources: Array, master: Node) -> void:
 		_has_heights = true
 		_low = low
 		_span = high - low
-	# More recently opened detail drawings get first claim on shared shots.
-	var order := sources.duplicate()
-	order.reverse()
-	if master:
-		order.erase(master)
-		order.append(master)
-	var base := _survey(master._state.doc) if master else {}
-	var ends := _ends(base.doc) if master else {}
-	# In the standalone editor use its current library and per-sketch style.
-	# An independent OpenSketch (e.g. XR) also works without the editor or XML styles.
-	var styles := preload("../xml/symbol_styles.gd").new()
-	var directory := ProjectSettings.globalize_path("res://").path_join("../tunnelx/symbols").simplify_path()
-	for source in order:
-		var parent: Node = source.get_parent()
-		var editor := parent.owner if parent and parent.name == "OpenSketches" else null
-		var plan = editor.get_node_or_null("%PlanSymbols") if editor else null
-		var library_path: String = plan._styles._directory if plan else directory
-		if styles._directory != library_path:
-			styles._load_directory(library_path)
-		var active: bool = plan != null and source._state.doc == editor.document
-		styles._active = plan._styles._active if active else source._state.get("style", "base250")
-		styles._mapping = plan._styles._mapping if active else source._state.get("mapping", {})
-		var doc: Sketch = source._state.doc
-		var offset := Vector3.ZERO
-		if _origin.size() == 3 and doc.offset.size() == 3:
-			# Subtract projected coordinates in double precision before narrowing.
-			offset = Vector3(doc.offset[0] - _origin[0], doc.offset[2] - _origin[2], _origin[1] - doc.offset[1])
-		var matches := {}
-		if master == source:
-			matches = base.ids
-		elif master:
-			var detail := _survey(doc)
-			var hits := Match.match_paths(base.doc, detail.doc)
-			_terminal_matches(base.doc, ends, detail.doc, hits)
-			for i in detail.ids:
-				if hits.has(detail.ids[i]):
-					matches[i] = hits[detail.ids[i]]
-		var layer := Presentation.instantiate()
-		add_child(layer, true)
-		var colour: Color = Color("7296bf") if source == master else _COLOURS[_layers.size() % _COLOURS.size()]
-		layer._build(source, offset, matches, colour, (_low - 1.0 - offset.y) * 10.0)
-		layer._annotations(styles, _low - 1.0 - offset.y)
-		layer.visible = not hidden.has(source)
-		_layers.append(layer)
-	# All meshes share one elevation scale, fixed until the next rebuild.
+
+func _materials() -> void:
 	for layer in _layers:
 		for child in ["Areas", "Centreline"]:
 			var material: ShaderMaterial = layer.get_node(child).material_override
 			material.set_shader_parameter("low", _low - layer.position.y)
 			material.set_shader_parameter("span", _span)
-	_mask()
 
 func _mask() -> void:
 	var covered := {}
 	for layer in _layers:
 		if layer.visible:
 			layer._mask(covered)
+		layer._bounds_now()
 
 func _bounds(visible_only := true, except: Node = null) -> AABB:
 	var result := AABB()
@@ -163,3 +182,72 @@ func _bounds(visible_only := true, except: Node = null) -> AABB:
 			continue
 		result = result.merge(layer._bounds) if result.size != Vector3.ZERO else layer._bounds
 	return result
+
+# The editor may deliver many settled operations between rendered frames.
+# Each SpatialView drains its own ID sets and only reads the latest document.
+func _process(_delta: float) -> void:
+	var rematch := false
+	var range_changed := false
+	var changed := false
+	var annotations := false
+	for layer in _layers.duplicate():
+		if not is_instance_valid(layer._source) or not layer._source.is_inside_tree():
+			_layers.erase(layer)
+			layer.free()
+			annotations = true
+			range_changed = true
+			rematch = true
+			continue
+		layer._surfaces._sync_material()
+		layer._paths._sync_material()
+		layer._symbols._sync_material()
+		if layer._origin_dirty:
+			layer._origin_dirty = false
+			layer.position = _offset(layer._doc)
+			range_changed = true
+			annotations = true
+			rematch = true
+		if layer._pending:
+			if layer._range_changed(_low, _low + _span):
+				range_changed = true
+	if range_changed:
+		_range(_layers.map(func(layer): return layer._source))
+		_materials()
+		for layer in _layers:
+			layer._set_floor((_low - 1.0 - layer.position.y) * 10.0)
+	for layer in _layers:
+		if layer._pending:
+			for id in layer._pending:
+				var path: Sketch.OnePath = layer._doc._paths_by_id.get(id)
+				if layer._legs.has(id) or (path and path.style == "centreline"):
+					rematch = true
+					break
+			if layer._update_paths():
+				annotations = true
+			layer._bounds_now()
+			changed = true
+	if rematch:
+		if not is_instance_valid(_master) or not _master.is_inside_tree():
+			_master = null
+		var base := _survey(_master._state.doc) if _master else {}
+		var ends := _ends(base.doc) if _master else {}
+		for layer in _layers:
+			layer._survey(_matches(layer._source, base, ends))
+		_mask()
+		_station_revision += 1
+		changed = true
+	if annotations:
+		$Labels._reset()
+	var deadline := Time.get_ticks_usec() + _surface_budget_us
+	for layer in _layers:
+		if layer._retired or layer._faces or layer._surfaces._dirty:
+			layer._update_surfaces(deadline)
+			layer._bounds_now()
+			changed = true
+	if changed:
+		_revision += 1
+
+func _offset(doc: Sketch) -> Vector3:
+	if _origin.size() != 3 or doc.offset.size() != 3:
+		return Vector3.ZERO
+	return Vector3(doc.offset[0] - _origin[0], doc.offset[2] - _origin[2], _origin[1] - doc.offset[1])

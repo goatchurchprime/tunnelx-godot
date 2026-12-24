@@ -99,6 +99,7 @@ static func _repair(doc: Sketch, levels := {}) -> bool:
 	for node: Sketch.OnePathNode in levels:
 		for id in node._indices():
 			var p := doc.paths[id]
+			doc._changed_paths[p._path_id] = true
 			for face in [p.kaleft, p.karight]:
 				if face and face not in obsolete:
 					reheight[face] = true
@@ -106,6 +107,9 @@ static func _repair(doc: Sketch, levels := {}) -> bool:
 	var kept := []
 	for face: Sketch.OneArea in doc._areas:
 		if face in obsolete:
+			var id: int = face.get_instance_id()
+			doc._changed_faces.erase(id)
+			doc._removed_faces[id] = true
 			_link(face, old if old else doc.paths, false)
 			face.free()
 		else:
@@ -128,8 +132,11 @@ static func _repair(doc: Sketch, levels := {}) -> bool:
 		if face:
 			_link(face, doc.paths, true)
 			kept.append(face)
+			doc._changed_faces[face.get_instance_id()] = true
 			changed = true
 	for face in reheight:
+		# The slope can change while the mean height stays the same.
+		doc._changed_faces[face.get_instance_id()] = true
 		if _set_height(doc, face):
 			changed = true
 	if changed:

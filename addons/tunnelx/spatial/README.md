@@ -11,13 +11,14 @@ Drag to orbit, middle or right drag to pan, and use the wheel to zoom at the
 pointer. Double-click a passage surface, wall or survey leg to centre the
 orbit at that depth. The frontmost hit wins, so hide a foreground layer
 to pick behind it. Double-click a drawing in the list to fit it. **Fit all** includes the visible
-master. **Plan** looks straight down. **Refresh** takes a new snapshot of
-open drawings and derives passage surfaces from current paths and heights.
+master. **Plan** looks straight down. Open views follow committed edits, undo,
+redo and multiplayer replay automatically. **Refresh** rebuilds the view
+and includes newly opened sketches.
 Node heights update with edits. **Update → Verify Node Z** checks the result.
 
 **Depth** colours the centreline by elevation using the same ramp as the
 passage surfaces. The key includes the drawing's vertical offset, in metres.
-The range covers the full set of drawings at refresh time and stays fixed
+The range covers all layers, follows changes to height extremes and stays fixed
 while navigating or hiding layers. Turn Depth off for per-drawing leg colours.
 
 **Labels** shows sketch text facing the camera at each Connective's start.
@@ -44,7 +45,7 @@ selected. Rotate the view to separate overlapping stations. Toggling layers or
 refreshing clears the measurement.
 
 The standalone window owns the camera and controls. SpatialView.tscn
-prepares annotations on the same explicit refresh as the geometry. Its
+updates annotations with their owning paths. Its
 Labels child shares up to 64 visible Label3Ds across all sketches and
 uses the viewport camera, including perspective cameras. A standalone
 OpenSketch can supply the drawing without an editor. If the symbol directory
@@ -55,7 +56,7 @@ The spatial view assumes a common coordinate system, subtracting the
 master's offset (or the first sketch's offset) before converting to Godot
 east, up and south. It makes no adjustments to surveyed heights. Paths and surfaces
 with missing heights lie flat on one shared plane, 1 m below the lowest known
-height across the refreshed sketches. With no known heights the plane is 1 m
+height across the displayed sketches. With no known heights the plane is 1 m
 below the view origin. These display heights stay out of station measurements,
 the depth scale and the drawing itself.
 
@@ -69,3 +70,44 @@ within 5 cm. These rules affect display only.
 
 The optional integration test `godot --headless --script tests/spatial.gd`
 uses the three local Expo examples. Run in an empty Godot user profile.
+
+## Embedding and live updates
+
+Call `SpatialView._rebuild(sources, master)` on initial placement and when
+changing the drawing list, master or style library. Keep the OpenSketch nodes
+in the tree and the view processing. Removing a source discards its queued
+work and restores covered legs. Independent views may share the same sketch.
+A view keeps its original coordinate frame during edits.
+
+The sketch emits `geometry_committed(path_ids, removed_face_ids, changed_face_ids,
+origin_changed)` after local repair or a complete Lamport delivery. Path IDs
+are session IDs. Face IDs are local Godot instance IDs and may already be
+obsolete when the next frame starts. Each presentation coalesces those sets.
+No additional network messages or external refresh calls are needed.
+
+Paths and symbol previews share groups of up to 128 strokes. Areas share
+groups of up to 16 faces. Groups target at most 8192 vertices, keeping an
+oversized individual stroke or face intact. The original MeshInstance3D
+holds group zero. Include its MeshInstance3D children when inspecting geometry.
+Set the material override on the parent as before. The other groups follow it
+on the next processing pass.
+
+Lines update first. Stale triangles leave the picking mesh immediately on
+that pass. Surface work has a soft 2 ms budget per view checked between faces.
+One large triangulation, group uploads or bulk removals can exceed it.
+Centreline changes can require rematching all layers. Origin changes and
+changes at height extremes can require a new height range and fallback plane.
+These costs are separate from the editor's own plan redraw and repair.
+
+Run the following in a fresh Godot user profile with the local Expo data.
+
+```sh
+fish="$HOME/data/cuccexpo/drawings/290/fishfacerazor3.xml"
+godot --headless --script tests/progressive.gd -- "$fish"
+godot --headless --script tests/lamport.gd -- "$fish"
+godot --headless --script tests/lamport_join.gd -- "$fish"
+```
+
+The progressive test separates editor command time from two synchronous
+SpatialView processing passes. A separate live frame includes scheduling.
+These headless times exclude GPU rendering and headset presentation.

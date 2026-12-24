@@ -48,55 +48,203 @@ static func _append(points: PackedVector3Array, stroke: Sketch.OnePath, a: float
 		points.append(next)
 		previous = next
 
-func _build(source: Node, offset: Vector3, matches: Dictionary, colour: Color, fallback_z: float) -> void:
+const Groups = preload("mesh_groups.gd")
+var _paths: Groups
+var _surfaces: Groups
+var _symbols: Groups
+var _doc: Sketch
+var _styles
+var _floor_z: float
+var _missing := {}
+var _floor_paths := {}
+var _floor_faces := {}
+var _ends := {}
+var _levels := {}
+var _legs := {}
+var _pending := {}
+var _retired := {}
+var _faces := {}
+var _origin_dirty := false
+var _note_index := {}
+var _face_builds := 0
+var _path_updates := 0
+
+func _build(source: Node, offset: Vector3, matches: Dictionary, colour: Color, fallback_z: float, styles) -> void:
 	_source = source
 	position = offset
 	_colour = colour
-	var doc: Sketch = source._state.doc
-	var ink := PackedVector3Array()
-	for i in doc.paths.size():
-		var p := doc.paths[i]
-		if p.style in ["connective", "invisible"] or p._elevation_centreline:
-			continue
-		# Keep the whole path flat instead of inventing a slope to the floor.
-		var known := doc.heights.has(p.start) and doc.heights.has(p.finish)
-		if not known:
-			_without_z += 1
-		var a: float = doc.heights[p.start] if known else fallback_z
-		var b: float = doc.heights[p.finish] if known else fallback_z
-		if p.style == "centreline":
-			if known and p.tail:
-				_labels[_leg_points.size()] = p.tail
-			_append(_leg_points, p, a, b)
-			if known and p.head:
-				_labels[_leg_points.size() - 1] = p.head
-			for segment in p.points.size() - 1:
-				_leg_ids.append(matches.get(i, -1) if known else -1)
-		else:
-			_append(ink, p, a, b)
-	if not ink.is_empty():
-		$Paths.mesh = _lines(ink, Color("e7f5ff"))
-		# Derive from the intact topology. Removing paths invalidates signed
-		# boundary indices and can create spurious faces at unlevelled ends.
-		var faces := Areas._snapshot(doc)
-		var mesh := AreaFill._surface_mesh(doc, faces, fallback_z)
-		for face in faces:
+	_doc = source._state.doc
+	_styles = styles
+	_floor_z = fallback_z
+	_levels = _doc.heights.duplicate()
+	_paths = Groups.new($Paths, 128)
+	_surfaces = Groups.new($Areas, 16, true)
+	_symbols = Groups.new($Symbols, 128)
+	for path in _doc.paths:
+		_pending[path._path_id] = true
+	_update_paths()
+	_survey(matches)
+	# The editor already owns the linked faces. A bare survey viewer has
+	# no edit recorder, so its temporary snapshot must remain independent.
+	var faces := _doc._areas if _doc._areas_ready else Areas._snapshot(_doc)
+	for face in faces:
+		_surface(face)
+		if not _doc._areas_ready:
 			face.free()
-		if mesh:
-			# Compute face normals once in sketch-local metres. Differences
-			# of adjacent fragment positions lose precision at cave scale.
-			var surface := SurfaceTool.new()
-			surface.create_from(mesh, 0)
-			surface.generate_normals()
-			$Areas.mesh = surface.commit()
+	_surfaces._flush()
+	_bounds_now()
+	_doc.geometry_committed.connect(_queue_changes)
+
+func _queue_changes(paths: PackedInt64Array, removed: PackedInt64Array,
+		changed: PackedInt64Array, moved: bool) -> void:
+	for id in paths:
+		_pending[id] = true
+	for id in removed:
+		_faces.erase(id)
+		_retired[id] = true
+	for id in changed:
+		_retired[id] = true
+		_faces[id] = true
+	_origin_dirty = _origin_dirty or moved
+
+func _survey(matches: Dictionary) -> void:
+	_leg_points.clear()
+	_leg_ids.clear()
+	_labels.clear()
+	_legs.clear()
+	for path in _doc.paths:
+		if path.style != "centreline" or path._elevation_centreline:
+			continue
+		_legs[path._path_id] = true
+		var known := _doc.heights.has(path.start) and _doc.heights.has(path.finish)
+		if known and path.tail:
+			_labels[_leg_points.size()] = path.tail
+		_stroke(_leg_points, path, known)
+		if known and path.head:
+			_labels[_leg_points.size() - 1] = path.head
+		for segment in path.points.size() - 1:
+			_leg_ids.append(matches.get(path._index, -1) if known else -1)
+
+func _stroke(out: PackedVector3Array, path: Sketch.OnePath, known: bool) -> void:
+	var a: float = _doc.heights[path.start] if known else _floor_z
+	var b: float = _doc.heights[path.finish] if known else _floor_z
+	_append(out, path, a, b)
+
+func _bounds_now() -> void:
 	var bounds := AABB()
-	if _leg_points.size():
-		bounds = AABB(_leg_points[0], Vector3.ZERO)
-		for p in _leg_points:
-			bounds = bounds.expand(p)
-	if ink.size():
-		bounds = bounds.merge($Paths.mesh.get_aabb()) if _leg_points.size() else $Paths.mesh.get_aabb()
-	_bounds = AABB(bounds.position + offset, bounds.size)
+	var first := true
+	for root in [$Centreline, $Paths, $Areas, $Symbols]:
+		for item in [root] + root.get_children():
+			if item.mesh:
+				bounds = item.mesh.get_aabb() if first else bounds.merge(item.mesh.get_aabb())
+				first = false
+	_bounds = AABB(bounds.position + position, bounds.size)
+
+# Use the same contour and tessellator as AreaFill._surface_mesh. The
+# editor's subset visibility, stripe and detail caches are view-local.
+func _surface(face: Sketch.OneArea) -> void:
+	var id := face.get_instance_id()
+	_floor_faces.erase(id)
+	if face.effect != 0:
+		return
+	_face_builds += 1
+	var contour := AreaFill._contour(_doc, face.boundary)
+	if not contour:
+		_floor_faces[id] = true
+		for point in face.points:
+			contour.append(Vector3(point.x, _floor_z, point.y))
+	var points := PackedVector3Array()
+	if contour.size() >= 3:
+		AreaFill._append_surface(points, contour)
+	for i in points.size():
+		points[i] *= 0.1
+	_surfaces._put(id, points, AreaFill._subset_colour(face.subsets))
+
+func _set_floor(z: float) -> void:
+	if z == _floor_z:
+		return
+	_floor_z = z
+	_pending.merge(_floor_paths)
+	for id in _floor_faces:
+		if _doc._areas_ready:
+			if not _retired.has(id):
+				_retired[id] = true
+				_faces[id] = true
+		elif _surfaces._by_id.has(id):
+			# An unedited source has no live face objects.
+			var part: Dictionary = _surfaces._by_id[id].parts[id]
+			for i in part.points.size():
+				part.points[i].y = z * 0.1
+			_surfaces._dirty[_surfaces._by_id[id]] = true
+
+func _update_surfaces(deadline: int) -> void:
+	# Drop stale picking geometry once, even when replacement takes several frames.
+	for id in _retired:
+		_surfaces._remove(id)
+		_floor_faces.erase(id)
+	_retired.clear()
+	var finished := PackedInt64Array()
+	for id in _faces:
+		var face := instance_from_id(id) as Sketch.OneArea
+		if face:
+			_surface(face)
+		finished.append(id)
+		if Time.get_ticks_usec() >= deadline:
+			break
+	for id in finished:
+		_faces.erase(id)
+	_surfaces._flush()
+
+func _update_paths() -> bool:
+	var labels := preload("../rendering/plan_labels.gd").new()
+	var symbols := preload("../rendering/plan_symbols.gd").new()
+	labels._styles = _styles
+	symbols._styles = _styles
+	var notes_changed := false
+	_path_updates += _pending.size()
+	for id in _pending:
+		var path: Sketch.OnePath = _doc._paths_by_id.get(id)
+		_missing.erase(id)
+		_floor_paths.erase(id)
+		_ends.erase(id)
+		_symbols._remove(id)
+		if _note_index.has(id):
+			var index: int = _note_index[id]
+			_note_index.erase(id)
+			var last: Dictionary = _notes.pop_back()
+			if index < _notes.size():
+				_notes[index] = last
+				_note_index[last.path_id] = index
+			notes_changed = true
+		if not path:
+			_paths._remove(id)
+			continue
+		_ends[id] = [path.start, path.finish]
+		if path._symbols or (path.style == "connective" and path._label):
+			if not _doc.heights.has(path.start):
+				_floor_paths[id] = true
+			if _annotation(path, labels, symbols):
+				notes_changed = true
+		if path.style in ["connective", "invisible"] or path._elevation_centreline:
+			_paths._remove(id)
+			continue
+		var known := _doc.heights.has(path.start) and _doc.heights.has(path.finish)
+		if not known:
+			_missing[id] = true
+			_floor_paths[id] = true
+		if path.style == "centreline":
+			_paths._remove(id)
+		else:
+			var points := PackedVector3Array()
+			_stroke(points, path, known)
+			_paths._put(id, points, Color("e7f5ff"))
+	_without_z = _missing.size()
+	labels.free()
+	symbols.free()
+	_pending.clear()
+	_paths._flush()
+	_symbols._flush()
+	return notes_changed
 
 # Prefer the mapped fontcolours label ink. Survey subsets often have no
 # colour rule at all, so derive a repeatable hue from their name.
@@ -113,42 +261,37 @@ func _ink(path: Sketch.OnePath, styles, colour: Color) -> Color:
 		return Color(AreaFill._SUBSETS[tag])
 	return Color.from_hsv((tag.hash() % 360) / 360.0, 0.57, 1.0)
 
-# Refresh takes a snapshot. Rendering never needs a live editor or path.
-func _annotations(styles, floor_y: float) -> void:
-	var doc: Sketch = _source._state.doc
-	var labels := preload("../rendering/plan_labels.gd").new()
-	labels._styles = styles
-	labels._load_labels(doc)
-	for id in labels._items:
-		var path := doc.paths[id]
-		var item: Dictionary = labels._items[id]
-		var height: float = doc.heights.get(path.start, floor_y * 10.0)
-		var anchor := path.points[0]
-		var lines := PackedStringArray()
-		for line in item.lines:
-			lines.append(line.text)
-		var area: Dictionary = styles._lookup(path, "labels", "area")
-		var em: float = item.factor * labels._EM
-		_notes.append({"id": path.get_instance_id(), "text": "\n".join(lines), "font": item.font,
-				"colour": _ink(path, styles, item.colour), "point": Vector3(anchor.x, height, anchor.y) * 0.1,
-				"align": Vector2(path._label.x + 1, 1 - path._label.y) * 0.5,
-				"extent": item.rect.size / em, "metres": em * 0.1,
-				"major": path._label.style == "area" or em >= float(area.get("size", labels._SIZES.area))})
-	labels.free()
-	var symbols := preload("../rendering/plan_symbols.gd").new()
-	symbols._styles = styles
-	symbols._load_symbols(doc)
-	var ink := PackedVector3Array()
-	for id in symbols._items:
-		var path := doc.paths[id]
-		var height: float = doc.heights.get(path.start, floor_y * 10.0) * 0.1
-		for part in symbols._items[id]:
+func _annotation(path: Sketch.OnePath, labels, symbols) -> bool:
+	var id := path._path_id
+	var height: float = _doc.heights.get(path.start, _floor_z) * 0.1
+	if path._symbols:
+		symbols._layout(id, path)
+		var ink := PackedVector3Array()
+		for part in symbols._items.get(id, []):
 			var line: PackedVector2Array = part.points
 			for i in range(0 if part.filled else 1, line.size()):
 				ink.append(Vector3(line[i - 1].x * 0.1, height, line[i - 1].y * 0.1))
 				ink.append(Vector3(line[i].x * 0.1, height, line[i].y * 0.1))
-	symbols.free()
-	$Symbols.mesh = _lines(ink, Color("ffe496"))
+		_symbols._put(id, ink, Color("ffe496"))
+	if path.style != "connective" or not path._label:
+		return false
+	labels._layout(id, path, path._label)
+	if not labels._items.has(id):
+		return false
+	var item: Dictionary = labels._items[id]
+	var anchor := path.points[0]
+	var lines := PackedStringArray()
+	for line in item.lines:
+		lines.append(line.text)
+	var area: Dictionary = _styles._lookup(path, "labels", "area")
+	var em: float = item.factor * labels._EM
+	_note_index[id] = _notes.size()
+	_notes.append({"id": path.get_instance_id(), "path_id": id, "text": "\n".join(lines), "font": item.font,
+			"colour": _ink(path, _styles, item.colour), "point": Vector3(anchor.x * 0.1, height, anchor.y * 0.1),
+			"align": Vector2(path._label.x + 1, 1 - path._label.y) * 0.5,
+			"extent": item.rect.size / em, "metres": em * 0.1,
+			"major": path._label.style == "area" or em >= float(area.get("size", labels._SIZES.area))})
+	return true
 
 func _mask(covered: Dictionary) -> void:
 	_stations.clear()
@@ -165,3 +308,33 @@ func _mask(covered: Dictionary) -> void:
 			covered[id] = true
 	_drawn = points.size() / 2
 	$Centreline.mesh = _lines(points, _colour)
+
+# Deleting or moving a path can remove an old extreme. Only rescan the
+# height range when a changed endpoint could actually change that range.
+func _range_changed(low: float, high: float) -> bool:
+	var nodes := {}
+	for id in _pending:
+		for node in _ends.get(id, []):
+			nodes[node] = true
+		var path: Sketch.OnePath = _doc._paths_by_id.get(id)
+		if path:
+			nodes[path.start] = true
+			nodes[path.finish] = true
+	var rescan := false
+	for node in nodes:
+		var old = _levels.get(node)
+		var next = _doc.heights.get(node)
+		if old == next:
+			continue
+		if old != null:
+			var z: float = old * 0.1 + position.y
+			if z <= low + 0.0001 or z >= high - 0.0001:
+				rescan = true
+		if next != null:
+			var z: float = next * 0.1 + position.y
+			if z < low or z > high or _levels.is_empty():
+				rescan = true
+			_levels[node] = next
+		else:
+			_levels.erase(node)
+	return rescan

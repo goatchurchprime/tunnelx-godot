@@ -1,5 +1,29 @@
 extends RefCounted
 
+# Emitted once after a local command or an entire Lamport delivery settles.
+# Path IDs belong to the session. Face instance IDs belong to this process
+# only. Consumers must resolve IDs again before doing deferred work.
+signal geometry_committed(path_ids: PackedInt64Array, removed_face_ids: PackedInt64Array,
+		changed_face_ids: PackedInt64Array, origin_changed: bool)
+
+var _changed_paths := {}
+var _removed_faces := {}
+var _changed_faces := {}
+var _origin_changed := false
+
+func _publish_geometry() -> void:
+	if not (_changed_paths or _removed_faces or _changed_faces or _origin_changed):
+		return
+	var paths_out := PackedInt64Array(_changed_paths.keys())
+	var removed := PackedInt64Array(_removed_faces.keys())
+	var faces := PackedInt64Array(_changed_faces.keys())
+	var moved := _origin_changed
+	_changed_paths.clear()
+	_removed_faces.clear()
+	_changed_faces.clear()
+	_origin_changed = false
+	geometry_committed.emit(paths_out, removed, faces, moved)
+
 # Drawing coordinates stay in TunnelX units. Only the renderer converts to metres.
 class OnePath extends Object:
 	# Each link points to another end arriving at the SAME node. Fore

@@ -8,6 +8,24 @@ var _sources: Node
 var _preset := []
 var _distance := 1000.0
 var _chosen := false
+var _revision := 0
+var _station_revision := 0
+
+func _process(_delta: float) -> void:
+	if _revision == %SpatialView._revision or not %Layers.get_root():
+		return
+	_revision = %SpatialView._revision
+	if _station_revision != %SpatialView._station_revision:
+		_station_revision = %SpatialView._station_revision
+		%Overlay._reset()
+	for row in %Layers.get_root().get_children():
+		var layer = row.get_metadata(0)
+		if not is_instance_valid(layer):
+			row.free()
+			continue
+		row.set_text(1, "%d / %d segments" % [layer._drawn, layer._leg_ids.size()] if layer.visible and %Lines.button_pressed else "—")
+		row.set_text(2, "%d without Z" % layer._without_z)
+	_pose()
 
 func _ready() -> void:
 	close_requested.connect(hide)
@@ -196,29 +214,34 @@ func _pick(pixel: Vector2, scale: float) -> void:
 		if bounds.grow(scale * 5.0).intersects_ray(origin + layer.position, -basis.z) == null:
 			continue
 		for child in ["Areas", "Paths", "Centreline"]:
-			var item: MeshInstance3D = layer.get_node(child)
-			if not item.visible or not item.mesh:
+			var root: MeshInstance3D = layer.get_node(child)
+			if not root.visible:
 				continue
-			var points: PackedVector3Array = item.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
-			if child == "Areas":
-				for i in range(0, points.size(), 3):
-					var hit = Geometry3D.ray_intersects_triangle(origin, -basis.z, points[i], points[i + 1], points[i + 2])
-					if hit != null:
-						var z := (local - Vector3(hit)).dot(basis.z)
-						if z < nearest:
+			for item in [root] + root.get_children():
+				if not item.mesh or not item.visible:
+					continue
+				if item.mesh.get_aabb().grow(scale * 5.0).intersects_ray(origin, -basis.z) == null:
+					continue
+				var points: PackedVector3Array = item.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+				if child == "Areas":
+					for i in range(0, points.size(), 3):
+						var hit = Geometry3D.ray_intersects_triangle(origin, -basis.z, points[i], points[i + 1], points[i + 2])
+						if hit != null:
+							var z := (local - Vector3(hit)).dot(basis.z)
+							if z < nearest:
+								nearest = z
+								target = hit + layer.position
+				else:
+					for i in range(0, points.size(), 2):
+						var a := points[i] - local
+						var b := points[i + 1] - local
+						var line := (b - a).slide(basis.z)
+						var t := clampf(-a.dot(line) / line.length_squared(), 0, 1) if line.length_squared() > 1e-10 else float(b.dot(basis.z) > a.dot(basis.z))
+						var hit := a.lerp(b, t)
+						var z := -hit.dot(basis.z)
+						if z < nearest and hit.slide(basis.z).length_squared() <= 25 * scale * scale:
 							nearest = z
-							target = hit + layer.position
-			else:
-				for i in range(0, points.size(), 2):
-					var a := points[i] - local
-					var b := points[i + 1] - local
-					var line := (b - a).slide(basis.z)
-					var t := clampf(-a.dot(line) / line.length_squared(), 0, 1) if line.length_squared() > 1e-10 else float(b.dot(basis.z) > a.dot(basis.z))
-					var hit := a.lerp(b, t)
-					var z := -hit.dot(basis.z)
-					if z < nearest and hit.slide(basis.z).length_squared() <= 25 * scale * scale:
-						nearest = z
-						target = focus + hit
+							target = focus + hit
 	if is_finite(nearest):
 		_centre = target
 		_pose()

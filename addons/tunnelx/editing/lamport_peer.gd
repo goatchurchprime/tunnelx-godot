@@ -76,6 +76,8 @@ func _entry(message: Dictionary, packet: PackedByteArray) -> Dictionary:
 func _commit(label: String, before: Dictionary, after: Dictionary) -> void:
 	var edit := _batch._capture()
 	if not edit.before.paths and not edit.after.paths and not edit.before.has("origin"):
+		# Even a no-op replacement can retire linked face instances.
+		_doc._publish_geometry()
 		return
 	var message := _new_message(label)
 	message.ids = PackedInt64Array(edit.before.paths.keys())
@@ -89,6 +91,7 @@ func _commit(label: String, before: Dictionary, after: Dictionary) -> void:
 		message.versions[0] = _writers.get(0, 0)
 	_views[message.id] = [before, after]
 	_accept(_append(message), edit, -1, {})
+	_doc._publish_geometry()
 
 func _append(message: Dictionary) -> Dictionary:
 	var packet := var_to_bytes(message)
