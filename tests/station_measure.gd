@@ -32,6 +32,18 @@ func _run() -> void:
 	assert(material.get_shader_parameter("ramp") == layer.get_node("Areas").material_override.get_shader_parameter("ramp"))
 	window.get_node("%Depth").button_pressed = false
 	assert(not material.get_shader_parameter("by_depth"))
+	window.get_node("%Stations").button_pressed = true
+	window.get_node("%Plan").pressed.emit()
+	await process_frame
+	await process_frame
+	var first: Vector2 = camera.unproject_position(Vector3.ZERO)
+	var move := InputEventMouseMotion.new()
+	move.position = first
+	canvas.gui_input.emit(move)
+	assert("1583.78" in window.get_node("%Readout").text)
+	_click(canvas, first)
+	assert(overlay._picks.size() == 1 and overlay._picks[0].name == "a")
+	window.get_node("%Stations").button_pressed = false
 	window.get_node("%Measure").button_pressed = true
 	await process_frame
 	await process_frame

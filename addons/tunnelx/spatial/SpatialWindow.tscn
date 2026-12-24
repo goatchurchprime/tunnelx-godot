@@ -45,32 +45,6 @@ size_flags_horizontal = 3
 fit_to_longest_item = false
 tooltip_text = "Match visible detail centrelines to this survey"
 
-[node name="Lines" type="CheckButton" parent="Layout/Bar"]
-unique_name_in_owner = true
-layout_mode = 2
-button_pressed = true
-text = "Centrelines"
-
-[node name="Areas" type="CheckButton" parent="Layout/Bar"]
-unique_name_in_owner = true
-layout_mode = 2
-button_pressed = true
-text = "Areas"
-
-[node name="Depth" type="CheckButton" parent="Layout/Bar"]
-unique_name_in_owner = true
-layout_mode = 2
-button_pressed = true
-text = "Depth"
-tooltip_text = "Colour centrelines by elevation or by drawing"
-
-[node name="Measure" type="Button" parent="Layout/Bar"]
-unique_name_in_owner = true
-layout_mode = 2
-toggle_mode = true
-text = "Measure"
-tooltip_text = "Click two survey stations. Click a third to start again."
-
 [node name="Fit" type="Button" parent="Layout/Bar"]
 unique_name_in_owner = true
 layout_mode = 2
@@ -81,7 +55,56 @@ unique_name_in_owner = true
 layout_mode = 2
 text = "Plan"
 
+[node name="Display" type="HFlowContainer" parent="Layout"]
+layout_mode = 2
+
+[node name="Lines" type="CheckButton" parent="Layout/Display"]
+unique_name_in_owner = true
+layout_mode = 2
+button_pressed = true
+text = "Centrelines"
+
+[node name="Areas" type="CheckButton" parent="Layout/Display"]
+unique_name_in_owner = true
+layout_mode = 2
+button_pressed = true
+text = "Areas"
+
+[node name="Depth" type="CheckButton" parent="Layout/Display"]
+unique_name_in_owner = true
+layout_mode = 2
+button_pressed = true
+text = "Depth"
+tooltip_text = "Colour centrelines by elevation or by drawing"
+
+[node name="Labels" type="CheckButton" parent="Layout/Display"]
+unique_name_in_owner = true
+layout_mode = 2
+button_pressed = true
+text = "Labels"
+tooltip_text = "Show sketch text at its Connective. Zoom in for smaller labels."
+
+[node name="Symbols" type="CheckButton" parent="Layout/Display"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Symbols"
+tooltip_text = "Preview symbol outlines at their Connectives"
+
+[node name="Stations" type="CheckButton" parent="Layout/Display"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Stations"
+tooltip_text = "Hover or click a station or name for its full name, drawing and elevation"
+
+[node name="Measure" type="Button" parent="Layout/Display"]
+unique_name_in_owner = true
+layout_mode = 2
+toggle_mode = true
+text = "Measure"
+tooltip_text = "Click two survey stations. Click a third to start again."
+
 [node name="Canvas" type="SubViewportContainer" parent="Layout"]
+clip_contents = true
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_vertical = 3
@@ -117,7 +140,7 @@ script = ExtResource("3")
 unique_name_in_owner = true
 visible = false
 layout_mode = 2
-autowrap_mode = 3
+clip_text = true
 
 [node name="Layers" type="Tree" parent="Layout"]
 unique_name_in_owner = true

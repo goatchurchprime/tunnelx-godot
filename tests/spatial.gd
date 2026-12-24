@@ -39,6 +39,13 @@ func _run() -> void:
 	assert(window._master == master._source and upper.position == Vector3.ZERO)
 	assert(fish.position.is_equal_approx(Vector3(12.56, 16.7821, -54.5)))
 	assert(fish.get_node("Areas").mesh and upper.get_node("Areas").mesh)
+	assert(fish._notes.size() > 100 and fish._stations.size() > 1000)
+	var symbols = fish.get_node("Symbols")
+	assert(not symbols.visible)
+	if editor.get_node("%PlanSymbols")._styles._choices:
+		assert(symbols.mesh and symbols.mesh.surface_get_array_len(0) > 0)
+	window.get_node("%Symbols").button_pressed = true
+	assert(symbols.visible)
 	assert(unrelated != fish._source._state.doc and unrelated != upper._source._state.doc)
 	assert(not fish._leg_ids.has(-1))
 	var count: int = master._leg_ids.size()

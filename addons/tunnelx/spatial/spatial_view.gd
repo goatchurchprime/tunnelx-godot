@@ -68,6 +68,7 @@ static func _terminal_matches(base: Sketch, ends: Dictionary, detail: Sketch, hi
 			used[j] = true
 
 func _rebuild(sources: Array, master: Node) -> void:
+	$Labels._reset()
 	var hidden := {}
 	for layer in _layers:
 		if not layer.visible:
@@ -105,7 +106,20 @@ func _rebuild(sources: Array, master: Node) -> void:
 		order.append(master)
 	var base := _survey(master._state.doc) if master else {}
 	var ends := _ends(base.doc) if master else {}
+	# In the standalone editor use its current library and per-sketch style.
+	# An independent OpenSketch (e.g. XR) also works without the editor or XML styles.
+	var styles := preload("../xml/symbol_styles.gd").new()
+	var directory := ProjectSettings.globalize_path("res://").path_join("../tunnelx/symbols").simplify_path()
 	for source in order:
+		var parent: Node = source.get_parent()
+		var editor := parent.owner if parent and parent.name == "OpenSketches" else null
+		var plan = editor.get_node_or_null("%PlanSymbols") if editor else null
+		var library_path: String = plan._styles._directory if plan else directory
+		if styles._directory != library_path:
+			styles._load_directory(library_path)
+		var active: bool = plan != null and source._state.doc == editor.document
+		styles._active = plan._styles._active if active else source._state.get("style", "base250")
+		styles._mapping = plan._styles._mapping if active else source._state.get("mapping", {})
 		var doc: Sketch = source._state.doc
 		var offset := Vector3.ZERO
 		if _origin.size() == 3 and doc.offset.size() == 3:
@@ -125,6 +139,7 @@ func _rebuild(sources: Array, master: Node) -> void:
 		add_child(layer, true)
 		var colour: Color = Color("7296bf") if source == master else _COLOURS[_layers.size() % _COLOURS.size()]
 		layer._build(source, offset, matches, colour, (_low - 1.0 - offset.y) * 10.0)
+		layer._annotations(styles, _low - 1.0 - offset.y)
 		layer.visible = not hidden.has(source)
 		_layers.append(layer)
 	# All meshes share one elevation scale, fixed until the next rebuild.

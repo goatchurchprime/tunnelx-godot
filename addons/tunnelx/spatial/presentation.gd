@@ -10,6 +10,7 @@ var _leg_ids := PackedInt32Array()
 # Only real endpoints are survey stations. Bends are rendering vertices.
 var _labels := {}
 var _stations := {}
+var _notes := []
 var _colour: Color
 var _without_z := 0
 var _drawn := 0
@@ -96,6 +97,58 @@ func _build(source: Node, offset: Vector3, matches: Dictionary, colour: Color, f
 	if ink.size():
 		bounds = bounds.merge($Paths.mesh.get_aabb()) if _leg_points.size() else $Paths.mesh.get_aabb()
 	_bounds = AABB(bounds.position + offset, bounds.size)
+
+# Prefer the mapped fontcolours label ink. Survey subsets often have no
+# colour rule at all, so derive a repeatable hue from their name.
+func _ink(path: Sketch.OnePath, styles, colour: Color) -> Color:
+	var tags: Array = styles._attributes(path)
+	if tags:
+		if colour != Color.BLACK:
+			return colour
+		return Color(styles._area_colour(tags.back()), 1.0)
+	if path._subsets.is_empty():
+		return Color.WHITE if colour == Color.BLACK else colour
+	var tag := path._subsets[-1]
+	if AreaFill._SUBSETS.has(tag):
+		return Color(AreaFill._SUBSETS[tag])
+	return Color.from_hsv((tag.hash() % 360) / 360.0, 0.57, 1.0)
+
+# Refresh takes a snapshot. Rendering never needs a live editor or path.
+func _annotations(styles, floor_y: float) -> void:
+	var doc: Sketch = _source._state.doc
+	var labels := preload("../rendering/plan_labels.gd").new()
+	labels._styles = styles
+	labels._load_labels(doc)
+	for id in labels._items:
+		var path := doc.paths[id]
+		var item: Dictionary = labels._items[id]
+		var height: float = doc.heights.get(path.start, floor_y * 10.0)
+		var anchor := path.points[0]
+		var lines := PackedStringArray()
+		for line in item.lines:
+			lines.append(line.text)
+		var area: Dictionary = styles._lookup(path, "labels", "area")
+		var em: float = item.factor * labels._EM
+		_notes.append({"id": path.get_instance_id(), "text": "\n".join(lines), "font": item.font,
+				"colour": _ink(path, styles, item.colour), "point": Vector3(anchor.x, height, anchor.y) * 0.1,
+				"align": Vector2(path._label.x + 1, 1 - path._label.y) * 0.5,
+				"extent": item.rect.size / em, "metres": em * 0.1,
+				"major": path._label.style == "area" or em >= float(area.get("size", labels._SIZES.area))})
+	labels.free()
+	var symbols := preload("../rendering/plan_symbols.gd").new()
+	symbols._styles = styles
+	symbols._load_symbols(doc)
+	var ink := PackedVector3Array()
+	for id in symbols._items:
+		var path := doc.paths[id]
+		var height: float = doc.heights.get(path.start, floor_y * 10.0) * 0.1
+		for part in symbols._items[id]:
+			var line: PackedVector2Array = part.points
+			for i in range(0 if part.filled else 1, line.size()):
+				ink.append(Vector3(line[i - 1].x * 0.1, height, line[i - 1].y * 0.1))
+				ink.append(Vector3(line[i].x * 0.1, height, line[i].y * 0.1))
+	symbols.free()
+	$Symbols.mesh = _lines(ink, Color("ffe496"))
 
 func _mask(covered: Dictionary) -> void:
 	_stations.clear()

@@ -31,6 +31,11 @@ cast_shadow = 0
 material_override = SubResource("Ink")
 cast_shadow = 0
 
+[node name="Symbols" type="MeshInstance3D" parent="."]
+visible = false
+material_override = SubResource("Ink")
+cast_shadow = 0
+
 [node name="Centreline" type="MeshInstance3D" parent="."]
 material_override = SubResource("Legs")
 cast_shadow = 0

@@ -20,6 +20,17 @@ func _ready() -> void:
 	%Areas.toggled.connect(_show_layers.unbind(1))
 	%Lines.toggled.connect(_show_layers.unbind(1))
 	%Depth.toggled.connect(_show_layers.unbind(1))
+	%Labels.toggled.connect(func(enabled):
+		%SpatialView.get_node("Labels").visible = enabled
+		%Overlay.queue_redraw())
+	%Symbols.toggled.connect(func(enabled):
+		for layer in %SpatialView._layers:
+			layer.get_node("Symbols").visible = enabled)
+	%Stations.toggled.connect(func(enabled):
+		if enabled:
+			%Lines.button_pressed = true
+		%Overlay._reset())
+	%Canvas.mouse_exited.connect(func(): %Overlay._hover(Vector2.INF))
 	%Measure.toggled.connect(func(enabled):
 		if enabled:
 			%Lines.button_pressed = true
@@ -68,6 +79,8 @@ func _refresh() -> void:
 	%Master.select(sources.find(_master) + 1)
 	var previous: PackedFloat64Array = %SpatialView._origin
 	%SpatialView._rebuild(sources, _master)
+	for layer in %SpatialView._layers:
+		layer.get_node("Symbols").visible = %Symbols.button_pressed
 	var origin: PackedFloat64Array = %SpatialView._origin
 	if previous.size() == 3 and origin.size() == 3:
 		_centre += Vector3(previous[0] - origin[0], previous[2] - origin[2], origin[1] - previous[1])
@@ -124,7 +137,7 @@ func _fit(bounds: AABB) -> void:
 	_pose()
 
 func _pose() -> void:
-	%Overlay.queue_redraw()
+	%Overlay._invalidate()
 	var basis := Basis(Vector3.UP, _yaw) * Basis(Vector3.RIGHT, -_pitch)
 	var bounds: AABB = %SpatialView._bounds()
 	# Orthographic depth only has to enclose visible geometry. Hidden
@@ -143,7 +156,7 @@ func _navigate(event: InputEvent) -> void:
 		if event.double_click and event.pressed:
 			%Overlay._press = Vector2.INF
 			_pick(event.position, scale)
-		elif %Measure.button_pressed:
+		elif %Measure.button_pressed or %Stations.button_pressed:
 			%Overlay._click(event)
 		return
 	if event is InputEventMouseMotion:
@@ -153,6 +166,8 @@ func _navigate(event: InputEvent) -> void:
 			_yaw -= event.relative.x * 0.007
 			_pitch = clampf(_pitch + event.relative.y * 0.007, -PI / 2, PI / 2)
 		else:
+			if %Stations.button_pressed:
+				%Overlay._hover(event.position)
 			return
 	elif event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 		var delta: Vector2 = event.position - %Canvas.size * 0.5

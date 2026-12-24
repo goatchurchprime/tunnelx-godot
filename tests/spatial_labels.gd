@@ -1,0 +1,95 @@
+extends SceneTree
+
+# Standalone Fishface snapshot like the XR host, without an editor or a Window.
+const Reader = preload("../addons/tunnelx/xml/reader.gd")
+const Elevation = preload("../addons/tunnelx/geometry/elevation.gd")
+const OpenSketch = preload("../addons/tunnelx/editor/open_sketch.gd")
+const View = preload("../addons/tunnelx/spatial/SpatialView.tscn")
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+func _run() -> void:
+	root.size = Vector2i(1280, 800)
+	var doc := Reader.new().read(OS.get_cmdline_user_args()[0])
+	Elevation.derive(doc)
+	var source := OpenSketch.new(doc, "Fishface")
+	root.add_child(source)
+	var view := View.instantiate()
+	root.add_child(view)
+	view._rebuild([source], null)
+	view.position = Vector3(-190, 71, 525)
+	var layer = view._layers[0]
+	var pool = view.get_node("Labels")
+	var camera := Camera3D.new()
+	camera.far = 5000
+	root.add_child(camera)
+	camera.current = true
+	await process_frame
+	var notes: Array = layer._notes
+	var colours := {}
+	var major := {}
+	var focus := Vector3.ZERO
+	for note in notes:
+		colours[note.colour] = true
+		if note.major:
+			major[note.id] = true
+		if "Daddy Will" in note.text:
+			focus = layer.to_global(note.point)
+	assert(notes.size() == 438 and major.size() == 4 and colours.size() > 5)
+	assert(focus != Vector3.ZERO)
+	print(notes.size(), " labels, ", colours.size(), " colours, ", major.size(), " Area or larger")
+	camera.rotation.x = -PI / 2
+	var peak := 0
+	for distance in [25, 75, 150, 400, 2200]:
+		camera.position = focus + Vector3.UP * distance
+		pool._sync()
+		print("Perspective ", distance, " m, ", pool._eligible, " eligible, ", pool._active.size(), " shown")
+		peak = maxi(peak, pool._active.size())
+		if distance == 2200:
+			assert(not pool._active.is_empty())
+			for id in pool._active:
+				assert(major.has(id))
+	assert(peak > 5)
+	camera.position = focus + Vector3.UP * 50
+	pool._sync()
+	var first: Dictionary = pool._active.duplicate()
+	var start := Time.get_ticks_usec()
+	for i in 120:
+		camera.position.x += 0.01
+		pool._sync()
+	print("Moving camera CPU selection and assignment, ", (Time.get_ticks_usec() - start) / 120.0, " us per step")
+	var reused := 0
+	for id in pool._active:
+		if first.has(id):
+			assert(first[id] == pool._active[id])
+			reused += 1
+	assert(reused > 0 and pool._slots.size() <= pool._LIMIT)
+	for note in notes:
+		if note.id in pool._active:
+			var label: Label3D = pool._active[note.id]
+			assert(label.global_position.is_equal_approx(layer.to_global(note.point)))
+			assert(label.modulate == note.colour and label.text == note.text and not label.fixed_size)
+	print("Peak ", peak, " visible, ", pool._slots.size(), " slots allocated, ", reused, " retained during pan")
+	# A dense synthetic field can exceed the cap even when Fishface does not.
+	var sample: Dictionary = notes[0]
+	notes.clear()
+	for i in 100:
+		var note := sample.duplicate()
+		note.id = i
+		note.text = str(i)
+		note.extent = Vector2(1.5, 1)
+		note.align = Vector2(0.5, 0.5)
+		note.metres = 1.5
+		note.point = layer.to_local(focus + Vector3(i % 10 - 4.5, 0, floori(i / 10.0) - 4.5) * 6)
+		notes.append(note)
+	camera.position = focus + Vector3.UP * 50
+	pool._sync()
+	assert(pool._eligible == 100 and pool._active.size() == 64 and pool._slots.size() == 64)
+	layer.hide()
+	pool._sync()
+	assert(pool._active.is_empty())
+	view._rebuild([], null)
+	assert(pool._slots.all(func(label): return not label.visible))
+	print("100 eligible synthetic labels capped at 64. Hiding and clearing passed.")
+	quit()

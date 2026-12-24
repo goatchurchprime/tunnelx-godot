@@ -20,6 +20,22 @@ passage surfaces. The key includes the drawing's vertical offset, in metres.
 The range covers the full set of drawings at refresh time and stays fixed
 while navigating or hiding layers. Turn Depth off for per-drawing leg colours.
 
+**Labels** shows sketch text facing the camera at each Connective's start.
+The pooled billboards use the subset label colour from fontcolours. Unmapped
+survey subsets get a consistent hue from their name. Zoom in to reveal smaller
+labels. Below six projected pixels only Area-sized or larger text is eligible.
+Overlaps and the edge of the viewport can still hide a name.
+
+**Symbols** shows the editor's provisional
+symbol outlines at the Connective height using the selected symbol library.
+Refresh after editing text, symbols or styles. The spatial window does not
+run the full symbol layout.
+
+**Stations** shows named survey endpoints. Hover or click a dot or name to
+read its full station name, elevation and source sketch. Click to keep a
+station highlighted as you move the camera. When names overlap, the other
+stations can still be picked at the ends of their legs.
+
 **Measure** snaps two clicks to named endpoints of displayed centreline legs.
 The readout gives straight-line and horizontal distances, signed height change
 and grid bearing from A to B. A third click starts another measurement.
@@ -27,8 +43,15 @@ Picking uses projected distance, so a station behind a surface can still be
 selected. Rotate the view to separate overlapping stations. Toggling layers or
 refreshing clears the measurement.
 
-The standalone window owns the camera and controls. SpatialView.tscn contains
-the geometry alone. It assumes a common coordinate system, subtracting the
+The standalone window owns the camera and controls. SpatialView.tscn
+prepares annotations on the same explicit refresh as the geometry. Its
+Labels child shares up to 64 visible Label3Ds across all sketches and
+uses the viewport camera, including perspective cameras. A standalone
+OpenSketch can supply the drawing without an editor. If the symbol directory
+is missing the viewer uses built-in text sizes and omits symbol previews.
+Station picking and the measurement overlay belong to the desktop window.
+
+The spatial view assumes a common coordinate system, subtracting the
 master's offset (or the first sketch's offset) before converting to Godot
 east, up and south. It makes no adjustments to surveyed heights. Paths and surfaces
 with missing heights lie flat on one shared plane, 1 m below the lowest known

@@ -5,12 +5,29 @@ const _DARK := Color(0.025, 0.045, 0.08, 0.89)
 var _picks: Array[Dictionary] = []
 var _press := Vector2.INF
 
+var _cells := {}
+var _names := []
+var _occupied := {}
+var _dirty := true
+var _hint := ""
+
+func _ready() -> void:
+	resized.connect(_invalidate)
+
+func _invalidate() -> void:
+	_dirty = true
+	_names.clear()
+	queue_redraw()
+
 func _reset() -> void:
 	_press = Vector2.INF
 	_picks.clear()
-	%Readout.visible = %Measure.button_pressed
-	%Readout.text = "Click two centreline stations to measure. Drag to orbit as usual."
-	queue_redraw()
+	%Readout.visible = %Measure.button_pressed or %Stations.button_pressed
+	_hint = "Click two centreline stations to measure. Drag to orbit as usual." if %Measure.button_pressed else "Hover or click a station or its name."
+	if not %Lines.button_pressed:
+		_hint = "Show centrelines to pick stations."
+	%Readout.text = _hint
+	_invalidate()
 
 func _height() -> float:
 	var origin: PackedFloat64Array = %SpatialView._origin
@@ -23,32 +40,68 @@ func _click(event: InputEventMouseButton) -> void:
 		_station(event.position)
 		_press = Vector2.INF
 
-func _station(pixel: Vector2) -> void:
-	# Orthographic projection. Rank stations by distance on screen, then
-	# favour the nearer end of a shot seen end-on. No per-station nodes.
-	var camera: Camera3D = %Camera
-	var axes := camera.basis
-	var scale := camera.size / maxf(1.0, size.y)
-	var delta := pixel - size * 0.5
-	var focus: Vector3 = owner._centre + (axes.x * delta.x - axes.y * delta.y) * scale
-	var best := 9.0 * 9.0
-	var depth := -INF
-	var selected := {}
+# Build the pick grid once per camera pose. Hidden names remain pickable
+# at their actual endpoints, including when Measure is used on its own.
+func _project() -> void:
+	if not _dirty:
+		return
+	_dirty = false
+	_cells.clear()
+	var axes: Basis = %Camera.basis
+	var scale: float = size.y / %Camera.size
+	var visible_rect := Rect2(Vector2.ZERO, size).grow(9)
 	for layer in %SpatialView._layers:
 		if not layer.visible or not layer.get_node("Centreline").visible:
 			continue
-		var local: Vector3 = focus - layer.position
+		var local: Vector3 = owner._centre - layer.position
 		for station in layer._stations:
 			var point: Vector3 = layer._stations[station]
 			var offset := point - local
-			var d := offset.slide(axes.z).length_squared() / (scale * scale)
-			var z := offset.dot(axes.z)
-			if d < best - 0.001 or (absf(d - best) < 0.001 and z > depth):
-				best = d
-				depth = z
-				selected = {"name": station, "point": point + layer.position, "source": layer._source._state.title}
+			var pixel := size * 0.5 + Vector2(offset.dot(axes.x), -offset.dot(axes.y)) * scale
+			if not visible_rect.has_point(pixel):
+				continue
+			var cell := Vector2i((pixel / 20.0).floor())
+			_cells.get_or_add(cell, []).append({"name": station, "pixel": pixel,
+				"point": point + layer.position, "depth": offset.dot(axes.z), "source": layer._source._state.title})
+
+func _nearest(pixel: Vector2) -> Dictionary:
+	_project()
+	var best := 81.0
+	var selected := {}
+	var cell := Vector2i((pixel / 20.0).floor())
+	for x in range(cell.x - 1, cell.x + 2):
+		for y in range(cell.y - 1, cell.y + 2):
+			for item in _cells.get(Vector2i(x, y), []):
+				var d := pixel.distance_squared_to(item.pixel)
+				if d < best or (is_equal_approx(d, best) and selected and item.depth > selected.depth):
+					best = d
+					selected = item
+	# A visible name wins over a nearby leg, except directly on its dot.
+	if best > 6.25:
+		for name_hit in _names:
+			if name_hit.rect.has_point(pixel):
+				return name_hit.station
+	return selected
+
+func _describe(item: Dictionary) -> String:
+	return "%s    ·    %.2f m    ·    %s" % [item.name, item.point.y + _height(), item.source]
+
+func _hover(pixel: Vector2) -> void:
+	if not %Stations.button_pressed:
+		return
+	var hit := _nearest(pixel) if pixel.is_finite() else {}
+	%Readout.text = _describe(hit) if hit else _hint
+
+func _station(pixel: Vector2) -> void:
+	var selected := _nearest(pixel)
 	if selected.is_empty():
 		%Readout.text = "No station near the pointer. Zoom in or show centrelines."
+		return
+	if not %Measure.button_pressed:
+		_picks.assign([selected])
+		_hint = _describe(selected)
+		%Readout.text = _hint
+		queue_redraw()
 		return
 	if _picks.size() == 2:
 		_picks.clear()
@@ -64,13 +117,50 @@ func _station(pixel: Vector2) -> void:
 		var bearing := "%.1f°" % fposmod(rad_to_deg(atan2(v.x, -v.z)), 360.0) if horizontal > 0.001 else "—"
 		text += "     B  %s  ·  %.2f m" % [selected.name, b.y + _height()]
 		text += "\nDistance %.2f m     Horizontal %.2f m     ΔZ %+.2f m     Grid bearing %s" % [v.length(), horizontal, v.y, bearing]
+	_hint = text
 	%Readout.text = text
 	queue_redraw()
+
+func _reserve(rect: Rect2) -> bool:
+	return preload("label_pool.gd")._reserve(_occupied, rect, Rect2(Vector2.ZERO, size))
+
+func _text(font: Font, at: Vector2, text: String, pixels: int, colour: Color) -> void:
+	draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, 4, Color.BLACK)
+	draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, colour)
+
+func _station_names() -> void:
+	_project()
+	var font := get_theme_default_font()
+	for group in _cells.values():
+		var station: Dictionary = group[0]
+		for other in group:
+			if other.depth > station.depth:
+				station = other
+		var at: Vector2 = station.pixel
+		if not %Measure.button_pressed and _picks and _picks[0].point == station.point:
+			continue
+		draw_circle(at, 2.5, Color.BLACK)
+		draw_circle(at, 1.5, Color("ffe596"))
+		var name_size := font.get_string_size(station.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 12)
+		var rect := Rect2(at + Vector2(5, -name_size.y), name_size)
+		if not _reserve(rect):
+			continue
+		_names.append({"rect": rect, "station": station})
+		_text(font, at + Vector2(5, -3), station.name, 12, Color("ffe596"))
 
 func _draw() -> void:
 	if not is_node_ready():
 		return
-	if %SpatialView._has_heights and (%Areas.button_pressed or (%Lines.button_pressed and %Depth.button_pressed)):
+	var pool = %SpatialView.get_node("Labels")
+	pool._sync()
+	_occupied = pool._occupied.duplicate() if pool.visible else {}
+	_names.clear()
+	var show_key: bool = %SpatialView._has_heights and (%Areas.button_pressed or (%Lines.button_pressed and %Depth.button_pressed))
+	if show_key:
+		_reserve(Rect2(size.x - 106, 0, 106, minf(size.y, 342)))
+	if %Stations.button_pressed:
+		_station_names()
+	if show_key:
 		_key()
 	var previous := Vector2.ZERO
 	for i in _picks.size():
@@ -80,9 +170,12 @@ func _draw() -> void:
 			draw_line(previous, p, Color.WHITE, 1.5, true)
 		draw_circle(p, 6, Color.BLACK)
 		draw_circle(p, 4, Color.YELLOW)
-		var label := "A" if i == 0 else "B"
-		draw_string_outline(get_theme_default_font(), p + Vector2(8, -6), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, 4, Color.BLACK)
-		draw_string(get_theme_default_font(), p + Vector2(8, -6), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 15)
+		var label: String = ("A" if i == 0 else "B") if %Measure.button_pressed else _picks[i].name
+		var font := get_theme_default_font()
+		var width := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+		if Rect2(Vector2.ZERO, size).has_point(p):
+			var x := p.x + 8 if p.x + width + 10 < size.x else p.x - width - 8
+			_text(font, Vector2(maxf(2, x), maxf(16, p.y - 6)), label, 15, Color.YELLOW)
 		previous = p
 
 func _key() -> void:
