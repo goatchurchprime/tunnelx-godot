@@ -120,12 +120,12 @@ func _run() -> void:
 	_remote_heights(scene)
 	scene._start_document(doc, "Test")
 	var layer = scene.world.get_node("AreaFill")
-	assert(layer.get_child_count() == 2 and scene._areas.size() == 2)
+	assert(layer.get_child_count() == 1 and scene._areas.size() == 2)
 	Areas._reheight(doc)
 	var previous = doc.heights.get(0)
 	doc.heights[0] = 30
 	scene.get_node("%Update").get_popup().id_pressed.emit(1)
-	assert(layer.get_child_count() == 2 and layer.visible and scene._areas.size() == 2)
+	assert(layer.get_child_count() == 1 and layer.visible and scene._areas.size() == 2)
 	assert(doc.heights[0] == 30 and scene._history._target(false) < 0)
 	assert("user://diagnostics/" in scene.get_node("%Status").text)
 	if previous == null:
@@ -135,7 +135,7 @@ func _run() -> void:
 	scene.get_node("%Display").get_popup().id_pressed.emit(5)
 	assert(not layer.visible and not scene.get_node("%AreaKey").visible)
 	scene.get_node("%Update").get_popup().id_pressed.emit(1)
-	assert(not layer.visible and layer.get_child_count() == 2 and not scene.get_node("%AreaKey").visible)
+	assert(not layer.visible and layer.get_child_count() == 1 and not scene.get_node("%AreaKey").visible)
 	assert("No discrepancies" in scene.get_node("%Status").text)
 	scene.get_node("%Display").get_popup().id_pressed.emit(5)
 	scene.get_node("%Colour").get_popup().id_pressed.emit(1)
@@ -161,6 +161,7 @@ func _run() -> void:
 	scene._subset_selection()
 	assert(panel._direct == PackedStringArray(["red"]))
 	assert(scene._areas.all(func(face): return not face._visible))
+	assert(not layer.get_child(0).mesh)
 	_pick(scene, Vector2(5,5))
 	assert(scene._selected_area >= 0)
 	var target: Sketch.OneArea = scene._areas[scene._selected_area]
@@ -168,6 +169,7 @@ func _run() -> void:
 	assert(not scene.get_node("%AddSubset").disabled)
 	scene.get_node("%AddSubset").pressed.emit()
 	assert(target._visible and "red" in doc.paths[9]._subsets)
+	assert(layer.get_child(0).mesh.surface_get_array_len(0) == target.triangles.size())
 	assert(panel._direct == PackedStringArray(["red"]))
 	scene._back()
 	assert(not target._visible and "red" not in doc.paths[9]._subsets)
@@ -190,7 +192,7 @@ func _run() -> void:
 	scene._selected.assign([0])
 	scene._publish_selection()
 	scene._reflect()
-	assert(layer.get_child_count() == 2 and scene._areas.size() == 2 and scene._areas.any(func(f): return f.effect == 2))
+	assert(layer.get_child_count() == 1 and scene._areas.size() == 2 and scene._areas.any(func(f): return f.effect == 2))
 	# Two overlapping loops with separate node IDs. Remove the earlier
 	# one and reselect the survivor after its path indices have changed.
 	var loops := Sketch.new()
@@ -211,11 +213,12 @@ func _run() -> void:
 	scene._clear_selection()
 	var survivor: Sketch.OneArea = scene._areas[1]
 	var cached := survivor.triangles
-	var survivor_mesh = scene.world._faces[survivor.get_instance_id()].mesh
+	var survivor_group = scene.world._faces[survivor.get_instance_id()]
 	scene._selected.assign([0])
 	scene._delete_selected()
 	assert(scene._areas[0] == survivor and survivor.triangles == cached)
-	assert(scene.world._faces[survivor.get_instance_id()].mesh == survivor_mesh)
+	assert(scene.world._faces[survivor.get_instance_id()] == survivor_group)
+	assert(survivor_group.mesh.surface_get_array_len(0) == cached.size())
 	_check_links(loops)
 	_pick(scene, Vector2(5,5))
 	assert(scene._areas.size() == 1 and scene._selected_area == 0)

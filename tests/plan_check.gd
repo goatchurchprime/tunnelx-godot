@@ -20,21 +20,35 @@ static func _check(editor) -> void:
 	var w = editor.world
 	assert(w._lines.size() + w._legs.size() == doc.paths.size())
 	assert(w._faces.size() == doc._areas.size())
+	var fills := {}
 	for face in doc._areas:
-		assert(w._faces[face.get_instance_id()].visible == face._visible)
+		var group = w._faces[face.get_instance_id()]
+		fills.get_or_add(group, []).append(face)
+	var rank := -1.0
+	for group in fills:
+		assert(group.sorting_offset > rank)
+		rank = group.sorting_offset
+		var expected = w.Fill._mesh(fills[group], false, doc.paths, w._tolerance)
+		assert((expected == null) == (group.mesh == null))
+		if expected:
+			assert(expected.surface_get_arrays(0) == group.mesh.surface_get_arrays(0))
 	for path in doc.paths:
 		assert(w._slots.has(path._path_id))
 		if path.style == "centreline":
 			assert(w._legs.has(path._path_id))
 		else:
-			var item = w._lines[path._path_id]
+			assert(w._parts[w._lines[path._path_id]].has(path._path_id))
+	for item in w._parts:
+		var batch = w.Batch.new()
+		batch._tolerance = w._tolerance
+		for id in w._parts[item]:
+			var path = doc._paths_by_id[id]
 			assert(item.get_parent().name == w._layer(path.style))
-			var batch = w.Batch.new()
-			batch._tolerance = w._tolerance
-			batch.add(path, doc.heights.get(path.start, 0), doc.heights.get(path.finish, 0), w._slots[path._path_id])
-			var arrays = item.mesh.surface_get_arrays(0)
-			assert(arrays[Mesh.ARRAY_VERTEX] == batch.vertices)
-			assert(arrays[Mesh.ARRAY_CUSTOM0] == batch.styles)
+			batch.add(path, doc.heights.get(path.start, 0), doc.heights.get(path.finish, 0), w._slots[id])
+		var arrays = item.mesh.surface_get_arrays(0)
+		assert(arrays[Mesh.ARRAY_VERTEX] == batch.vertices)
+		assert(arrays[Mesh.ARRAY_CUSTOM0] == batch.styles)
+		assert(arrays[Mesh.ARRAY_INDEX] == batch.indices)
 	var fresh_labels = labels.get_script().new()
 	fresh_labels._styles = labels._styles
 	fresh_labels._fonts = labels._fonts

@@ -82,9 +82,34 @@ func _run() -> void:
 	assert(scene.world.get_node("Paths").material_override.get_shader_parameter("not_dotted"))
 	menu.id_pressed.emit(4)
 	assert(not scene.world.get_node("Paths").material_override.get_shader_parameter("not_dotted"))
+	_test_group_moves()
 	_test_spline()
 	print("Drawing tests passed")
 	quit()
+
+func _test_group_moves() -> void:
+	# Reflect moves the starting point into a different spatial cell.
+	scene._new_sketch()
+	scene._change_style(1)
+	for end in [Vector2(800, 0), Vector2(20, 20)]:
+		scene._draw_click(Vector2.ZERO, -1, false, false)
+		scene._draw_click(end, -1, true, false)
+	var w = scene.world
+	assert(w._parts.size() == 1)
+	scene._selected.assign([0])
+	scene._publish_selection()
+	scene._reflect()
+	assert(w._parts.size() == 2)
+	preload("plan_check.gd")._check(scene)
+	scene._selected.assign([0])
+	scene._publish_selection()
+	scene._change_style(7)
+	assert(w.get_node("Connective").get_child_count() == 1)
+	assert(w.get_node("Paths").get_child_count() == 1)
+	scene._back()
+	scene._back()
+	assert(w._parts.size() == 1 and w.get_node("Connective").get_child_count() == 0)
+	preload("plan_check.gd")._check(scene)
 
 func _test_spline() -> void:
 	scene._new_sketch()
@@ -128,7 +153,7 @@ func _test_spline() -> void:
 	scene._process(0.5)
 	assert(display.is_item_checked(10) and scene.world._tolerance == 0.0)
 	assert(scene._areas[0]._plan_points.size() == 4 and wall.splined and button.button_pressed)
-	assert(scene.world._lines[wall._path_id].mesh.surface_get_array_len(0) == 16)
+	assert(scene.world._parts[scene.world._lines[wall._path_id]][wall._path_id].vertices.size() == 16)
 	scene._pick_path(camera.unproject_position(Vector3(point.x, 0, point.y) * 0.1), false)
 	assert(scene._selected.is_empty())
 	scene._pick_path(camera.unproject_position(Vector3(0, 0, 1.5)), false)

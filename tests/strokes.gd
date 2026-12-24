@@ -182,18 +182,26 @@ func _crossing(world, camera, sketch: Sketch, centre: Vector2i) -> void:
 	assert(absf(overlap.g - 0.375) < 0.02 and absf(overlap.b - 0.875) < 0.02)
 	print("Detail area mask, wall outline and crossing order passed")
 
-	# The plan uses independent translucent instances. Sorting must agree
-	# with a single batch even if their existing nodes swap altitude order.
+	# Check both triangle order inside one group and sorting across groups.
 	world._detail = false
 	world._doc = sketch
 	world.get_node("AreaFill").mesh = null
 	world.get_node("Paths").hide()
-	for i in 2:
-		world._areas_now(faces)
-		await RenderingServer.frame_post_draw
-		var pixel := root.get_texture().get_image().get_pixelv(centre + Vector2i(20, 20))
-		assert(absf(pixel.b - (0.75 if i == 0 else 0.5)) < 0.02 and absf(pixel.g - 0.25) < 0.02, str(pixel))
-		faces.reverse()
+	for separate in [false, true]:
+		if separate:
+			for j in world._FACES * 2:
+				var spacer := Sketch.OneArea.new()
+				spacer._visible = false
+				faces.insert(1, spacer)
+		for i in 2:
+			world._areas_now(faces)
+			var low = world._faces[faces.front().get_instance_id()]
+			var high = world._faces[faces.back().get_instance_id()]
+			assert((low != high) == separate)
+			await RenderingServer.frame_post_draw
+			var pixel := root.get_texture().get_image().get_pixelv(centre + Vector2i(20, 20))
+			assert(absf(pixel.b - (0.75 if i == 0 else 0.5)) < 0.02 and absf(pixel.g - 0.25) < 0.02, str(pixel))
+			faces.reverse()
 	for face in faces:
 		face.free()
-	print("Hybrid area crossing and reordering passed")
+	print("Grouped area crossing and reordering passed")

@@ -19,10 +19,10 @@ func _sample(name: String) -> void:
 func _measure(label: String, action: Callable) -> void:
 	var w = editor.world
 	var nodes = editor.get_node("%PlanNodes")
-	var before := Vector3i(w._writes, w._fills, nodes._reranked)
+	var before := Vector4i(w._writes, w._uploads, w._fills, nodes._reranked)
 	var t := Time.get_ticks_usec()
 	action.call()
-	print(label, " ms ", (Time.get_ticks_usec()-t)/1000.0, " path/face/rank writes ", Vector3i(w._writes, w._fills, nodes._reranked)-before)
+	print(label, " ms ", (Time.get_ticks_usec()-t)/1000.0, " paths/uploads/fills/ranks ", Vector4i(w._writes, w._uploads, w._fills, nodes._reranked)-before)
 
 func _run() -> void:
 	var t := Time.get_ticks_usec()
@@ -31,6 +31,7 @@ func _run() -> void:
 	var doc = editor.document
 	var w = editor.world
 	assert(w._lines.size() + w._legs.size() == doc.paths.size() and w._faces.size() == doc._areas.size())
+	print("stroke groups ", w._parts.size(), " fill groups ", w._fill_keys.size())
 	print("ready ms ", (Time.get_ticks_usec()-t)/1000.0, " nodes ",get_node_count(), " faces ", doc._areas.size(), " camera ", editor.camera.size)
 	await _sample("overview")
 	var id := doc.paths[0].start as int

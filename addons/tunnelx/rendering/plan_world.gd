@@ -1,7 +1,7 @@
 extends "sketch_world.gd"
 
-# Normal plan editing uses one centreline batch and one instance per
-# remaining stroke or area. Detail and standalone display use SketchWorld.
+# Normal plan editing uses one centreline batch and small groups of
+# nearby strokes or consecutive fills. Detail and standalone display use SketchWorld.
 const Fill = preload("area_fill.gd")
 var _faces := {}
 var _writes := 0
@@ -10,7 +10,16 @@ var _doc: Sketch
 var _ends := {}
 var _legs := {}
 var _survey_writes := 0
-var _lines := {}
+var _lines := {} # Path ID -> group node
+var _cells := {} # Layer -> grid cell -> group nodes
+var _parts := {} # Group node -> path ID -> cached stroke batch
+var _dirty := {}
+var _indices := PackedInt32Array()
+var _fill_keys := {}
+var _uploads := 0
+const _CELL_METRES := 64.0
+const _STROKES := 96
+const _FACES := 16
 # CUSTOM0.w addresses a texel local to this view, never a path array index
 # or a (potentially 64-bit) Lamport ID. Recycle it when the stroke retires.
 var _slots := {}
@@ -60,23 +69,80 @@ func _instance(layer: MeshInstance3D) -> MeshInstance3D:
 	layer.add_child(item)
 	return item
 
+func _remove_stroke(id: int) -> void:
+	var item: MeshInstance3D = _lines.get(id)
+	if item:
+		_parts[item].erase(id)
+		_lines.erase(id)
+		_dirty[item] = true
+
 func _stroke(path: Sketch.OnePath) -> void:
+	var id := path._path_id
 	var layer := get_node(_layer(path.style)) as MeshInstance3D
-	var item: MeshInstance3D = _lines.get(path._path_id)
-	if not item:
-		item = _instance(layer)
-		_lines[path._path_id] = item
-	elif item.get_parent() != layer:
-		item.reparent(layer, false)
+	# The cell only chooses neighbours. Godot culls against the actual
+	# mesh bounds, including legs extending beyond their starting cell.
+	var cell := Vector2i((path.points[0] * (0.1 / _CELL_METRES)).floor())
+	var groups: Array = _cells.get_or_add(layer, {}).get_or_add(cell, [])
+	var item: MeshInstance3D = _lines.get(id)
+	if not item or item not in groups:
+		_remove_stroke(id)
+		item = null
+		for candidate in groups:
+			if _parts[candidate].size() < _STROKES:
+				item = candidate
+				break
+		if not item:
+			item = _instance(layer)
+			item.set_meta("cell", cell)
+			groups.append(item)
+			_parts[item] = {}
+		_lines[id] = item
 	var batch := Batch.new()
 	batch._tolerance = _tolerance
-	batch.add(path, _doc.heights.get(path.start, 0.0), _doc.heights.get(path.finish, 0.0), _slot(path._path_id))
-	batch.apply(item)
+	batch.add(path, _doc.heights.get(path.start, 0.0), _doc.heights.get(path.finish, 0.0), _slot(id))
+	batch.indices.clear()
+	_parts[item][id] = batch
+	_dirty[item] = true
 	_writes += 1
 
+func _flush_strokes() -> void:
+	for item: MeshInstance3D in _dirty:
+		var parts: Dictionary = _parts[item]
+		if parts.is_empty():
+			var cells: Dictionary = _cells[item.get_parent()]
+			var cell: Vector2i = item.get_meta("cell")
+			cells[cell].erase(item)
+			if cells[cell].is_empty():
+				cells.erase(cell)
+			_parts.erase(item)
+			item.free()
+			continue
+		var batch := Batch.new()
+		for part: Batch in parts.values():
+			batch.vertices.append_array(part.vertices)
+			batch.colours.append_array(part.colours)
+			batch.directions.append_array(part.directions)
+			batch.distances.append_array(part.distances)
+			batch.styles.append_array(part.styles)
+		# Every segment has the same quad topology. Keep the original
+		# vertex heights and selection slots, rebasing only the indices.
+		var count := (batch.vertices.size() >> 2) * 6
+		while _indices.size() < count:
+			var v := 4 * floori(_indices.size() / 6.0)
+			_indices.append_array(PackedInt32Array([v, v+1, v+2, v+2, v+1, v+3]))
+		batch.indices = _indices.slice(0, count)
+		batch.apply(item)
+		bounds = bounds.merge(item.get_aabb())
+		_uploads += 1
+	_dirty.clear()
+
 func _open_plan(doc: Sketch) -> void:
-	for item in _lines.values() + _faces.values():
+	for item in _parts.keys() + _fill_keys.keys():
 		item.free()
+	_parts.clear()
+	_dirty.clear()
+	_cells.clear()
+	_fill_keys.clear()
 	_lines.clear()
 	_faces.clear()
 	_ends.clear()
@@ -88,18 +154,20 @@ func _open_plan(doc: Sketch) -> void:
 		_ends[path._path_id] = [path.start, path.finish]
 		if path.style != "centreline":
 			_stroke(path)
+	_flush_strokes()
 	_survey()
 	_frame_bounds()
 
 func _frame_bounds() -> void:
 	bounds = $Centreline.get_aabb() if $Centreline.mesh else AABB()
-	for item: MeshInstance3D in _lines.values():
+	for item: MeshInstance3D in _parts:
 		bounds = bounds.merge(item.get_aabb()) if bounds.size else item.get_aabb()
 
 func _resample() -> void:
 	for path in _doc.paths:
 		if path.style != "centreline" and path.splined:
 			_stroke(path)
+	_flush_strokes()
 
 func _update_plan(ids: PackedInt64Array) -> Dictionary:
 	var nodes := {}
@@ -119,13 +187,12 @@ func _update_plan(ids: PackedInt64Array) -> Dictionary:
 			survey_changed = true
 		if path and not leg:
 			_stroke(path)
-			bounds = bounds.merge(_lines[id].get_aabb())
-		elif _lines.has(id):
-			_lines[id].free()
-			_lines.erase(id)
+		else:
+			_remove_stroke(id)
 		if not path and _slots.has(id):
 			_free.append(_slots[id])
 			_slots.erase(id)
+	_flush_strokes()
 	if survey_changed:
 		_survey()
 		if $Centreline.mesh:
@@ -133,44 +200,51 @@ func _update_plan(ids: PackedInt64Array) -> Dictionary:
 	return nodes
 
 func _areas_now(faces: Array) -> void:
-	# A boundary edit usually replaces one face. Reuse its scene node
-	# without moving siblings or retaining a retired face's mesh.
-	var retired: Array[MeshInstance3D] = []
-	for id in _faces.keys():
-		if not is_instance_id_valid(id):
-			retired.append(_faces[id])
-			_faces[id].mesh = null
-			_faces[id].remove_meta("key")
-			_faces.erase(id)
-	for i in faces.size():
-		var face: Sketch.OneArea = faces[i]
-		var id := face.get_instance_id()
-		var item: MeshInstance3D = _faces.get(id)
+	# Preserve contiguous runs in paint order. Keep old group boundaries
+	# where possible so inserting a low face doesn't repack every higher one.
+	var owners := {}
+	var keys := {}
+	var first := 0
+	while first < faces.size():
+		var item: MeshInstance3D
+		var key := [_tolerance]
+		var end := first
+		# Allow a few insertions before splitting an existing group.
+		while end < faces.size() and end - first < _FACES + 8:
+			var face: Sketch.OneArea = faces[end]
+			var id := face.get_instance_id()
+			var previous: MeshInstance3D = _faces.get(id)
+			if end - first >= _FACES and (not item or previous != item):
+				break
+			if previous and not keys.has(previous):
+				if item and previous != item and end - first >= _FACES / 2:
+					break
+				if not item:
+					item = previous
+			key.append([id, face._visible, face.z, face._fraction, face._colour, face.effect])
+			end += 1
 		if not item:
-			item = _instance($AreaFill) if retired.is_empty() else retired.pop_back()
-			_faces[id] = item
-		item.visible = face._visible
-		if not item.visible:
-			continue
-		# Height order affects blending. Only Stripe Areas needs the rank
-		# in the vertex data, so a rank shift never repacks a normal fill.
-		item.sorting_use_aabb_center = false
-		item.sorting_offset = float(i) * 0.01
-		var key := [face.z, face._fraction, face._colour, _tolerance]
-		if item.get_meta("key", []) != key:
-			item.set_meta("key", key)
-			item.mesh = Fill._mesh([face], false, _doc.paths, _tolerance)
+			item = _instance($AreaFill)
+			item.sorting_use_aabb_center = false
+		item.sorting_offset = float(first) * 0.01
+		if _fill_keys.get(item, []) != key:
+			item.mesh = Fill._mesh(faces.slice(first, end), false, _doc.paths, _tolerance)
 			_fills += 1
-	for item in retired:
-		item.free()
+		keys[item] = key
+		for i in range(first, end):
+			owners[faces[i].get_instance_id()] = item
+		first = end
+	for item in _fill_keys:
+		if not keys.has(item):
+			item.free()
+	_faces = owners
+	_fill_keys = keys
 
 func _show_instances(enabled: bool) -> void:
-	for item in _lines.values():
+	for item in _parts:
 		item.visible = enabled
 	_show_faces(enabled)
 
 func _show_faces(enabled: bool) -> void:
-	for face in _doc._areas:
-		var item = _faces.get(face.get_instance_id())
-		if item:
-			item.visible = enabled and face._visible
+	for item in _fill_keys:
+		item.visible = enabled
