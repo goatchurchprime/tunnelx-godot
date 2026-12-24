@@ -44,6 +44,7 @@ var _selection_texture: ImageTexture
 @onready var _fill: ShaderMaterial = world.get_node("AreaFill").material_override
 
 func _ready() -> void:
+	%TransferMonitor._editor = self
 	%Subsets.multi_selected.connect(func(_item, _column, _selected_now): _subset_selection())
 	%Membership.item_selected.connect(func(i):
 		%subs._jump(i)
@@ -142,6 +143,9 @@ func _ready() -> void:
 			_verify(id == 0, id == 1, _history.get_current_action_name() if _history else "")
 		elif id == 5:
 			%Update.get_popup().toggle_item_checked(5)
+		elif id == 6:
+			%TransferMonitor.visible = not %TransferMonitor.visible
+			%Update.get_popup().set_item_checked(6, %TransferMonitor.visible)
 		elif id in [2, 4]:
 			_update_symbols(id == 4)
 		elif id == 3:
@@ -415,6 +419,8 @@ func _switch_sketch(row: TreeItem) -> void:
 	if row == %sketches._editing:
 		row.select(0)
 		return
+	%TransferMonitor.hide()
+	%Update.get_popup().set_item_checked(6, false)
 	if %sketches._editing:
 		_store_sketch(%sketches._editing.get_metadata(0))
 	%sketches._mark(row)
@@ -1440,7 +1446,7 @@ func _press_split(pixel: Vector2) -> void:
 	if _split_hit.is_empty():
 		%Status.text = "Split inside a non-centreline path, within five pixels."
 		return
-	var node := int(document.positions.keys().max()) + 1
+	var node := document._reserve_nodes()
 	%PlanNodes._preview_start(node, _split_hit.point)
 	%PlanNodes._held = node
 	%PlanNodes._active = node
@@ -1659,7 +1665,7 @@ func _add_image(filename: String) -> void:
 	var name := filename.trim_prefix(%img._directory + "/") if %img._directory else filename
 	var encoded := name.xml_escape(true).replace(" ", "&space;").replace("&apos;", "&apostrophe;")
 	frame._frame_xml = scan._write(document, %AreaPanel.DEFAULT_FRAME.replace('sfsketch=""', 'sfsketch="%s"' % encoded))
-	frame.start = 0 if document.positions.is_empty() else int(document.positions.keys().max()) + 1
+	frame.start = document._reserve_nodes()
 	frame.finish = frame.start
 	frame.points = scan._corners()
 	var edit := Topology.new()

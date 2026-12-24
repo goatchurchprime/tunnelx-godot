@@ -5,6 +5,7 @@ const Reader = preload("../addons/tunnelx/xml/reader.gd")
 const Batch = preload("../addons/tunnelx/editing/edit_batch.gd")
 
 @onready var _editors := [$Players/Left/View/Editor, $Players/Right/View/Editor]
+@onready var _monitors := [$Monitor]
 var _session: Session
 var _cursor := [-1, -1]
 
@@ -32,9 +33,24 @@ func _ready() -> void:
 		editor._fit()
 		copies.append(doc)
 	_session = Session.new(master, copies)
+	if _session._error:
+		_status()
+		return
 	for player in _editors.size():
-		_editors[player]._shared_history = _session._histories[player]
+		var panel = _editors[player].get_node("%TransferMonitor")
+		panel._watch(_session, player)
+		_monitors.append(panel)
+		_editors[player]._shared_history = _session._views[player]
 		_editors[player]._history.version_changed.connect(_submit.bind(player))
+	$Monitor._watch(_session)
+	$Server/Monitor.toggled.connect($Monitor.set_visible)
+	$Server/Shared.toggled.connect(func(enabled: bool):
+		for view in _session._views:
+			view._shared = enabled
+		for panel in _monitors:
+			if panel.is_processing():
+				panel._targets()
+	)
 	$Server/Deliver.pressed.connect(_deliver)
 	$Delay.timeout.connect(_tick)
 	_status()
@@ -51,15 +67,23 @@ func _fit_footer(editor) -> void:
 	coords.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 
 func _submit(player: int) -> void:
-	var current: int = _editors[player]._history.get_current_action()
-	_session._submit(player, current < _cursor[player])
+	var history: UndoRedo = _editors[player]._history
+	var current := history.get_current_action()
+	# Only a fresh commit starts a new action. Pending undo and redo
+	# both reverse the last outcome for this native history slot.
+	var slot := maxi(current, _cursor[player])
+	_session._submit(player, slot, history.is_committing_action())
+	for panel in _monitors:
+		if panel.is_processing():
+			panel._observe(history.get_action_name(slot) if history.is_committing_action() else (
+			"Undo pending" if current < _cursor[player] else "Redo pending"))
 	_cursor[player] = current
 	_status()
 
 func _status() -> void:
 	$Server/Status.text = _session._error if _session._error else (
-		"Server   %d pending   ·   %d accepted   ·   %d rejected   ·   %d nodes renumbered" %
-		[_session._pending.size(), _session._accepted, _session._rejected, _session._renumbered])
+		"Server   %d pending   ·   %d accepted   ·   %d rejected" %
+		[_session._pending.size(), _session._log.size(), _session._rejected])
 
 func _tick() -> void:
 	if _session._pending:
@@ -77,7 +101,13 @@ func _deliver() -> void:
 			return
 	for editor in _editors:
 		editor._commit_subtype()
+	var active := _monitors.filter(func(panel): return panel.is_processing())
+	for panel in active:
+		panel._observe()
+	_session._profiling = not active.is_empty()
 	var changed := _session._flush()
+	for panel in active:
+		panel._delivered()
 	for i in _editors.size():
 		var editor = _editors[i]
 		# Native UndoRedo owns only pending edits. Even if the server

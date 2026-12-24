@@ -3,104 +3,102 @@ extends RefCounted
 const Sketch = preload("../document/sketch.gd")
 const Batch = preload("edit_batch.gd")
 
-# In-process experiment. One delivery round starts from a common confirmed
-# sketch. While replies are held, each editor continues on its own copy.
+# One accepted sequence for this sketch. Pending proposals are local
+# speculation and never count as history until the authority accepts them.
 var _server: Batch
 var _peers: Array[Batch] = []
 var _pending := []
-var _histories: Array[_History] = []
+var _log := []
+var _views: Array[_View] = []
 var _conflict := ""
-var _accepted := 0
 var _rejected := 0
-var _renumbered := 0
 var _error := ""
 
-# Only the shared sketch uses this history. Both stacks hold accepted
-# packets, so undoing an undo (redo) uses the same inversion rule.
-class _History extends RefCounted:
-	var _undo := []
-	var _redo := []
+# Diagnostics for the most recent delivery only. Indexed by proposal and
+# player respectively. Keep these out of serialized edits and undo history.
+var _profiling := false
+var _decisions := []
+var _kept := []
+
+class _View extends RefCounted:
 	var _doc: Sketch
 	var _player: int
 	var _queue: Array
+	var _log: Array
+	var _shared := false
 
-	func _init(doc: Sketch, player: int, queue: Array) -> void:
+	func _init(doc: Sketch, player: int, queue: Array, history: Array) -> void:
 		_doc = doc
 		_player = player
 		_queue = queue
+		_log = history
+
+	# The newest entry for an original edit describes its current state.
+	# A fresh edit closes only that author's earlier redo branch.
+	func _target(redo: bool) -> int:
+		var seen := {}
+		var branched := {}
+		for i in range(_log.size() - 1, -1, -1):
+			var entry: Dictionary = _log[i]
+			var author: int = _log[entry.root].player
+			if not _shared and author != _player:
+				continue
+			if not seen.has(entry.root):
+				seen[entry.root] = true
+				if entry.undone == redo and (not redo or not branched.has(author)):
+					return i
+			if entry.reverses == -1:
+				branched[author] = true
+		return -1
 
 	func _request(redo: bool) -> String:
 		var action := "Redo" if redo else "Undo"
 		for entry in _queue:
-			if entry[0] == _player:
+			if entry.player == _player:
 				return "Waiting for delivery before another history request"
-		var stack := _redo if redo else _undo
-		if stack.is_empty():
+		var target := _target(redo)
+		if target < 0:
 			return "Nothing to " + action.to_lower()
-		_queue.append([_player, stack.back(), action])
+		# Capture the exact target at click time. A delayed request must
+		# never change its meaning when another player submits an edit.
+		_queue.append({"player": _player, "action": action, "target": target,
+			"packet": var_to_bytes({"target": target})})
 		return action + " queued for the server"
 
-	func _confirmed(packet: PackedByteArray, action: String) -> void:
-		match action:
-			"Undo", "Local undo":
-				_undo.pop_back()
-				_redo.append(packet)
-			"Redo":
-				_redo.pop_back()
-				_undo.append(packet)
-			_:
-				_redo.clear()
-				_undo.append(packet)
-
 func _init(master: Sketch, copies: Array) -> void:
+	for node in master.positions:
+		if node >= Sketch._ID_SPACE:
+			_error = "Loaded node number overlaps the session ID space"
+			return
 	_server = Batch.new(master)
-	var pool := Sketch._PathRanges.new(master._next_path_id)
 	for doc: Sketch in copies:
 		var peer := Batch.new(doc)
 		if peer._base != _server._base:
 			_error = "Different starting sketches"
 			return
-		doc._reserve_paths(pool)
-		_histories.append(_History.new(doc, _peers.size(), _pending))
+		doc._set_player(_peers.size() + 1)
+		_views.append(_View.new(doc, _peers.size(), _pending, _log))
 		_peers.append(peer)
 
-func _submit(player: int, local_undo := false) -> void:
+func _submit(player: int, slot: int, fresh: bool) -> void:
 	var batch := _peers[player]._capture()
 	if batch.before.paths or batch.after.paths or batch.before.has("origin"):
-		_pending.append([player, var_to_bytes(batch), "Local undo" if local_undo else "Edit"])
+		var packet := Batch._compact(batch, _log.size()) if fresh else var_to_bytes({"slot": slot})
+		_pending.append({"player": player, "packet": packet, "local": batch,
+			"slot": slot, "action": "Edit" if fresh else "Local reversal"})
 
-# Only a new endpoint may be renamed. References to an existing junction
-# retain its number. Aliases last until this player's queued edits have
-# all been processed, so a continuation can join an unconfirmed stroke.
-static func _translate(side: Dictionary, aliases: Dictionary) -> void:
-	if not aliases:
-		return
-	for path in side.paths.values():
-		path.start = aliases.get(path.start, path.start)
-		path.finish = aliases.get(path.finish, path.finish)
-	var translated := {}
-	for id in side.exclusive:
-		translated[aliases.get(id, id)] = side.exclusive[id]
-	side.exclusive = translated
+func _record(player: int, packet: PackedByteArray, target: int, size: int) -> void:
+	var root := _log.size() if target < 0 else int(_log[target].root)
+	_log.append({"player": player, "packet": packet, "reverses": target,
+		"size": size, "root": root, "undone": target >= 0 and not _log[target].undone})
 
-func _accept(batch: Dictionary, aliases: Dictionary) -> bool:
-	var doc := _server._doc
-	var created: Dictionary = batch.after.exclusive
-	_translate(batch.before, aliases)
-	var changes := 0
-	if created:
-		# Reserve all non-clashing numbers before choosing replacements.
-		var next := maxi(int(doc.positions.keys().max()), int(created.keys().max())) + 1
-		for id in created:
-			aliases.erase(id)
-			if doc.positions.has(id):
-				aliases[id] = next
-				next += 1
-				changes += 1
-	_translate(batch.after, aliases)
-	if not _server._replay(batch):
-		return false
-	_renumbered += changes
+func _current(target: int) -> bool:
+	for i in range(target + 1, _log.size()):
+		# A queued shared redo can lose its branch before delivery.
+		if _log[target].undone and _log[i].reverses == -1 and _log[i].player == _log[_log[target].root].player:
+			return false
+		if _log[i].reverses == target:
+			return false
 	return true
 
 # Preserve the longest already-confirmed prefix. Roll back only local
@@ -108,98 +106,124 @@ func _accept(batch: Dictionary, aliases: Dictionary) -> bool:
 func _deliver(player: int, local: Array, accepted: Array) -> bool:
 	var peer := _peers[player]
 	var common := 0
-	while common < mini(local.size(), accepted.size()) and local[common] == accepted[common]:
+	while common < mini(local.size(), accepted.size()) and is_same(local[common], accepted[common].proposal):
 		common += 1
+	if _profiling:
+		_kept.append(common)
 	for i in range(local.size() - 1, common - 1, -1):
-		if not peer._replay(bytes_to_var(local[i]), false):
+		if not peer._replay(local[i].local, false):
 			_error = "Could not reverse local edit on player %d" % (player + 1)
 			return false
 	for i in range(common, accepted.size()):
-		if not peer._replay(bytes_to_var(accepted[i])):
+		var message: Dictionary = bytes_to_var(accepted[i].wire)
+		var batch := _inverse(peer, message.target) if message.has("target") else peer._expand(message)
+		if not batch or not peer._replay(batch):
 			_error = "Could not replay accepted edit on player %d" % (player + 1)
 			return false
 	return common != local.size() or common != accepted.size()
 
-# A rejected stroke's new endpoint numbers might belong to somebody
-# else on the server. Never let a queued continuation join them by accident.
-static func _depends_on_rejection(batch: Dictionary, missing: Dictionary) -> bool:
-	if not missing:
-		return false
-	for side in [batch.before, batch.after]:
-		for path in side.paths.values():
-			if missing.has(path.start) or missing.has(path.finish):
-				return true
-	return false
-
 # A later append changes the successor of a previously appended path.
 # Removing it can use today's successor without moving any surviving path.
 # Keep the original preconditions for actual moves and all authored data.
-func _inverse(packet: PackedByteArray) -> Dictionary:
-	var original: Dictionary = bytes_to_var(packet)
+func _inverse(peer: Batch, target: int) -> Dictionary:
+	var original: Dictionary = bytes_to_var(_log[target].packet)
 	var before: Dictionary = original.after
 	var after: Dictionary = original.before
-	_refresh_removal(before, after)
+	_refresh_removal(peer, before, after)
 	return {"base": original.base, "before": before, "after": after}
 
-func _refresh_removal(before: Dictionary, after: Dictionary) -> void:
+func _refresh_removal(peer: Batch, before: Dictionary, after: Dictionary) -> void:
 	if before.order and not after.order:
-		var current := _server._anchors(_server._order, before.order)
+		var current := peer._anchors(peer._order, before.order)
 		if current.keys() == before.order.keys():
 			before.order = current
 	if before.exclusive:
-		for i in _server._node_order.size():
-			var node = _server._node_order[i]
+		for i in peer._node_order.size():
+			var node = peer._node_order[i]
 			if before.exclusive.has(node):
 				before.exclusive[node] = i
 
+# Earlier proposals from this writer are already in its speculative copy.
+# Other writers' accepted actions since the submitted revision must be
+# checked even when a later edit restores exactly the old geometry.
+func _intervened(player: int, message: Dictionary, batch: Dictionary) -> bool:
+	if message.revision < 0 or message.revision > _log.size():
+		return true
+	for index in range(message.revision, _log.size()):
+		var prior: Dictionary = _log[index]
+		if prior.player == player:
+			continue
+		var change: Dictionary = bytes_to_var(prior.packet)
+		if message.after.has("origin") and change.after.has("origin"):
+			return true
+		for id in message.ids:
+			if change.before.paths.has(id) or change.after.paths.has(id):
+				return true
+		# A new attachment must not turn a requested node retirement into
+		# a silent partial deletion. Independent additions can share a join.
+		for node in change.after.exclusive:
+			if batch.after.exclusive.has(node):
+				return true
+		for id in change.after.paths:
+			var path: Dictionary = change.after.paths[id]
+			var old: Dictionary = change.before.paths.get(id, {})
+			for node in [path.start, path.finish]:
+				if old and node in [old.start, old.finish]:
+					continue
+				if not _server._doc._nodes.has(node):
+					continue
+				for i in _server._doc._nodes[node]._indices():
+					var touched: int = _server._doc.paths[i]._path_id
+					if batch.before.paths.has(touched) and not batch.after.paths.has(touched):
+						return true
+	return false
+
 func _flush() -> Array:
+	_decisions.clear()
+	_kept.clear()
 	_conflict = ""
 	var local := []
 	var outcomes := []
-	var aliases := []
-	var missing := []
 	var accepted := []
 	var changed := []
 	for peer in _peers:
 		local.append([])
-		outcomes.append([])
-		aliases.append({})
-		missing.append({})
+		outcomes.append({})
 	for entry in _pending:
-		var player: int = entry[0]
-		var action: String = entry[2]
-		var request := action in ["Undo", "Redo"]
-		# History requests wait for acceptance. Only ordinary edits have
-		# already been applied on the originating editor.
+		var player: int = entry.player
+		var request: bool = entry.action in ["Undo", "Redo"]
+		var message: Dictionary = bytes_to_var(entry.packet)
+		var target: int = message.get("target", -1)
 		if not request:
-			local[player].append(entry[1])
-		var batch: Dictionary = _inverse(entry[1]) if request else bytes_to_var(entry[1])
-		# If the local action lost a race, its pending undo must not
-		# reverse the winner's identical change or pop an older action.
-		if action == "Local undo":
-			if not outcomes[player].pop_back():
+			local[player].append(entry)
+		if entry.action == "Local reversal":
+			# A rejected proposal cannot be undone, even if a different
+			# author happened to submit an identical change.
+			target = outcomes[player].get(message.slot, -1)
+			if target < 0:
+				if _profiling:
+					_decisions.append("Original proposal rejected")
 				_rejected += 1
 				continue
-			_refresh_removal(batch.before, batch.after)
-		var proposed: Dictionary = aliases[player].duplicate()
-		var created: Array = batch.after.exclusive.keys()
-		for id in created:
-			missing[player].erase(id)
-		var ok := not _depends_on_rejection(batch, missing[player]) and _accept(batch, proposed)
-		if action == "Edit":
-			outcomes[player].append(ok)
+		var batch := _inverse(_server, target) if target >= 0 else _server._expand(message)
+		var current := _current(target) if target >= 0 else (batch and not _intervened(player, message, batch))
+		var ok := current and _server._replay(batch)
+		if not request:
+			outcomes[player][entry.slot] = _log.size() if ok else -1
 		if not ok:
-			for id in created:
-				missing[player][id] = true
-			if request:
-				_conflict = "Player %d: %s rejected. Paths or joins have changed." % [player + 1, action]
+			if _profiling:
+				_decisions.append("Batch preconditions failed" if current else (
+					"History target superseded" if target >= 0 else "Intervening edit"))
+			if target >= 0:
+				_conflict = "Player %d: %s rejected. History, paths or joins changed." % [player + 1, entry.action]
 			_rejected += 1
-		else:
-			aliases[player] = proposed
-			var packet := var_to_bytes(batch)
-			_histories[player]._confirmed(packet, action)
-			accepted.append(packet)
-			_accepted += 1
+			continue
+		var packet := var_to_bytes(batch)
+		if _profiling:
+			_decisions.append(_log.size())
+		var wire: PackedByteArray = var_to_bytes({"target": target}) if target >= 0 else entry.packet
+		_record(player, packet, target, wire.size())
+		accepted.append({"proposal": entry, "wire": wire})
 	_pending.clear()
 	for player in _peers.size():
 		if _deliver(player, local[player], accepted):

@@ -33,7 +33,7 @@ static func _new_path(owner: Sketch, doc: Sketch) -> Sketch.OnePath:
 			corner = corner.min(point)
 	var p := owner._new_path()
 	p.style = "connective"
-	p.start = int(doc.positions.keys().max()) + 1
+	p.start = doc._reserve_nodes(2)
 	p.finish = p.start + 1
 	p.points = PackedVector2Array([corner - Vector2(0, 20), corner - Vector2(10, 20)])
 	p._subsets.append(SUBSET)

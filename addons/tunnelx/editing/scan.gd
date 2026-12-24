@@ -143,7 +143,7 @@ func _position(doc: Sketch, edit: Topology, id: int, guide: int, shear: bool) ->
 			detach = true
 		attached.append(other)
 	if detach:
-		node = int(doc.positions.keys().max()) + 1
+		node = doc._reserve_nodes()
 		moved.start = node
 		moved.finish = node
 	else:

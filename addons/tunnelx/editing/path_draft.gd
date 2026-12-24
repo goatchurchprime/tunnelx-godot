@@ -7,7 +7,7 @@ var _start := -1
 var _next_id := 0
 
 func _begin(doc: Sketch, point: Vector2, node: int) -> void:
-	_next_id = 0 if doc.positions.is_empty() else int(doc.positions.keys().max()) + 1
+	_next_id = doc._reserve_nodes(2 if node == -1 else 1)
 	_start = node
 	if node == -1:
 		_start = _next_id

@@ -176,23 +176,13 @@ class OnePathNode extends Object:
 				_insert(path, true)
 
 
-# Shared only by the in-process server and its editors. Replaying another
-# player's path must never advance our current block.
-class _PathRanges extends RefCounted:
-	const SIZE := 1024
-	var _next: int
-
-	func _init(first: int) -> void:
-		_next = first
-
-	func _claim() -> int:
-		var first := _next
-		_next += SIZE
-		return first
-
+# The loaded XML occupies prefix zero. A session assigns each author a
+# positive prefix. Path and endpoint counters are independent and never
+# rewind when a proposal is rejected or an undo branch is abandoned.
+const _ID_SPACE := 1 << 32
 var paths: Array[OnePath] = []
-var _ranges: _PathRanges
-var _limit := 0
+var _prefix := 0
+var _next_node_id := 0
 var _next_path_id := 1
 var _paths_by_id := {}
 # Only an active batch recorder needs to remember edits between commits.
@@ -253,19 +243,27 @@ func _changed(path: OnePath, reordered := false) -> void:
 	if _dirty_paths != null:
 		_dirty_paths[path._path_id] = reordered or _dirty_paths.get(path._path_id, false)
 
-func _reserve_paths(pool: _PathRanges) -> void:
-	_ranges = pool
-	_next_path_id = pool._claim()
-	_limit = _next_path_id + _PathRanges.SIZE
+func _set_player(player: int) -> void:
+	assert(_prefix == 0 and player > 0 and player < 0x80000000)
+	_prefix = player << 32
+	_next_path_id = _prefix + 1
+	_next_node_id = _prefix + 1
+
+func _reserve_nodes(count := 1) -> int:
+	if not _prefix:
+		return 0 if positions.is_empty() else int(positions.keys().max()) + 1
+	var first := _next_node_id
+	_next_node_id += count
+	assert(_next_node_id - _prefix <= _ID_SPACE)
+	return first
 
 func _attach(path: OnePath, index: int) -> void:
 	assert(path._index == -1)
 	if not path._path_id:
-		if _ranges and _next_path_id == _limit:
-			_reserve_paths(_ranges)
+		assert(_next_path_id - _prefix < _ID_SPACE)
 		path._path_id = _next_path_id
 		_next_path_id += 1
-	elif not _ranges:
+	elif not _prefix and path._path_id < _ID_SPACE:
 		_next_path_id = maxi(_next_path_id, path._path_id + 1)
 	assert(not _paths_by_id.has(path._path_id))
 	_paths_by_id[path._path_id] = path

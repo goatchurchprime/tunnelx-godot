@@ -24,6 +24,24 @@ static func _save(doc: Sketch, filename: String, paths: Array = doc.paths) -> Er
 		DirAccess.remove_absolute(temp)
 	return error
 
+# Compact session endpoints only at the XML boundary. Include staged
+# paths (notably the Save marker) and preserve numeric order for Z ties.
+static func _xml_nodes(paths: Array) -> Dictionary:
+	var high := -1
+	var fresh := {}
+	for p: Sketch.OnePath in paths:
+		for node in [p.start, p.finish]:
+			if node >= Sketch._ID_SPACE:
+				fresh[node] = true
+			else:
+				high = maxi(high, node)
+	var ids := fresh.keys()
+	ids.sort()
+	for node in ids:
+		high += 1
+		fresh[node] = high
+	return fresh
+
 static func _encode(doc: Sketch, paths: Array = doc.paths) -> PackedByteArray:
 	var imported := not doc._source.is_empty()
 	var origin := ["0", "0", "0"]
@@ -44,6 +62,7 @@ static func _encode(doc: Sketch, paths: Array = doc.paths) -> PackedByteArray:
 			elif not found and doc.offset[i] != 0:
 				header = header.insert(header.find("<sketch") + 7, ' %s="%s"' % [key, origin[i]])
 				bytes = header.to_utf8_buffer()
+	var nodes := _xml_nodes(paths)
 	for i in paths.size():
 		var path: Sketch.OnePath = paths[i]
 		var xml := path._xml
@@ -52,11 +71,11 @@ static func _encode(doc: Sketch, paths: Array = doc.paths) -> PackedByteArray:
 				bytes.append_array(doc._source.slice(xml.gap, xml.begin))
 			else:
 				bytes.append_array("\n\t".to_utf8_buffer())
-		bytes.append_array(_path_bytes(doc, path))
+		bytes.append_array(_path_bytes(doc, path, nodes))
 	bytes.append_array(doc._source.slice(doc._footer_start) if imported else FOOTER.to_utf8_buffer())
 	return bytes
 
-static func _path_bytes(doc: Sketch, path: Sketch.OnePath) -> PackedByteArray:
+static func _path_bytes(doc: Sketch, path: Sketch.OnePath, nodes: Dictionary) -> PackedByteArray:
 	var xml := path._xml
 	# TunnelX puts pathcodes, station names, labels, symbols, frame settings,
 	# subsets and import provenance before the first point. Keep their bytes.
@@ -66,7 +85,7 @@ static func _path_bytes(doc: Sketch, path: Sketch.OnePath) -> PackedByteArray:
 			and doc.surveyed.get(path.finish) == doc._original_z.get(path.finish):
 		return _with_codes(doc, path, xml.begin, xml.end)
 	var bytes := ('<skpath from="%d" to="%d" linestyle="%s" splined="%d">' % [
-		path.start, path.finish, path.style.xml_escape(true), int(path.splined)]).to_utf8_buffer()
+		nodes.get(path.start, path.start), nodes.get(path.finish, path.finish), path.style.xml_escape(true), int(path.splined)]).to_utf8_buffer()
 	if xml:
 		var body := doc._source.find(62, xml.begin) + 1
 		bytes.append_array(_with_codes(doc, path, body, xml.first_point))

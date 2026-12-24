@@ -1,5 +1,6 @@
 extends SceneTree
 
+const Reader = preload("../addons/tunnelx/xml/reader.gd")
 const Writer = preload("../addons/tunnelx/xml/writer.gd")
 const Edit = preload("../addons/tunnelx/editing/topology.gd")
 const Verify = preload("../addons/tunnelx/editor/verification.gd")
@@ -48,23 +49,22 @@ func _key(editor, redo := false) -> void:
 	event.pressed = true
 	editor.get_viewport().push_input(event, true)
 
-func _blocks() -> bool:
-	var pool := Sketch._PathRanges.new(1)
+func _prefixes() -> bool:
 	var docs := [Sketch.new(), Sketch.new()]
-	for doc in docs:
-		doc._reserve_paths(pool)
+	for i in docs.size():
+		docs[i]._set_player(i + 1)
 	var used := {}
 	for i in 1025:
 		for doc: Sketch in docs:
 			var path := doc._new_path()
-			path.start = i * 2
+			path.start = doc._reserve_nodes(2)
 			path.finish = path.start + 1
 			path.points = PackedVector2Array([Vector2.ZERO, Vector2.ONE])
 			doc._append_path(path)
 			if used.has(path._path_id):
 				return false
 			used[path._path_id] = true
-	return docs[0].paths[-1]._path_id == 2049 and docs[1].paths[-1]._path_id == 3073
+	return docs[0].paths[-1]._path_id == (1 << 32) + 1025 and docs[1].paths[-1]._path_id == (2 << 32) + 1025
 
 func _layout_stable() -> bool:
 	for control in scene.get_node("Server").get_children():
@@ -86,13 +86,15 @@ func _layout_stable() -> bool:
 
 func _run() -> void:
 	root.size = Vector2i(1280, 800)
-	assert(_blocks())
+	assert(_prefixes())
 	scene = load("res://tests/TwoEditors.tscn").instantiate()
 	root.add_child(scene)
 	await process_frame
 	await process_frame
 	assert(await _layout_stable())
 	scene.get_node("Server/Hold").button_pressed = true
+	scene.get_node("Server/Monitor").button_pressed = true
+	var monitor = scene.get_node("Monitor")
 	session = scene._session
 	var a = scene._editors[0]
 	var b = scene._editors[1]
@@ -102,27 +104,44 @@ func _run() -> void:
 	assert(_check())
 	var p := _draw(a, Vector2(10, 30), Vector2(30, 40))
 	var q := _draw(b, Vector2(50, 70), Vector2(60, 80))
-	assert(p.start == q.start and p.finish == q.finish)
-	assert(p._path_id == n + 1 and q._path_id == n + 1025)
+	assert(p.start != q.start and p.finish != q.finish)
+	assert(p.start >> 32 == 1 and q.start >> 32 == 2)
+	assert(p._path_id == (1 << 32) + 1 and q._path_id == (2 << 32) + 1)
 	var r := _draw(b, q.points[-1], Vector2(90, 90), q.finish)
 	assert(master.paths.size() == n and session._pending.size() == 3)
+	assert(monitor._rows.get_root().get_child_count() == 3)
+	assert(monitor._rows.get_selected().get_text(3) == "Pending")
+	var submitted := 0
+	for proposal in session._pending:
+		submitted += proposal.packet.size()
 	scene.get_node("Server/Deliver").pressed.emit()
 	assert(_check())
-	assert(session._accepted == 3 and session._renumbered == 3)
+	assert(session._log.size() == 3)
+	assert(monitor._sent == submitted and monitor._queued.is_empty())
+	assert(monitor._replayed == 2 * submitted - session._log[0].size)
+	assert(monitor._rows.get_root().get_child_count() == 3)
+	monitor._rows.get_root().get_first_child().select(0)
+	assert("Added path P1:1" in monitor._details.text)
+	assert(not monitor.get_node("Bar/Follow").button_pressed)
 	var left: Sketch.OnePath = master._paths_by_id[p._path_id]
 	var right: Sketch.OnePath = master._paths_by_id[q._path_id]
 	var tail: Sketch.OnePath = master._paths_by_id[r._path_id]
 	assert(left.start != right.start and left.finish != right.finish and right.finish == tail.start)
 	assert(tail.finish != right.start and tail.finish != right.finish)
-	print("Local ", q.start, " -> ", q.finish, " -> ", r.finish, " became ", right.start, " -> ", right.finish, " -> ", tail.finish)
+	assert(q.start == right.start and q.finish == right.finish and r.finish == tail.finish)
+	print("Player 2 kept ", right.start, " -> ", right.finish, " -> ", tail.finish)
 	# Reverse arrival order. Both players deliberately join the same node.
 	var shared := right.finish
 	var u := _draw(b, master.positions[shared], Vector2(130, 120), shared)
 	var v := _draw(a, master.positions[shared], Vector2(110, 80), shared)
-	assert(v._path_id == n + 2 and u._path_id == n + 1027)
+	assert(v._path_id == p._path_id + 1 and u._path_id == q._path_id + 2)
 	scene._deliver()
 	assert(_check())
-	assert(master._nodes[shared].pathcount == 4 and session._renumbered == 4)
+	assert(master._nodes[shared].pathcount == 4)
+	assert(monitor._dirty and "Added path P1:1" in monitor._details.text)
+	monitor.get_node("Bar/Follow").button_pressed = true
+	assert(monitor._rows.get_root().get_child_count() == 5)
+	monitor.get_node("Bar/Traffic").button_pressed = true
 	# Both submit against the same before value. First wins exactly once.
 	_reflect(b, n)
 	a._selected.assign([n])
@@ -131,7 +150,13 @@ func _run() -> void:
 	_reflect(a, n + 1)
 	scene._deliver()
 	assert(_check())
-	assert(session._accepted == 7 and session._rejected == 1)
+	assert(session._log.size() == 7 and session._rejected == 1)
+	var notes := []
+	for row in monitor._rows.get_root().get_children():
+		notes.append(row.get_text(3))
+	assert("Private rollback" in notes and "Rejected · Intervening edit" in notes)
+	monitor.get_node("Bar/History").button_pressed = true
+	assert(monitor._rows.get_root().get_child_count() == 7)
 	assert(master.paths[n].start == left.finish)
 	# Local undo before delivery is itself an edit, never a rollback echo.
 	_reflect(a, n)
@@ -139,21 +164,20 @@ func _run() -> void:
 	scene.get_node("Server/Hold").button_pressed = false
 	scene._tick()
 	assert(_check())
-	assert(session._accepted == 9 and session._rejected == 1)
+	assert(session._log.size() == 9 and session._rejected == 1)
 	assert(master.paths[n].start == left.finish)
 	# The pre-delivery undo went onto redo, not the player's undo stack.
-	assert(a._shared_history._redo.size() == 1)
-	assert(a._shared_history._undo.size() == 3)
+	assert(a._shared_history._target(true) == 8 and session._log[8].reverses == 7)
+	assert(a._shared_history._target(false) == 6)
 	scene.get_node("Server/Hold").button_pressed = true
-	# Both draw independently. Player B's accepted endpoints differ from
-	# the speculative ones. A later append makes B's stroke non-terminal.
+	# Both draw independently and retain their IDs. A later append makes B's stroke non-terminal.
 	var first := _draw(a, Vector2(240, 230), Vector2(300, 300))
 	var second := _draw(b, Vector2(350, 350), Vector2(380, 380))
 	scene._deliver()
-	assert(a._shared_history._redo.is_empty())
+	assert(a._shared_history._target(true) == -1)
 	var id := second._path_id
-	var corrected: int = master._paths_by_id[id].start
-	assert(corrected != second.start)
+	var endpoint: int = master._paths_by_id[id].start
+	assert(endpoint == second.start)
 	var extra := _draw(a, Vector2(410, 410), Vector2(470, 470))
 	scene._deliver()
 	var saved := Writer._encode(master)
@@ -165,28 +189,28 @@ func _run() -> void:
 	_key(b, true)
 	scene._deliver()
 	assert(_check() and Writer._encode(master) == saved)
-	assert(master._paths_by_id[id].start == corrected)
+	assert(master._paths_by_id[id].start == endpoint)
 	# A remote change invalidates undo. Refusal must leave the stroke and
 	# history intact, including the ability to retry once A undoes Reflect.
 	_reflect(a, master._paths_by_id[id]._index)
 	scene._deliver()
 	var conflict := Writer._encode(master)
-	var count: int = b._shared_history._undo.size()
+	var count: int = b._shared_history._target(false)
 	_key(b)
 	scene._deliver()
 	assert(session._conflict and session._rejected == 2)
-	assert(b._shared_history._undo.size() == count and b._shared_history._redo.is_empty())
+	assert(b._shared_history._target(false) == count and b._shared_history._target(true) == -1)
 	assert(_check() and Writer._encode(master) == conflict)
 	_key(a)
 	scene._deliver()
 	assert(Writer._encode(master) == saved)
 	# Even without a change to the stroke, a new join protects its endpoint.
-	_draw(a, master.positions[corrected], Vector2(500, 500), corrected)
+	_draw(a, master.positions[endpoint], Vector2(500, 500), endpoint)
 	scene._deliver()
 	_key(b)
 	scene._deliver()
 	assert(session._conflict and session._rejected == 3)
-	assert(master._nodes[corrected].pathcount == 2 and _check())
+	assert(master._nodes[endpoint].pathcount == 2 and _check())
 	_key(a)
 	scene._deliver()
 	_key(b)
@@ -197,19 +221,114 @@ func _run() -> void:
 	assert(_check() and Writer._encode(master) == saved)
 	# Identical concurrent changes: the losing player also pressed Undo
 	# before delivery. That inverse cannot cancel the winning player's edit.
-	count = b._shared_history._undo.size()
+	count = b._shared_history._target(false)
 	_reflect(a, n)
 	_reflect(b, n)
 	_key(b)
 	scene._deliver()
-	assert(session._rejected == 5 and b._shared_history._undo.size() == count)
+	assert(session._rejected == 5 and b._shared_history._target(false) == count)
 	assert(Writer._encode(master) != saved and _check())
 	_key(a)
 	scene._deliver()
 	assert(_check() and Writer._encode(master) == saved)
+	# One shared target. Concurrent undo requests cannot undo two
+	# different edits, and personal history follows the original author.
+	var last := _draw(b, Vector2(530, 520), Vector2(550, 570))
+	scene._deliver()
+	var index: int = session._log.size() - 1
+	var personal: int = a._shared_history._target(false)
+	assert(personal != index and b._shared_history._target(false) == index)
+	scene.get_node("Server/Shared").button_pressed = true
+	_key(a)
+	_key(b)
+	scene._deliver()
+	assert(session._log.size() == index + 2 and session._rejected == 6)
+	assert(session._log[-1].player == 0 and session._log[-1].reverses == index)
+	assert(not master._paths_by_id.has(last._path_id) and _check())
+	scene.get_node("Server/Shared").button_pressed = false
+	assert(a._shared_history._target(false) == personal)
+	assert(b._shared_history._target(true) == index + 1)
+	_key(b, true)
+	scene._deliver()
+	assert(session._log[-1].reverses == index + 1 and session._log[-1].root == index)
+	assert(master._paths_by_id[last._path_id].finish == last.finish and _check())
+	_key(b)
+	scene._deliver()
+	var branch := _draw(b, Vector2(570, 520), Vector2(600, 580))
+	scene._deliver()
+	assert(branch._path_id > last._path_id and branch.start > last.finish)
+	assert(b._shared_history._target(true) == -1)
+	# Undo and redo before the first acknowledgement form one chain.
+	var root_index: int = session._log.size()
+	_reflect(b, master._paths_by_id[branch._path_id]._index)
+	_key(b)
+	_key(b, true)
+	scene._deliver()
+	assert(session._log.size() == root_index + 3)
+	assert(session._log[-1].root == root_index and session._log[-1].reverses == root_index + 1)
+	assert(not session._log[-1].undone and _check())
+	# Save through the real editor. A staged receipt must use compact
+	# XML numbers and a fresh generation without changing live IDs.
+	var live := master.positions.keys()
+	var ids: Array = session._server._ids()
+	var target := "user://shared-save.xml"
+	assert(a._write_copy(target) == OK)
+	scene._deliver()
+	assert(_check())
+	var reopened := Reader.new().read(target)
+	assert(reopened._generation > 0 and master._generation == 0)
+	assert(master.positions.keys().slice(0, live.size()) == live)
+	assert(session._server._ids().slice(0, ids.size()) == ids)
+	var mapping := Writer._xml_nodes(master.paths)
+	for i in master.paths.size():
+		var original := master.paths[i]
+		var copy := reopened.paths[i]
+		assert(copy._path_id == i + 1 and copy.points == original.points)
+		assert(copy.start == mapping.get(original.start, original.start))
+		assert(copy.finish == mapping.get(original.finish, original.finish))
+	assert(reopened.positions.size() == master.positions.size())
+	assert(reopened.positions.keys().max() < Sketch._ID_SPACE)
+	Verify.Elevation.derive(reopened)
+	for node in master.positions:
+		assert(master.heights.get(node) == reopened.heights.get(mapping.get(node, node)))
+	assert("Saved file" not in reopened.paths[-1]._label.text and "Saved file" in master.paths[-1]._label.text)
+	print("Shared undo, redo, fresh branch and compact save passed. Highest XML node ", reopened.positions.keys().max())
 	for doc in [master, a.document, b.document]:
 		var check := Verify.new()
 		print(check._check(doc, true, true))
 		assert(check._issues.is_empty())
+	scene.get_node("Server/Monitor").button_pressed = false
+	assert(not monitor.is_processing() and not monitor._traffic and not monitor._queued)
+	_reflect(a, n)
+	scene._deliver()
+	assert(not session._decisions and not session._kept and not monitor._traffic)
+	scene.get_node("Server/Monitor").button_pressed = true
+	assert(monitor._rows.get_root().get_child_count() == session._log.size())
+	assert(not monitor._sent and not monitor._replayed)
+	# A restored path still has intervening history. Check the individual
+	# monitors with the server panel closed.
+	scene.get_node("Server/Monitor").button_pressed = false
+	var left_panel = a.get_node("%TransferMonitor")
+	var right_panel = b.get_node("%TransferMonitor")
+	for editor in [a, b]:
+		editor.get_node("%Update").get_popup().id_pressed.emit(6)
+	right_panel.get_node("Bar/Traffic").button_pressed = true
+	assert(left_panel.get_node("Bar/History").button_pressed)
+	var previous_rejections: int = session._rejected
+	var initial_xml := Writer._encode(master)
+	_reflect(b, n)
+	b._back()
+	a._selected.assign([n])
+	a._delete_selected()
+	var deletion: Dictionary = bytes_to_var(session._pending[-1].packet)
+	assert(deletion.ids.size() == 1 and not deletion.after.paths and not deletion.has("before"))
+	scene._deliver()
+	assert(_check() and session._rejected == previous_rejections + 1 and Writer._encode(master) == initial_xml)
+	assert(session._decisions[-1] == "Intervening edit")
+	assert(left_panel._sent == var_to_bytes(deletion).size() and left_panel._replayed == session._log[-2].size + session._log[-1].size)
+	assert(right_panel._sent > 0 and not right_panel._replayed and not monitor._traffic)
+	for editor in [a, b]:
+		editor.get_node("%Update").get_popup().id_pressed.emit(6)
+	assert(not left_panel.is_processing() and not right_panel.is_processing() and not left_panel._traffic and not right_panel._traffic)
 	print("Two-editor reconciliation passed")
 	quit()

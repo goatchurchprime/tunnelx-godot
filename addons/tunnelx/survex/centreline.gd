@@ -15,7 +15,7 @@ static func _survey(doc: Sketch, text: String, corner: Vector2) -> Topology:
 	var path := doc._new_path()
 	path.style = "connective"
 	path._label = {"style": "survey", "text": text, "x": -1.0, "y": -1.0, "box": false, "arrow": false}
-	path.start = 0 if doc.positions.is_empty() else int(doc.positions.keys().max()) + 1
+	path.start = doc._reserve_nodes(2)
 	path.finish = path.start + 1
 	for i in 25:
 		var angle := (i % 12) * PI / 8.0
@@ -48,7 +48,8 @@ func _prepare(doc: Sketch, text: String, image, titles: bool, dates: bool, splay
 				return null
 			ids[name] = node
 			labels[name] = label
-		existing[Vector2i(mini(path.start, path.finish), maxi(path.start, path.finish))] = true
+		# Vector2i would truncate the session prefix on either endpoint.
+		existing.get_or_add(mini(path.start, path.finish), {})[maxi(path.start, path.finish)] = true
 
 	var pending := []
 	var anchors := {}
@@ -76,7 +77,7 @@ func _prepare(doc: Sketch, text: String, image, titles: bool, dates: bool, splay
 		var b: String = entry[1]
 		if a == b:
 			continue
-		if a in ids and b in ids and Vector2i(mini(ids[a], ids[b]), maxi(ids[a], ids[b])) in existing:
+		if a in ids and b in ids and existing.get(mini(ids[a], ids[b]), {}).has(maxi(ids[a], ids[b])):
 			_duplicates += 1
 			continue
 		for key in [a, b]:
@@ -100,7 +101,7 @@ func _prepare(doc: Sketch, text: String, image, titles: bool, dates: bool, splay
 	if _error:
 		return null
 	var edit := Topology.new()
-	var next_id := 0 if doc.positions.is_empty() else int(doc.positions.keys().max()) + 1
+	var next_id := doc._reserve_nodes(fresh.size())
 	for name in fresh:
 		var cm: Vector3i = fresh[name]
 		var xy := Vector2((cm.x - local[0] * 100) / 10.0, (local[1] * 100 - cm.y) / 10.0)

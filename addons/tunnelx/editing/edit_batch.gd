@@ -137,6 +137,48 @@ func _capture() -> Dictionary:
 	_remember(before, after)
 	return {"base": _base, "before": before, "after": after}
 
+# In this session both ends have the same loaded base. Old path values,
+# removal anchors and orphan marker positions belong in local history only.
+static func _compact(batch: Dictionary, revision: int) -> PackedByteArray:
+	return var_to_bytes({"base": batch.base, "revision": revision,
+		"ids": PackedInt64Array(batch.before.paths.keys()), "after": batch.after})
+
+func _expand(message: Dictionary) -> Dictionary:
+	if message.base != _base:
+		return {}
+	var before := {"paths": {}, "order": {}, "exclusive": {}}
+	var after: Dictionary = message.after
+	var moved := {}
+	var retired := {}
+	for id in message.ids:
+		if not _records.has(id) or before.paths.has(id):
+			return {}
+		var path: Dictionary = _records[id]
+		before.paths[id] = path
+		retired[path.start] = true
+		retired[path.finish] = true
+		if not after.paths.has(id) or after.order.has(id):
+			moved[id] = true
+	if moved:
+		before.order = _anchors(_order, moved)
+	for path in after.paths.values():
+		retired.erase(path.start)
+		retired.erase(path.finish)
+	# An endpoint disappears only if all its incident paths are replaced
+	# or removed and none of the new paths retain it.
+	for node in retired.keys():
+		for index in _doc._nodes[node]._indices():
+			if not before.paths.has(_doc.paths[index]._path_id):
+				retired.erase(node)
+				break
+	if retired:
+		for i in _node_order.size():
+			if retired.has(_node_order[i]):
+				before.exclusive[_node_order[i]] = i
+	if after.has("origin"):
+		before.origin = _origin
+	return {"base": _base, "before": before, "after": after}
+
 func _remember(before: Dictionary, after: Dictionary) -> void:
 	for id in before.paths:
 		_records.erase(id)
@@ -252,7 +294,12 @@ func _replay(batch: Dictionary, forward := true) -> bool:
 		_doc.positions.erase(node)
 		_doc.heights.erase(node)
 		_doc.surveyed.erase(node)
-		_node_order.erase(node)
+	if before.exclusive:
+		var kept := []
+		for node in _node_order:
+			if not before.exclusive.has(node):
+				kept.append(node)
+		_node_order = kept
 	for node in after.exclusive:
 		_node_order.insert(mini(after.exclusive[node], _node_order.size()), node)
 	for end in endpoints.values():

@@ -155,7 +155,7 @@ func _import(exclude: bool, copy_tags: bool, clear_tags: bool) -> Topology:
 		return edit
 	var warp := Warp.new()
 	warp._prepare(_base, _detail, _matches, _nodes, paths, _average())
-	var next_id := int(_base.positions.keys().max()) + 1
+	var next_id := _base._reserve_nodes(_detail.positions.size())
 	var dz := 0.0
 	if _base.offset.size() == 3 and _detail.offset.size() == 3:
 		dz = (_detail.offset[2] - _base.offset[2]) * 10

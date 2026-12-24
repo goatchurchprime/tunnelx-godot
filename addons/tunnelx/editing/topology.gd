@@ -407,7 +407,7 @@ func _undercut(doc: Sketch, id: int) -> void:
 	lower.points = pitch.points.duplicate()
 	lower.splined = pitch.splined
 	lower._subsets = pitch._subsets.duplicate()
-	var next := int(doc.positions.keys().max()) + 1
+	var next := doc._reserve_nodes(2)
 	var ends := []
 	for node in [pitch.start, pitch.finish]:
 		var target := -1
