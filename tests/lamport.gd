@@ -1,18 +1,42 @@
 extends "reconciliation.gd"
 
+func _collab(i: int):
+	return scene._editors[i].get_node("Collaboration")
+
+func _peers() -> Array:
+	return scene._editors.map(func(editor): return editor._shared_history)
+
+func _step() -> void:
+	await process_frame
+	scene._tick()
+	await process_frame
+
+func _settle() -> void:
+	for tick in 8:
+		await _step()
+
+func _connect(i: int) -> void:
+	scene.get_child(i).get_node("Connect").pressed.emit()
+	await _settle()
+	assert(not _collab(i)._button.disabled)
+
+func _join(i: int) -> void:
+	_collab(i)._button.pressed.emit()
+	assert(not _collab(i).visible)
+
 func _drain() -> void:
 	for tick in 8:
-		scene._tick()
-	for queue in scene._by_doc[scene._peers[0]._doc].queues:
-		assert(queue.is_empty())
-	for peer in scene._peers:
+		await _step()
+	for link in scene._links:
+		assert(link.queue.is_empty())
+	for peer in _peers():
 		assert(not peer._error and not peer._outbox)
-		assert(peer._timeline == scene._peers[0]._timeline)
-		assert(peer._writers == scene._peers[0]._writers)
-		assert(peer._clock == scene._peers[0]._clock)
-	session = scene._peers[0]
+		assert(peer._timeline == _peers()[0]._timeline)
+		assert(peer._writers == _peers()[0]._writers)
+		assert(peer._clock == _peers()[0]._clock)
+	session = _peers()[0]
 	for i in [1, 2]:
-		guest = scene._peers[i]
+		guest = _peers()[i]
 		assert(_check())
 	print("Converged at ", session._timeline.size(), " edits, ", session._timeline.size() - session._log.size(), " skipped")
 
@@ -20,21 +44,23 @@ func _run() -> void:
 	scene = load("res://tests/ThreeEditors.tscn").instantiate()
 	root.add_child(scene)
 	scene.get_node("Delay").stop()
-	scene._join(1)
-	scene._join(2)
+	await _connect(1)
+	_join(1)
+	await _connect(2)
+	_join(2)
 	await process_frame
 	var a = scene._editors[0]
 	var b = scene._editors[1]
 	var c = scene._editors[2]
-	var peers = scene._peers
+	var peers = _peers()
 	assert(scene._links.map(func(link): return link.delay.selected) == [1,2,3,4,5,6])
 	var n: int = a.document.paths.size()
 	var first := _draw(a, Vector2(12, 22), Vector2(23, 26))
 	var second := _draw(b, Vector2(31, 20), Vector2(41, 52))
 	_draw(c, Vector2(85, 44), Vector2(113, 71))
-	scene._tick()
-	assert(scene._routes[0].queues.all(func(queue): return queue.size() == 1))
-	_drain()
+	await _step()
+	assert(scene._links.all(func(link): return link.queue.size() == 1))
+	await _drain()
 	assert(a.document.paths[n]._path_id == first._path_id and a.document.paths[n + 1]._path_id == second._path_id)
 
 	# B removes both paths before C hears A's earlier Reflect. C's own
@@ -45,10 +71,10 @@ func _run() -> void:
 	b._selected.assign([n, n + 1])
 	b._delete_selected()
 	_reflect(c, n + 1)
-	scene._tick()
-	scene._tick()
+	await _step()
+	await _step()
 	assert(peers[2]._timeline[-1].reason == "Path changed")
-	_drain()
+	await _drain()
 	assert(peers[2]._timeline[-1].reason == "" and peers[2]._timeline[-2].reason == "Path changed")
 	assert(a.document.paths.size() == n + 3)
 	print("Previously skipped edit revived after a late conflict")
@@ -58,18 +84,18 @@ func _run() -> void:
 	_draw(b, Vector2(88, 71), Vector2(98, 82))
 	b._back()
 	_draw(c, Vector2(103, 85), Vector2(115, 99))
-	_drain()
+	await _drain()
 	assert(b.get_node("%BackAlt").disabled == false)
 	b._redo()
-	_drain()
+	await _drain()
 	assert(a.document.paths.size() == n + 6)
 
 	# All three reverse the very same edit. Exactly one succeeds.
-	for panel in scene._panels:
+	for panel in scene._editors.map(func(editor): return editor.get_node("%TransferMonitor")):
 		panel.get_node("Controls/Shared").button_pressed = true
 	for editor in scene._editors:
 		editor._back()
-	_drain()
+	await _drain()
 	assert(a.document.paths.size() == n + 5)
 	assert(session._timeline[-1].reason and session._timeline[-2].reason)
 	# A new attachment protects an otherwise unmodified deleted path.
@@ -78,21 +104,21 @@ func _run() -> void:
 	_draw(a, path.points[-1], Vector2(195, 81), path.finish)
 	b._selected.assign([b.document._paths_by_id[joint]._index])
 	b._delete_selected()
-	_drain()
+	await _drain()
 	assert(session._timeline[-1].reason == "Joins changed")
 	# A causal child can arrive before the parent via a shorter direct link.
 	for i in 6:
 		scene._links[i].delay.select([1, 6, 3, 2, 5, 4][i])
 	var parent := _draw(a, Vector2(210, 82), Vector2(235, 99))
-	scene._tick()
-	scene._tick()
+	await _step()
+	await _step()
 	assert(b.document._paths_by_id.has(parent._path_id) and not c.document._paths_by_id.has(parent._path_id))
 	_reflect(b, b.document._paths_by_id[parent._path_id]._index)
-	scene._tick()
-	scene._tick()
-	scene._tick()
+	await _step()
+	await _step()
+	await _step()
 	assert(peers[2]._timeline.back().reason)
-	_drain()
+	await _drain()
 	assert(not peers[2]._timeline.back().reason)
 	# Race a real XML wall against a multi-path deletion. The first writer
 	# wins, the whole deletion skips, and undo restores the pre-race XML.
@@ -112,10 +138,10 @@ func _run() -> void:
 	var count: int = b._selected.size()
 	b._delete_selected()
 	assert(b.document.paths.size() == a.document.paths.size() - count)
-	_drain()
+	await _drain()
 	assert(session._timeline.back().reason == "Path changed")
 	c._back()
-	_drain()
+	await _drain()
 	assert(Writer._encode(a.document) == original)
 	print("Restored XML after conflict on original wall ", wall, " against ", count, " deletions")
 	for peer in peers:

@@ -1,5 +1,7 @@
 [gd_scene format=3]
 
+[ext_resource type="Script" path="res://addons/tunnelx/editor/collaboration.gd" id="collab"]
+
 [ext_resource type="PackedScene" path="res://addons/tunnelx/editor/HistoryMonitor.tscn" id="monitor"]
 
 [ext_resource type="Script" path="res://addons/tunnelx/editor/coordinates.gd" id="cursor_coords"]
@@ -72,6 +74,52 @@ unique_name_in_owner = true
 [node name="RecentFiles" type="PopupMenu" parent="."]
 unique_name_in_owner = true
 script = ExtResource("19")
+
+[node name="Collaboration" type="MarginContainer" parent="."]
+visible = false
+script = ExtResource("collab")
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/margin_left = 18
+theme_override_constants/margin_right = 18
+
+[node name="Form" type="VBoxContainer" parent="Collaboration"]
+layout_mode = 2
+alignment = 1
+theme_override_constants/separation = 10
+
+[node name="Title" type="Label" parent="Collaboration/Form"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+horizontal_alignment = 1
+text = "Join the open sketches"
+
+[node name="Info" type="Label" parent="Collaboration/Form"]
+layout_mode = 2
+text = "Check the original XML for each drawing. Released edits will replay before you start."
+autowrap_mode = 2
+horizontal_alignment = 1
+
+[node name="Sketch" type="OptionButton" parent="Collaboration/Form"]
+layout_mode = 2
+fit_to_longest_item = false
+text_overrun_behavior = 3
+
+[node name="Path" type="LineEdit" parent="Collaboration/Form"]
+layout_mode = 2
+placeholder_text = "Local file or cached web URL"
+
+[node name="Buttons" type="HBoxContainer" parent="Collaboration/Form"]
+layout_mode = 2
+alignment = 1
+
+[node name="Original" type="Button" parent="Collaboration/Form/Buttons"]
+layout_mode = 2
+text = "Original path"
+
+[node name="Connect" type="Button" parent="Collaboration/Form/Buttons"]
+layout_mode = 2
+text = "Join"
 
 [node name="Menus" type="HBoxContainer" parent="." unique_id=1845430031]
 layout_mode = 2

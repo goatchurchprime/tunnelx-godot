@@ -1,4 +1,4 @@
-extends "../addons/tunnelx/editing/reconciliation.gd"
+extends "reconciliation.gd"
 
 # One peer, one drawing. _timeline retains every packet. The inherited _log
 # is just the applied subsequence, for local history and inverse construction.

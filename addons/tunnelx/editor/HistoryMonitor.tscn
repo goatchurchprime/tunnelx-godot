@@ -21,7 +21,7 @@ text = "Hold edits"
 
 [node name="Shared" type="CheckBox" parent="Controls"]
 layout_mode = 2
-tooltip_text = "Allow this editor to undo and redo edits by either player."
+tooltip_text = "Allow this editor to undo and redo edits by any player."
 text = "Shared Undo"
 
 [node name="Delay" type="OptionButton" parent="Controls"]
@@ -101,3 +101,24 @@ context_menu_enabled = true
 [node name="Summary" type="Label" parent="."]
 layout_mode = 2
 text_overrun_behavior = 3
+
+[node name="Timeline" type="VBoxContainer" parent="."]
+visible = false
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="Outcome" type="Label" parent="Timeline"]
+layout_mode = 2
+clip_text = true
+
+[node name="Rows" type="Tree" parent="Timeline"]
+layout_mode = 2
+size_flags_vertical = 3
+hide_root = true
+columns = 3
+column_titles_visible = true
+select_mode = 1
+
+[node name="Stats" type="Label" parent="Timeline"]
+layout_mode = 2
+clip_text = true

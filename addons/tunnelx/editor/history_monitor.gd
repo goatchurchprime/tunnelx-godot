@@ -2,6 +2,8 @@ extends VBoxContainer
 
 # Optional editor inspector. References accepted packets
 # by log index. Traffic is a bounded trace, never used for reconciliation.
+const COLOURS := [Color("195b9b"), Color("116856"), Color("873977")]
+const Peer = preload("../editing/lamport_peer.gd")
 const Session = preload("../editing/reconciliation.gd")
 const TRACE_LIMIT := 1000
 const BLUE := Color("195b9b")
@@ -26,6 +28,10 @@ var _updating := false
 var _dirty := false
 
 func _ready() -> void:
+	var rows: Tree = $Timeline/Rows
+	for col in 3:
+		rows.set_column_title(col, ["Time / Peer", "Action", "Result"][col])
+		rows.set_column_custom_minimum_width(col, [82, 100, 100][col])
 	$Bar/Traffic.toggled.connect(func(_pressed): _refresh())
 	$Bar/Follow.toggled.connect(func(enabled):
 		if enabled: _refresh())
@@ -55,6 +61,12 @@ func _visibility() -> void:
 	else:
 		_session = null
 	$Controls.visible = shared
+	$Timeline.visible = _session is Peer
+	for item in [$Bar, $Body, $Targets, $Summary]:
+		item.visible = not $Timeline.visible
+	if _session is Peer:
+		_timeline(_session)
+		return
 	$Bar/History.visible = shared
 	$Bar/Traffic.visible = shared
 	$Bar/Follow.set_pressed_no_signal(true)
@@ -367,3 +379,31 @@ static func _describe(batch: Dictionary, lines: PackedStringArray) -> void:
 							lines.append("    %s   %s" % [str(key).trim_prefix("_"), value])
 	if ids.size() > 50:
 		lines.append("Showing the first 50 paths.")
+
+func _timeline(peer: Peer) -> void:
+	if not is_visible_in_tree() or not $Timeline.visible:
+		return
+	var rows: Tree = $Timeline.get_node("Rows")
+	rows.clear()
+	var root := rows.create_item()
+	for event in peer._timeline:
+		var row := rows.create_item(root)
+		row.set_text(0, Peer._name(event.id))
+		row.set_custom_color(0, COLOURS[((event.id & 255) - 1) % COLOURS.size()])
+		row.set_text(1, event.action)
+		row.set_text(2, event.reason if event.reason else "Applied")
+		row.set_custom_color(2, Color("ab3131") if event.reason else Color("116856"))
+		var message: Dictionary = bytes_to_var(event.packet)
+		var hint := "%d bytes" % event.packet.size()
+		if message.has("target"):
+			hint += "   ·   Target " + Peer._name(message.target)
+		for col in 3:
+			row.set_tooltip_text(col, hint)
+	if root.get_child_count():
+		rows.scroll_to_item(root.get_child(-1))
+	$Timeline.get_node("Outcome").text = "%d applied   ·   %d skipped   ·   %d rollbacks" % [
+		peer._log.size(), peer._timeline.size() - peer._log.size(), peer._rollbacks]
+	_clock(peer)
+
+func _clock(peer: Peer) -> void:
+	$Timeline/Stats.text = "Clock %d   ·   %d held" % [peer._clock, peer._outbox.size()]

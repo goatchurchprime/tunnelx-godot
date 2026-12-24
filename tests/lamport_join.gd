@@ -8,11 +8,14 @@ func _run() -> void:
 	print("Both join orders and multiple Lamport drawings passed")
 	quit()
 
+func _peer(i: int, route):
+	return _collab(i)._routes[route.key].peer
+
 func _select(i: int, route) -> void:
 	var editor = scene._editors[i]
 	var sketches = editor.get_node("%sketches")
 	for row in sketches._list.get_root().get_children():
-		if row.get_metadata(0).doc == route.peers[i]._doc:
+		if row.get_metadata(0).doc == _peer(i, route)._doc:
 			editor._switch_sketch(row)
 			return
 	assert(false, "Missing sketch row")
@@ -26,68 +29,72 @@ func _exercise(first: int) -> void:
 	var a = scene._editors[0]
 	var b = scene._editors[first]
 	var c = scene._editors[last]
-	var original = scene._routes[0]
-	assert(scene._joined == [true, false, false])
+	var original = _collab(0)._active
+	assert(not _collab(0).visible and _collab(1).visible and _collab(2).visible)
 	var n: int = a.document.paths.size()
 	var path := _draw(a, Vector2(11, 33), Vector2(69, 93))
-	scene._tick()
+	await _step()
 	_reflect(a, n)
-	scene._forms[first].get_node("Buttons/Connect").pressed.emit()
-	assert(scene._joined[first] and not scene._joined[last])
-	assert(original.peers[first]._timeline.size() == 2)
+	await _connect(first)
+	_join(first)
+	assert(not _collab(first).visible and _collab(last).visible)
+	assert(_peer(first, original)._timeline.size() == 2)
+	assert(b.get_node("%TransferMonitor/Timeline/Rows").get_root().get_child_count() == 2)
 	assert(a.document != b.document and Writer._encode(a.document) == Writer._encode(b.document))
 
 	# Both edits are in flight, so neither author yet has the complete log.
 	_reflect(a, n)
 	b._selected.assign([n])
 	b._delete_selected()
-	scene._tick()
-	assert(original.peers[0]._timeline.size() == 3 and original.peers[first]._timeline.size() == 3)
-	var hold = scene._panels[first].get_node("Controls/Hold")
+	await _step()
+	assert(_peer(0, original)._timeline.size() == 3 and _peer(first, original)._timeline.size() == 3)
+	var hold = b.get_node("%TransferMonitor").get_node("Controls/Hold")
 	hold.button_pressed = true
 	var private_edit := _draw(b, Vector2(91, 32), Vector2(110, 68))
 	# Open a different XML from the non-starting participant before the last join.
 	b._request_file("res://tests/relative_z.xml")
 	await process_frame
 	await process_frame
-	assert(scene._routes.size() == 2)
-	var other = scene._routes[1]
-	assert(scene._peers[first] == other.peers[first] and scene._peers[0] == other.peers[0])
+	await _settle()
+	assert(_collab(0)._routes.size() == 2)
+	var other = _collab(first)._active
+	assert(_peers()[first] == _peer(first, other) and _peers()[0] == _peer(0, other))
 	_draw(a, Vector2(12, 11), Vector2(16, 13))
-	scene._tick()
-	var form = scene._forms[last]
+	await _step()
+	await _connect(last)
+	var form = _collab(last).get_node("Form")
 	var field: LineEdit = form.get_node("Path")
 	assert(form.get_node("Sketch").item_count == 2)
 	# A wrong second base must not consume the first base's queued edits.
 	field.text = original.source
 	field.text_changed.emit(field.text)
 	form.get_node("Buttons/Connect").pressed.emit()
-	assert(not scene._joined[last] and not original.peers[last] and not other.peers[last])
+	assert(_collab(last).visible and not _peer(last, original) and not _peer(last, other))
 	assert("different starting XML" in form.get_node("Info").text)
 	form.get_node("Buttons/Original").pressed.emit()
 	form.get_node("Buttons/Connect").pressed.emit()
-	assert(scene._joined[last] and scene._peers[last] == other.peers[last])
-	assert(original.peers[last]._timeline.size() == 4)
-	assert(original.peers[last]._timeline.back().reason == "Path changed")
-	assert(original.peers[last]._doc._paths_by_id.has(path._path_id))
-	assert(not original.peers[last]._doc._paths_by_id.has(private_edit._path_id))
-	_drain()
-	assert(other.peers[last]._timeline.size() == 1)
+	assert(not _collab(last).visible and _peers()[last] == _peer(last, other))
+	assert(_peer(last, original)._timeline.size() == 4)
+	assert(_peer(last, original)._timeline.back().reason == "Path changed")
+	assert(_peer(last, original)._doc._paths_by_id.has(path._path_id))
+	assert(not _peer(last, original)._doc._paths_by_id.has(private_edit._path_id))
+	await _drain()
+	assert(_peer(last, other)._timeline.size() == 1)
 	hold.button_pressed = false
 	_select(last, original)
 	await process_frame
 	for tick in 8:
-		scene._tick()
-	assert(original.peers[last]._doc._paths_by_id.has(private_edit._path_id))
-	assert(original.peers[0]._timeline.size() == 3)
+		await _step()
+	assert(_peer(last, original)._doc._paths_by_id.has(private_edit._path_id))
+	assert(_peer(0, original)._timeline.size() == 4)
 	_select(0, original)
 	_select(first, original)
 	await process_frame
-	_drain()
-	assert(original.peers[0]._timeline.size() == 5)
-	scene._panels[last].get_node("Controls/Shared").button_pressed = true
+	await _drain()
+	assert(_peer(0, original)._timeline.size() == 5)
+	c.get_node("%TransferMonitor").get_node("Controls/Shared").button_pressed = true
 	c._back()
-	_drain()
+	await _drain()
 	assert(not a.document._paths_by_id.has(private_edit._path_id))
 	assert(session._log.back().reverses >= 0)
 	# Open identical XML under a new name. Its base matches the second
@@ -96,20 +103,29 @@ func _exercise(first: int) -> void:
 	var target := TunnelXFilesystem._target(url)
 	DirAccess.make_dir_recursive_absolute(target.get_base_dir())
 	assert(DirAccess.copy_absolute("res://tests/relative_z.xml", target) == OK)
+	# P1 sees the open first. Its edit reaches the remaining peer before
+	# the opener's own slower announcement.
+	for link in scene._links:
+		link.delay.select(6 if link.sender == last and link.receiver == first else 0)
 	c._request_file(url)
-	await process_frame
-	await process_frame
-	assert(scene._routes.size() == 3)
-	var extra = scene._routes[2]
+	await _step()
+	var early = _collab(last)._active
+	_draw(a, Vector2(42, 11), Vector2(52, 12))
+	await _step()
+	assert(_collab(first)._routes[early.key].inbox.size() == 1)
+	assert(not _peer(first, early))
+	await _settle()
+	assert(_collab(0)._routes.size() == 3)
+	var extra = _collab(last)._active
 	assert(extra.base == other.base)
 	for i in 3:
-		assert(scene._peers[i] == extra.peers[i] and not extra.peers[i]._timeline)
+		assert(_peers()[i] == _peer(i, extra) and _peer(i, extra)._timeline.size() == 1)
 	_draw(c, Vector2(3, 11), Vector2(13, 12))
-	_drain()
-	assert(extra.peers[0]._log[0].player == last and other.peers[0]._log[0].player == 0)
+	await _drain()
+	assert(_peer(0, extra)._log[1].player == last and _peer(0, other)._log[0].player == 0)
 	for i in 3:
 		_select(i, other)
 	await process_frame
-	_drain()
-	assert(session._log[0].player == 0 and scene._routes.size() == 3)
+	await _drain()
+	assert(session._log[0].player == 0 and _collab(0)._routes.size() == 3)
 	print("P1 then P%d then P%d passed, including failed join retry and equal XML bases" % [first + 1, last + 1])

@@ -45,6 +45,10 @@ layout_mode = 2
 layout_mode = 2
 tooltip_text = "Outgoing delay in seconds"
 
+[node name="Connect" type="Button" parent="."]
+layout_mode = 2
+text = "Connect to peers"
+
 [node name="Container" type="SubViewportContainer" parent="."]
 layout_mode = 2
 size_flags_vertical = 3
@@ -56,67 +60,3 @@ size = Vector2i(630, 790)
 render_target_update_mode = 4
 
 [node name="Editor" parent="Container/View" instance=ExtResource("1")]
-
-[node name="Timeline" type="VBoxContainer" parent="."]
-layout_mode = 2
-size_flags_vertical = 3
-
-[node name="Outcome" type="Label" parent="Timeline"]
-layout_mode = 2
-clip_text = true
-
-[node name="Rows" type="Tree" parent="Timeline"]
-layout_mode = 2
-size_flags_vertical = 3
-hide_root = true
-columns = 3
-column_titles_visible = true
-select_mode = 1
-
-[node name="Stats" type="Label" parent="Timeline"]
-layout_mode = 2
-clip_text = true
-
-[node name="Join" type="MarginContainer" parent="."]
-layout_mode = 2
-size_flags_vertical = 3
-theme_override_constants/margin_left = 18
-theme_override_constants/margin_right = 18
-
-[node name="Form" type="VBoxContainer" parent="Join"]
-layout_mode = 2
-alignment = 1
-theme_override_constants/separation = 10
-
-[node name="Title" type="Label" parent="Join/Form"]
-layout_mode = 2
-theme_override_font_sizes/font_size = 18
-horizontal_alignment = 1
-text = "Join the open sketches"
-
-[node name="Info" type="Label" parent="Join/Form"]
-layout_mode = 2
-text = "Check the original XML for each drawing. Released edits will replay before you start."
-autowrap_mode = 2
-horizontal_alignment = 1
-
-[node name="Sketch" type="OptionButton" parent="Join/Form"]
-layout_mode = 2
-fit_to_longest_item = false
-text_overrun_behavior = 3
-
-[node name="Path" type="LineEdit" parent="Join/Form"]
-layout_mode = 2
-placeholder_text = "Local file or cached web URL"
-
-[node name="Buttons" type="HBoxContainer" parent="Join/Form"]
-layout_mode = 2
-alignment = 1
-
-[node name="Original" type="Button" parent="Join/Form/Buttons"]
-layout_mode = 2
-text = "Original path"
-
-[node name="Connect" type="Button" parent="Join/Form/Buttons"]
-layout_mode = 2
-text = "Join"

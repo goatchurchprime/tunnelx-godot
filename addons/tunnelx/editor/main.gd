@@ -387,6 +387,7 @@ func _load_file(filename: String) -> void:
 		document.positions.size() - document.heights.size()]
 	print(filename, "   ", %Status.text, "   ", Time.get_ticks_msec() - start, " ms   ", world.bounds)
 	_remember(filename)
+	$Collaboration._opened(filename)
 
 func _remember(filename: String) -> void:
 	_current_file = filename
@@ -448,6 +449,7 @@ func _switch_sketch(row: TreeItem) -> void:
 	_current_file = state.file
 	_source_file = state.get("source", "")
 	_history = state.history
+	$Collaboration._activate(state)
 	_previous_version = _history.get_version()
 	if not returning:
 		_history.version_changed.connect(_update_title)
@@ -549,6 +551,8 @@ func _fit() -> void:
 		camera.frame(world.bounds)
 
 func _unhandled_key_input(event: InputEvent) -> void:
+	if $Collaboration.visible:
+		return
 	if is_visible_in_tree() and event.pressed and not event.echo:
 		if event.ctrl_pressed and event.keycode == KEY_S:
 			_save_as() if event.shift_pressed else _save_current()
