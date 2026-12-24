@@ -24,6 +24,21 @@ layout_mode = 2
 tooltip_text = "Allow this editor to undo and redo edits by either player."
 text = "Shared Undo"
 
+[node name="Delay" type="OptionButton" parent="Controls"]
+visible = false
+layout_mode = 2
+tooltip_text = "Simulated one-way delay for outgoing messages, in half-second timer ticks."
+selected = 0
+item_count = 4
+popup/item_0/text = "No delay"
+popup/item_0/id = 0
+popup/item_1/text = "0.5 s"
+popup/item_1/id = 1
+popup/item_2/text = "1 s"
+popup/item_2/id = 2
+popup/item_3/text = "2 s"
+popup/item_3/id = 4
+
 [node name="Bar" type="HBoxContainer" parent="."]
 layout_mode = 2
 theme_override_constants/separation = 4

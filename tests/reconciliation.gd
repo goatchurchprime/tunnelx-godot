@@ -114,8 +114,21 @@ func _ordering() -> void:
 	assert(h._connect_base(g._hello()))
 	h._receive(var_to_bytes({"seq": 2, "target": 0}))
 	assert(h._error and h._log.is_empty())
-	g._receive(var_to_bytes({"revision": 1, "accepted": [], "rejected": []}))
+	g._receive(var_to_bytes({"revision": 1, "processed": 0, "accepted": [], "rejected": []}))
 	assert(g._error and g._log.is_empty())
+	# Missing, regressing, impossible and incomplete acknowledgement boundaries.
+	for boundary in [null, -1, 2, 1, 0]:
+		g = _endpoint(false)
+		assert(g._connect_base(h._hello()))
+		g._queue({"target": 0}, "Undo")
+		g._requests()
+		var invalid := {"revision": 0, "accepted": [], "rejected": []}
+		if boundary != null:
+			invalid.processed = boundary
+		if boundary == 0:
+			invalid.rejected.append({"seq": 1, "reason": "premature"})
+		g._receive(var_to_bytes(invalid))
+		assert(g._error and g._pending.size() == 1 and g._sent_count == 1 and not g._log)
 	# A delayed duplicate must stop the receiver before reapplying anything.
 	h = _endpoint(true)
 	g = _endpoint(false)
@@ -427,6 +440,7 @@ func _run() -> void:
 	for entry in session._log:
 		assert(entry.has("packet") == (entry.reverses < 0))
 	_holds(a, b, left_panel, right_panel)
+	_crossing(a, b, left_panel, right_panel)
 	print("Two-editor reconciliation passed")
 	quit()
 
@@ -484,3 +498,74 @@ func _holds(a, b, left, right) -> void:
 	host_hold.button_pressed = false
 	assert(_check() and left._sent == right._replayed and right._sent == left._replayed)
 	print("Independent holds, delayed undo, rebase, conflicts and traffic totals passed")
+
+func _crossing(a, b, left, right) -> void:
+	var replies = left.get_node("Controls/Delay")
+	var requests = right.get_node("Controls/Delay")
+	replies.select(2)
+	requests.select(1)
+	var base: int = guest._processed
+	var sent: int = right._sent
+	var first := _draw(b, Vector2(910, 20), Vector2(920, 30))
+	scene._tick()
+	assert(right._sent > sent and left._replayed == sent and scene._to_host.size() == 1)
+	scene._tick()
+	assert(session._doc._paths_by_id.has(first._path_id) and scene._to_guest.size() == 1)
+	assert(bytes_to_var(scene._to_guest.front().bytes).processed == base + 1)
+	# The second request is already sent when the first reply arrives.
+	var second := _draw(b, Vector2(930, 20), Vector2(940, 30))
+	scene._tick()
+	assert(guest._sent_count == 2 and scene._to_host and scene._to_guest)
+	scene._tick()
+	assert(guest._processed == base + 1 and guest._sent_count == 1)
+	assert(guest._pending.size() == 1 and guest._doc._paths_by_id.has(second._path_id))
+	assert(not guest._requests() and not guest._error)
+	scene._tick()
+	scene._tick()
+	assert(guest._processed == base + 2 and _check())
+
+	# A host update crosses a deletion, then the rejection crosses a new stroke.
+	requests.select(2)
+	replies.select(1)
+	b._selected.assign([b.document._paths_by_id[first._path_id]._index])
+	b._delete_selected()
+	_reflect(a, a.document._paths_by_id[first._path_id]._index)
+	scene._tick()
+	scene._tick()
+	assert(guest._processed == base + 2 and guest._sent_count == 1)
+	assert(guest._doc._paths_by_id.has(first._path_id))
+	var rejected: int = guest._rejected
+	scene._tick()
+	_draw(b, Vector2(950, 20), Vector2(960, 30))
+	scene._tick()
+	assert(guest._rejected == rejected + 1 and guest._processed == base + 3)
+	assert(guest._sent_count == 1 and not guest._requests())
+	for i in 4:
+		scene._tick()
+	assert(_check() and guest._processed == base + 4)
+
+	# Reducing delay cannot let a reversal overtake the original request.
+	var undone := _draw(b, Vector2(970, 20), Vector2(980, 30))
+	scene._tick()
+	requests.select(0)
+	b._back()
+	scene._tick()
+	assert(scene._to_host.size() == 2 and guest._sent_count == 2)
+	for i in 2:
+		scene._tick()
+	assert(guest._processed == base + 6 and not session._doc._paths_by_id.has(undone._path_id))
+	# Change delay on the reply link too, with an undo already in flight.
+	replies.select(3)
+	_draw(b, Vector2(990, 20), Vector2(1000, 30))
+	scene._tick()
+	b._back()
+	scene._tick()
+	replies.select(0)
+	_draw(a, Vector2(1010, 20), Vector2(1020, 30))
+	scene._tick()
+	assert(scene._to_guest.size() == 3 and guest._sent_count == 2)
+	for i in 4:
+		scene._tick()
+	assert(_check() and not scene._to_host and not scene._to_guest)
+	assert(left._sent == right._replayed and right._sent == left._replayed)
+	print("Crossing messages passed through guest request ", guest._processed)

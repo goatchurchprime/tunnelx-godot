@@ -102,7 +102,9 @@ func _reply(hold := false) -> PackedByteArray:
 	_finish()
 	if hold:
 		return PackedByteArray()
-	var reply := var_to_bytes({"revision": _delivered, "accepted": _accepted, "rejected": _rejections})
+	# All requests through this sequence have an outcome, including rejections.
+	var reply := var_to_bytes({"revision": _delivered, "processed": _next_request - 1,
+		"accepted": _accepted, "rejected": _rejections})
 	_delivered = _log.size()
 	_accepted.clear()
 	_rejections.clear()

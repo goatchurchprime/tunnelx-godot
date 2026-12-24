@@ -174,7 +174,7 @@ func _delivered(requests: Array[PackedByteArray], packet: PackedByteArray) -> vo
 		_replayed += packet.size()
 	else:
 		_sent += packet.size()
-	_event("P1 → P2", "Delivery", -1, packet, "Reply", BLUE)
+	_event("P1 → P2", "Ack ≤ %d" % reply.processed, -1, packet, "Reply", BLUE)
 	for rejection in reply.rejected:
 		_event("P1 → P2", "Request %d" % rejection.seq, -1, PackedByteArray(),
 			"Rejected · " + rejection.reason, RED)
@@ -309,6 +309,7 @@ func _inspect() -> void:
 	elif packet:
 		var message: Dictionary = bytes_to_var(packet)
 		if message.has("accepted"):
+			lines.append("Guest requests processed through %d" % message.processed)
 			lines.append("From revision %d   ·   %d accepted   ·   %d rejected" % [
 				message.revision, message.accepted.size(), message.rejected.size()])
 		if message.has("edit"):

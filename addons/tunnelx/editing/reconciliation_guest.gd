@@ -2,6 +2,7 @@ extends "reconciliation.gd"
 
 # The reliable link may have delivered requests while replies are held.
 var _sent_count := 0
+var _processed := 0
 var _outcomes := {}
 
 func _stage(edit: Dictionary, slot: int, fresh: bool) -> void:
@@ -17,11 +18,16 @@ func _requests() -> Array[PackedByteArray]:
 		_sent_count += 1
 	return packets
 
-# Check the entire round before touching the speculative sketch. Every
-# submitted sequence must be acknowledged or rejected exactly once.
+# Only the prefix processed by the host needs outcomes. Later requests
+# can already be travelling in the opposite direction.
 func _ordered(reply: Dictionary, pending: Dictionary) -> bool:
 	if reply.get("revision") != _log.size() or not reply.get("accepted") is Array or not reply.get("rejected") is Array:
 		return false
+	if not reply.get("processed") is int or reply.processed < _processed or reply.processed > _processed + _sent_count:
+		return false
+	for i in range(reply.processed - _processed):
+		var entry: Dictionary = _pending[i]
+		pending[entry.seq] = entry
 	var unanswered := pending.duplicate()
 	var last_guest := 0
 	var outcomes := {}
@@ -58,8 +64,6 @@ func _receive(packet: PackedByteArray) -> void:
 	var pending := {}
 	var local := []
 	for entry in _pending:
-		if pending.size() < _sent_count:
-			pending[entry.seq] = entry
 		if entry.get("local", {}):
 			local.append(entry)
 	var reply = bytes_to_var(packet)
@@ -107,8 +111,9 @@ func _receive(packet: PackedByteArray) -> void:
 		if item.author == 1:
 			_outcomes[item.seq] = _log.size()
 		_record(item.author, edit, target, size, corrections)
-	_pending = _pending.slice(_sent_count)
-	_sent_count = 0
+	_processed = reply.processed
+	_pending = _pending.slice(pending.size())
+	_sent_count -= pending.size()
 	_slots.clear()
 	_reapply_pending()
 	if _changed:
