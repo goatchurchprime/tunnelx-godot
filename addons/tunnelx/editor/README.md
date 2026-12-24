@@ -25,3 +25,23 @@ For a standalone test of embedding, copy `tests/embedded_editor.gd` and
 `tests/network.xml` into a clean Godot 4.7 project with the two addons.
 Run `godot --headless --import` and then
 `godot --headless --script tests/embedded_editor.gd -- --host-option`.
+
+## Saving and drawing generations
+
+**File → Save** (Ctrl+S) writes the current local XML file. New sketches,
+web drawings and Survex imports first prompt for a local XML destination.
+After **Save As** (Ctrl+Shift+S), Save writes to that copy.
+
+Each save creates or updates a visible text Connective in `_TunnelXInfo_`.
+The XML records the TunnelX Godot version, a new positive 63-bit generation
+number and the UTC save time. The current session keeps the generation it
+loaded, or zero for a drawing without a recognised label. A Java resave can
+retain the number even when the drawing changes. Check drawing agreement
+separately before replaying edits.
+
+After a successful local save the editor appends the OS username and the
+parent folder and filename to the live label. This ordinary text edit
+explains the unsaved star. Undo once to return to the saved state, then
+again to undo the generation label edit. The next save replaces the
+receipt. Anyone viewing the live sketch can see it, and diagnostic copies
+of the live state can include it.

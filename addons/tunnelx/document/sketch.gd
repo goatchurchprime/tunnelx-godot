@@ -196,6 +196,7 @@ var _source := PackedByteArray()
 var _header_end := 0
 var _footer_start := 0
 var _original_z := {}
+var _generation := 0 # From the loaded XML, unchanged by Save As.
 
 # The document owns even detached undo records and incomplete imports. No
 # strong back-reference to the RefCounted document from either Object.

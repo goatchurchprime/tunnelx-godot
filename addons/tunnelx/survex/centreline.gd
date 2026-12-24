@@ -147,7 +147,8 @@ func _placement(doc: Sketch, image, anchors: Dictionary, fresh: Dictionary) -> P
 		return local
 	# Imported zero-offset sketches containing only survey labels can
 	# still acquire their first world origin after being saved and reopened.
-	var blank := doc.paths.all(func(p): return p._label.get("style") == "survey")
+	var blank := doc.paths.all(func(p): return p._label.get("style") == "survey" \
+			or preload("../xml/save_info.gd")._number(p) > 0)
 	if _origin.size() == 3 and (not blank or _origin != PackedFloat64Array([0, 0, 0])):
 		return _origin
 	_origin = PackedFloat64Array([0, 0, 0])

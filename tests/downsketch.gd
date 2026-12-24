@@ -109,6 +109,8 @@ func _run() -> void:
 	var back := Reader.new().read(name)
 	assert(back.positions == master.positions and back.paths[7]._label.text == "note")
 	assert(back.paths[1]._subsets == cut._subsets)
+	scene._history.undo()
+	scene._history.undo()
 	# Disable all three defaults. Keep the master tags and bring in the
 	# unmatched shot with its measured heights, leaving matched legs unique.
 	scene._history.undo()

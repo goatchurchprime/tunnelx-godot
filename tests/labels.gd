@@ -80,6 +80,7 @@ func _run() -> void:
 	assert(labels._items[id].box and labels._items[id].arrow.size() == 5)
 	var output := "user://labels-%d.xml" % doc.paths.size()
 	scene._save_copy(output)
+	scene._history.undo() # remove the in-memory receipt
 	var copy = Reader.new().read(output)
 	assert(copy.paths[id]._label == p._label)
 	assert(copy.paths[id]._subsets == p._subsets)

@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Sketch = preload("../document/sketch.gd")
+const SaveInfo = preload("save_info.gd")
 var error := ""
 
 func read(filename: String) -> Sketch:
@@ -21,6 +22,9 @@ func read(filename: String) -> Sketch:
 		if xml.get_node_type() == XMLParser.NODE_ELEMENT_END:
 			if xml.get_node_name() == "sketch" and in_sketch and path == null and not doc.paths.is_empty():
 				doc._original_z = doc.surveyed.duplicate()
+				var info := SaveInfo._find(doc)
+				if info >= 0:
+					doc._generation = SaveInfo._number(doc.paths[info])
 				error = ""
 				return doc
 			if xml.get_node_name() == "sketchsubset" and path and path._subsets:

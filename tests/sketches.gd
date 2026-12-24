@@ -38,7 +38,7 @@ func _run() -> void:
 	var areas: int = _scene._areas.size()
 	var subs = _scene.get_node("%subs")
 	var symbols = _scene.get_node("%PlanSymbols")
-	var fish := count == 11212
+	var fish := count == 11213
 	if fish:
 		_scene.camera.focus = Vector3(94.8, 0, -183)
 		_scene.camera.size = 6
@@ -79,7 +79,7 @@ func _run() -> void:
 	assert(_scene.camera.focus == Vector3(8, 0, 12) and _scene.camera.size == 42.0)
 	assert(doc.paths.size() == count + 1 and tabs.current_tab == sketches.get_index())
 	_scene._back()
-	assert(doc.paths.size() == count and not first.get_text(0).begins_with("* "))
+	assert(doc.paths.size() == count and first.get_text(0).begins_with("* "))
 	_scene._history.redo()
 	assert(doc.paths.size() == count + 1)
 	await _click(second)
@@ -92,7 +92,7 @@ func _run() -> void:
 	assert("another open sketch" in _scene.get_node("%Status").text)
 	var copy := "user://second-sketch.xml"
 	_scene._save_copy(copy)
-	assert(second.get_text(0) == "second-sketch.xml")
+	assert(second.get_text(0) == "* second-sketch.xml")
 	_scene._draw_click(Vector2(2, 2), -1, false, false)
 	_scene._request_file(start)
 	assert(_scene.document == doc and not _scene._draft)
@@ -100,7 +100,7 @@ func _run() -> void:
 	assert(_scene.document == other and _scene._draft and _scene._draft._points[0] == Vector2(2, 2))
 	assert(_list.get_root().get_child_count() == 2)
 	_scene._draw_click(Vector2(3, 3), -1, true, false)
-	assert(other.paths.size() == 2 and second.get_text(0).begins_with("* "))
+	assert(other.paths.size() == 3 and second.get_text(0).begins_with("* "))
 	# Close while editing the first row, before the second history is freed.
 	_scene._request_file(start)
 	assert(_scene.document == doc)

@@ -95,12 +95,14 @@ func _run() -> void:
 	scene._history.undo()
 	var output := "user://symbols-%d.xml" % doc.paths.size()
 	scene._save_copy(output)
+	scene._history.undo() # remove the in-memory receipt
 	var copy = Reader.new().read(output)
 	assert(copy.paths.size() == doc.paths.size())
 	for i in doc.paths.size():
 		assert(copy.paths[i]._symbols == doc.paths[i]._symbols)
 		assert(copy.paths[i]._label == doc.paths[i]._label)
 		assert(copy.paths[i]._area_signal == doc.paths[i]._area_signal)
+	scene._history.undo() # remove the save information path
 	scene._history.undo()
 	scene._history.undo()
 	assert(Writer._encode(doc) == original)

@@ -117,11 +117,13 @@ func _run() -> void:
 	var target := "user://signals.xml"
 	scene._save_copy(target)
 	var copy = Reader.new().read(target)
-	assert(copy.paths.size() == count + 3)
+	assert(copy.paths.size() == count + 4)
+	scene._history.undo()
+	scene._history.undo()
 	var loaded_frame = copy.paths[frame - int(frame > pitch)]
 	assert(loaded_frame._frame_xml == doc.paths[frame - int(frame > pitch)]._frame_xml)
 	assert(copy.paths[plain - int(plain > pitch)]._z_relative == -17.75)
-	assert(copy.paths[-3]._area_signal == "dropdown")
+	assert(copy.paths[-4]._area_signal == "dropdown")
 	if count == 5:
 		# The first Connective and the pitch share node 2 in network.xml.
 		_select(scene, plain)

@@ -1,6 +1,7 @@
 extends VBoxContainer
 
 const Scan = preload("../editing/scan.gd")
+const SaveInfo = preload("../xml/save_info.gd")
 const Writer = preload("../xml/writer.gd")
 const Areas = preload("../geometry/areas.gd")
 const AreaFill = preload("../rendering/area_fill.gd")
@@ -117,6 +118,8 @@ func _ready() -> void:
 			%OpenSurvex.popup_centered_ratio(0.75)
 		elif id == 1:
 			_request_file("")
+		elif id == 5:
+			_save_current()
 		elif id == 2:
 			_save_as())
 	%SaveFile.file_selected.connect(_save_copy)
@@ -243,9 +246,22 @@ func _new_sketch() -> void:
 func _browse() -> void:
 	dialog.popup_centered_ratio(0.75)
 
-func _save_as() -> void:
+func _save_current() -> void:
+	# _current_file follows Save As. A remote drawing's cached XML is
+	# never a save destination, and an imported survey needs its own XML.
+	if _web(_current_file) or _current_file.get_extension().to_lower() != "xml":
+		_save_as()
+		return
+	_save_copy(_current_file, true)
+
+func _can_save() -> bool:
 	if not document or document.paths.is_empty() or _draft:
 		%Status.text = "Finish or cancel the current path before saving." if _draft else "Draw a path before saving."
+		return false
+	return true
+
+func _save_as() -> void:
+	if not _can_save():
 		return
 	if _web(_current_file):
 		%SaveFile.current_dir = OS.get_system_dir(OS.SYSTEM_DIR_DOCUMENTS)
@@ -256,30 +272,61 @@ func _save_as() -> void:
 		%SaveFile.current_file = _title
 	%SaveFile.popup_centered_ratio(0.75)
 
-func _save_copy(filename: String) -> void:
-	_commit_subtype()
-	if not document or document.paths.is_empty() or _draft:
+func _save_copy(filename: String, in_place := false) -> void:
+	if not _can_save():
 		return
+	_commit_subtype()
 	if filename.get_extension().to_lower() != "xml":
 		filename += ".xml"
 	filename = ProjectSettings.globalize_path(filename).simplify_path()
-	var folder := DirAccess.open(filename.get_base_dir())
-	if filename == _source_file or (folder and _source_file and folder.is_equivalent(filename, _source_file)):
-		%Status.text = "Choose another filename to keep the original drawing."
-		return
+	if not in_place and _source_file and not _web(_source_file):
+		var folder := DirAccess.open(filename.get_base_dir())
+		if filename == _source_file or (folder and folder.is_equivalent(filename, _source_file)):
+			%Status.text = "Choose another filename to keep the original drawing."
+			return
 	var other: TreeItem = %sketches._find_file(filename)
 	if other and other != %sketches._editing:
 		%Status.text = "That filename belongs to another open sketch."
 		return
-	var error := Writer._save(document, filename)
+	var error := _write_copy(filename)
 	if error != OK:
 		%Status.text = "Could not save %s (%s)" % [filename, error_string(error)]
 		return
-	_saved_version = _history.get_version()
 	_title = filename.get_file()
 	_remember(filename)
 	dialog.current_path = filename
 	%Status.text = "Saved " + filename
+
+# Stage only the affected path. A failed write must not discard a redo
+# branch, dirty the sketch, or announce a successful save.
+func _write_copy(filename: String) -> Error:
+	var id := SaveInfo._find(document)
+	var scratch := Sketch.new()
+	var p := SaveInfo._new_path(scratch, document) if id < 0 else Topology._copy(scratch, document.paths[id])
+	p._label = SaveInfo._stamp(document, p)
+	var paths := document.paths.duplicate()
+	if id < 0:
+		paths.append(p)
+	else:
+		paths[id] = p
+	var error := Writer._save(document, filename, paths)
+	if error != OK:
+		return error
+	if id < 0:
+		id = document.paths.size()
+		var edit := Topology.new()
+		edit._added.append(Topology._copy(document, p))
+		edit._node(document, p.start, p.points[0])
+		edit._node(document, p.finish, p.points[1])
+		edit._result.assign(_selected)
+		_commit_topology("Add save information", edit)
+	else:
+		_edit_label(id, p._label)
+	_saved_version = _history.get_version()
+	var receipt := p._label.duplicate()
+	receipt.text += SaveInfo._receipt(filename)
+	_edit_label(id, receipt)
+	return OK
 
 func _load_file(filename: String) -> void:
 	if filename.get_extension().to_lower() == "svx":
@@ -486,8 +533,8 @@ func _fit() -> void:
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if is_visible_in_tree() and event.pressed and not event.echo:
-		if event.ctrl_pressed and event.shift_pressed and event.keycode == KEY_S:
-			_save_as()
+		if event.ctrl_pressed and event.keycode == KEY_S:
+			_save_as() if event.shift_pressed else _save_current()
 			return
 		if event.ctrl_pressed and event.keycode == KEY_Z:
 			if event.shift_pressed and not _draft and _history:
@@ -1185,6 +1232,10 @@ func _commit_label() -> void:
 	var label: Dictionary = panel._value()
 	if path._label == label or (not label and path._label.get("text", "").is_empty()):
 		return
+	_edit_label(id, label)
+
+func _edit_label(id: int, label: Dictionary) -> void:
+	var path := document.paths[id]
 	_begin_edit("Write Text")
 	_history.add_do_method(_apply_label.bind(id, label))
 	_history.add_undo_method(_apply_label.bind(id, path._label))
@@ -1730,8 +1781,16 @@ func _change_membership(add: bool) -> void:
 	_history.commit_action()
 
 func _apply_membership(changes: Dictionary) -> void:
+	var rebuild := false
 	for path in changes:
 		path._subsets = changes[path]
+		# Undo can restore a subset whose last member was removed before
+		# a topology edit rebuilt the tree (including a first Save As).
+		for key in path._subsets:
+			if key not in %subs._items:
+				rebuild = true
+	if rebuild:
+		%subs._build(document)
 	_clear_selection()
 	if %PlanSymbols._laid_out:
 		%PlanSymbols._load_symbols(document)

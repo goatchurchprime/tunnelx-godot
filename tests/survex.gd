@@ -104,10 +104,10 @@ func _run() -> void:
 	menu.get_popup().set_item_checked(4, true)
 	menu.get_popup().id_pressed.emit(1)
 	print(scene.get_node("%Status").text)
-	assert(doc.paths.size() == 4 and doc.surveyed.size() == 4)
-	assert(doc.paths[1]._subsets == PackedStringArray(["A & Böhle\t2026", "__date__ 2026"]))
+	assert(doc.paths.size() == 5 and doc.surveyed.size() == 4)
+	assert(doc.paths[2]._subsets == PackedStringArray(["A & Böhle\t2026", "__date__ 2026"]))
 	var stations := {}
-	for path in doc.paths.slice(1):
+	for path in doc.paths.slice(2):
 		stations[path.tail] = path.start
 		stations[path.head] = path.finish
 	var node: int = stations["cave.a"]
@@ -118,12 +118,14 @@ func _run() -> void:
 	scene._save_copy(copy)
 	var reopened = Reader.new().read(copy)
 	assert(reopened.offset == doc.offset and reopened.positions == doc.positions)
-	assert(reopened.paths[1].tail == doc.paths[1].tail and reopened.paths[1]._subsets == doc.paths[1]._subsets)
+	assert(reopened.paths[2].tail == doc.paths[2].tail and reopened.paths[2]._subsets == doc.paths[2]._subsets)
+	scene._history.undo()
+	scene._history.undo()
 	scene._history.undo()
 	assert(Writer._encode(doc) == before and doc.surveyed.is_empty())
 	scene._history.redo()
 	menu._import_centreline()
-	assert(doc.paths.size() == 4 and "already present" in scene.get_node("%Status").text)
+	assert(doc.paths.size() == 5 and "already present" in scene.get_node("%Status").text)
 	menu.get_node("Report").hide()
 
 	# Join at a named station with an unrelated local origin. Keep old XY/Z.
@@ -131,7 +133,7 @@ func _run() -> void:
 	_write(legs, "*begin cave\n*data cartesian from to dx dy dz\nd e 0 3 -5\n*end cave\n")
 	menu._load_survey(legs)
 	menu._import_centreline()
-	assert(doc.paths.size() == 6 and doc.surveyed.size() == 5)
+	assert(doc.paths.size() == 7 and doc.surveyed.size() == 5)
 	var leg = doc.paths.back()
 	assert(leg.start == stations["cave.d"] and leg.head == "cave.e")
 	assert(leg.points[1].is_equal_approx(leg.points[0] + Vector2(0, -30)))

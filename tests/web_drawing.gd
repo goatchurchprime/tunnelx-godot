@@ -47,6 +47,9 @@ func _run() -> void:
 	assert(editor.document == opened)
 	var copy := "user://web-drawing-copy.xml"
 	editor._save_copy(copy)
-	assert(FileAccess.get_file_as_bytes(copy) == opened._source)
-	print("Recent Files, web sketch switching and byte-identical Save As passed")
+	editor._history.undo()
+	assert(FileAccess.get_file_as_bytes(copy) == editor.Writer._encode(opened))
+	editor._history.undo()
+	assert(editor.Writer._encode(opened) == opened._source)
+	print("Recent Files, web sketch switching and Save As and undo passed")
 	quit()

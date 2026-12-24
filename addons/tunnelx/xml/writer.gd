@@ -9,12 +9,12 @@ const HEADER = """<?xml version='1.0' encoding='us-ascii'?>
 const FOOTER = "\n</sketch>\n</tunnelxml>\n"
 
 # Write beside the destination so a failed write cannot truncate an existing drawing.
-static func _save(doc: Sketch, filename: String) -> Error:
+static func _save(doc: Sketch, filename: String, paths: Array = doc.paths) -> Error:
 	var temp := filename + ".%d-%d.tmp" % [OS.get_process_id(), Time.get_ticks_usec()]
 	var file := FileAccess.open(temp, FileAccess.WRITE)
 	if not file:
 		return FileAccess.get_open_error()
-	var bytes := _encode(doc)
+	var bytes := _encode(doc, paths)
 	var written := file.store_buffer(bytes)
 	file.close()
 	var error := ERR_FILE_CANT_WRITE
@@ -24,7 +24,7 @@ static func _save(doc: Sketch, filename: String) -> Error:
 		DirAccess.remove_absolute(temp)
 	return error
 
-static func _encode(doc: Sketch) -> PackedByteArray:
+static func _encode(doc: Sketch, paths: Array = doc.paths) -> PackedByteArray:
 	var imported := not doc._source.is_empty()
 	var origin := ["0", "0", "0"]
 	for axis in mini(3, doc.offset.size()):
@@ -44,8 +44,8 @@ static func _encode(doc: Sketch) -> PackedByteArray:
 			elif not found and doc.offset[i] != 0:
 				header = header.insert(header.find("<sketch") + 7, ' %s="%s"' % [key, origin[i]])
 				bytes = header.to_utf8_buffer()
-	for i in doc.paths.size():
-		var path := doc.paths[i]
+	for i in paths.size():
+		var path: Sketch.OnePath = paths[i]
 		var xml := path._xml
 		if i > 0:
 			if xml:
