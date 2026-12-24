@@ -43,7 +43,18 @@ var _selection_texture: ImageTexture
 
 @onready var _fill: ShaderMaterial = world.get_node("AreaFill").material_override
 
+# Embedded subviewports can retain popup focus independently.
+func _close_menus(opening: MenuButton = null) -> void:
+	for button in $Menus.get_children():
+		if button is MenuButton and button != opening and button.get_popup().visible:
+			button.get_popup().hide()
+
 func _ready() -> void:
+	for button in $Menus.get_children():
+		if button is MenuButton:
+			button.about_to_popup.connect(_close_menus.bind(button))
+	%TransferMonitor.visibility_changed.connect(func():
+		%Update.get_popup().set_item_checked(6, %TransferMonitor.visible))
 	%TransferMonitor._editor = self
 	%Subsets.multi_selected.connect(func(_item, _column, _selected_now): _subset_selection())
 	%Membership.item_selected.connect(func(i):
@@ -126,7 +137,7 @@ func _ready() -> void:
 			_save_as())
 	%SaveFile.file_selected.connect(_save_copy)
 	%Back.pressed.connect(_back)
-	%BackAlt.pressed.connect(_back)
+	%BackAlt.pressed.connect(_redo)
 	%View.get_popup().id_pressed.connect(func(id):
 		if id not in [0, 1]:
 			return
@@ -145,7 +156,6 @@ func _ready() -> void:
 			%Update.get_popup().toggle_item_checked(5)
 		elif id == 6:
 			%TransferMonitor.visible = not %TransferMonitor.visible
-			%Update.get_popup().set_item_checked(6, %TransferMonitor.visible)
 		elif id in [2, 4]:
 			_update_symbols(id == 4)
 		elif id == 3:
@@ -420,7 +430,6 @@ func _switch_sketch(row: TreeItem) -> void:
 		row.select(0)
 		return
 	%TransferMonitor.hide()
-	%Update.get_popup().set_item_checked(6, false)
 	if %sketches._editing:
 		_store_sketch(%sketches._editing.get_metadata(0))
 	%sketches._mark(row)
@@ -544,14 +553,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			_save_as() if event.shift_pressed else _save_current()
 			return
 		if event.ctrl_pressed and event.keycode == KEY_Z:
-			if event.shift_pressed and not _draft and _history:
-				_detail_preview(false)
-				if _history.has_redo() or not _shared_history or _shared_history._doc != document:
-					_history.redo()
-				else:
-					%Status.text = _shared_history._request(true)
-			else:
-				_back()
+			_redo() if event.shift_pressed else _back()
 			return
 		if event.keycode in [KEY_F, KEY_P]:
 			_detail_preview(false)
@@ -1115,6 +1117,15 @@ func _repair_geometry() -> Dictionary:
 func _edit_status() -> void:
 	%Status.text = "%d paths   ·   %d nodes" % [document.paths.size(), document.positions.size()]
 
+func _redo() -> void:
+	if not _history or _draft:
+		return
+	_detail_preview(false)
+	if _history.has_redo() or not _shared_history or _shared_history._doc != document:
+		_history.redo()
+	else:
+		%Status.text = _shared_history._request(true)
+
 func _back() -> void:
 	if not document:
 		return
@@ -1311,6 +1322,7 @@ func _apply_styles(styles: Dictionary, ids: Array[int]) -> void:
 	_edit_status()
 
 func _update_delete_button() -> void:
+	%BackAlt.disabled = _draft != null
 	if _draft:
 		%Delete.disabled = false
 		%Delete.tooltip_text = "Discard the unfinished path"

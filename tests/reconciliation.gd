@@ -146,12 +146,22 @@ func _run() -> void:
 	await process_frame
 	assert(await _layout_stable())
 	scene.get_node("Server/Hold").button_pressed = true
-	scene.get_node("Server/Monitor").button_pressed = true
-	var monitor = scene.get_node("Monitor")
+	scene.get_node("Server/Monitor1").button_pressed = true
+	var monitor = scene._editors[0].get_node("%TransferMonitor")
 	session = scene._host
 	guest = scene._guest
 	var a = scene._editors[0]
 	var b = scene._editors[1]
+	assert(monitor.visible and not b.get_node("%TransferMonitor").visible)
+	assert(a.get_node("%Update").get_popup().is_item_checked(6))
+	assert(a.get_node("%Back").text == "Undo" and b.get_node("%BackAlt").text == "Redo")
+	var previous: PopupMenu
+	for menu in [a.get_node("%File"), a.get_node("%Display"), b.get_node("%View"), b.get_node("%Action")]:
+		menu.show_popup()
+		await process_frame
+		assert(menu.get_popup().visible and (not previous or not previous.visible))
+		previous = menu.get_popup()
+	previous.hide()
 	var master: Sketch = session._batch._doc
 	var n := master.paths.size()
 	assert(a.document == master and b.document != master and guest._doc == b.document)
@@ -248,7 +258,7 @@ func _run() -> void:
 	var initial: int = session._log[undo_index].root
 	assert(session._history_batch(initial).after.order[id] == 0)
 	assert(session._history_batch(undo_index).before.order[id] == extra._path_id)
-	_key(b, true)
+	b.get_node("%BackAlt").pressed.emit()
 	scene._deliver()
 	assert(_check() and Writer._encode(master) == saved)
 	assert(master._paths_by_id[id].start == endpoint)
@@ -361,21 +371,22 @@ func _run() -> void:
 		var check := Verify.new()
 		print(check._check(doc, true, true))
 		assert(check._issues.is_empty())
-	scene.get_node("Server/Monitor").button_pressed = false
+	scene.get_node("Server/Monitor1").button_pressed = false
 	assert(not monitor.is_processing() and not monitor._traffic and not monitor._queued)
 	_reflect(a, n)
 	scene._deliver()
 	assert(not monitor._traffic)
-	scene.get_node("Server/Monitor").button_pressed = true
+	scene.get_node("Server/Monitor1").button_pressed = true
 	assert(monitor._rows.get_root().get_child_count() == session._log.size())
 	assert(not monitor._sent and not monitor._replayed)
 	# A restored path still has intervening history. Check the individual
-	# monitors with the server panel closed.
-	scene.get_node("Server/Monitor").button_pressed = false
+	# monitors with independent visibility and traffic totals.
+	scene.get_node("Server/Monitor1").button_pressed = false
 	var left_panel = a.get_node("%TransferMonitor")
 	var right_panel = b.get_node("%TransferMonitor")
 	for editor in [a, b]:
 		editor.get_node("%Update").get_popup().id_pressed.emit(6)
+	assert(scene.get_node("Server/Monitor1").button_pressed and scene.get_node("Server/Monitor2").button_pressed)
 	right_panel.get_node("Bar/Traffic").button_pressed = true
 	assert(left_panel.get_node("Bar/History").button_pressed)
 	var previous_rejections: int = session._rejected
@@ -391,9 +402,10 @@ func _run() -> void:
 	assert("Intervening edit" in guest._conflict)
 	assert(left_panel._replayed == var_to_bytes(deletion).size() and left_panel._sent > session._log[-2].size + session._log[-1].size)
 	assert("Private rollback" in right_panel._traffic.map(func(event): return event.note))
-	assert(right_panel._sent == left_panel._replayed and right_panel._replayed == left_panel._sent and not monitor._traffic)
+	assert(right_panel._sent == left_panel._replayed and right_panel._replayed == left_panel._sent)
 	for editor in [a, b]:
 		editor.get_node("%Update").get_popup().id_pressed.emit(6)
+	assert(not scene.get_node("Server/Monitor1").button_pressed and not scene.get_node("Server/Monitor2").button_pressed)
 	assert(not left_panel.is_processing() and not right_panel.is_processing() and not left_panel._traffic and not right_panel._traffic)
 	# Deleting a different path still conflicts when another player
 	# has just made an attachment to the endpoint being removed.

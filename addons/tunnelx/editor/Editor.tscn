@@ -477,17 +477,17 @@ text = "Component"
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
-tooltip_text = "Remove last drawing point, or undo the last path"
+tooltip_text = "Undo the last edit or remove the last drawing point (Ctrl+Z)"
 theme_override_font_sizes/font_size = 11
-text = "Back"
+text = "Undo"
 
 [node name="BackAlt" type="Button" parent="Workspace/SidePanel/SketchLineStyle/PathCommands" unique_id=1664111887]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
-tooltip_text = "Remove last drawing point, or undo the last path"
+tooltip_text = "Redo the last undone edit (Ctrl+Shift+Z)"
 theme_override_font_sizes/font_size = 11
-text = "Back"
+text = "Redo"
 
 [node name="Delete" type="Button" parent="Workspace/SidePanel/SketchLineStyle/PathCommands" unique_id=921583526]
 unique_name_in_owner = true

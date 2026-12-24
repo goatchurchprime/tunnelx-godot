@@ -5,7 +5,7 @@ const Guest = preload("../addons/tunnelx/editing/reconciliation_guest.gd")
 const Reader = preload("../addons/tunnelx/xml/reader.gd")
 
 @onready var _editors := [$Players/Left/View/Editor, $Players/Right/View/Editor]
-@onready var _monitors := [$Monitor]
+var _monitors := []
 var _host: Host
 var _guest: Guest
 var _ends := []
@@ -39,10 +39,14 @@ func _ready() -> void:
 		var panel = _editors[player].get_node("%TransferMonitor")
 		panel._watch(_ends[player], player)
 		_monitors.append(panel)
+		var toggle: Button = [$Server/Monitor1, $Server/Monitor2][player]
+		toggle.toggled.connect(panel.set_visible)
+		panel.visibility_changed.connect(func(): toggle.set_pressed_no_signal(panel.visible))
+		for button in _editors[player].get_node("Menus").get_children():
+			if button is MenuButton:
+				button.about_to_popup.connect(_editors[1 - player]._close_menus)
 		_editors[player]._shared_history = _ends[player]
 		_editors[player]._history.version_changed.connect(_submit.bind(player))
-	$Monitor._watch(_host)
-	$Server/Monitor.toggled.connect($Monitor.set_visible)
 	$Server/Shared.toggled.connect(func(enabled: bool):
 		for view in _ends:
 			view._shared = enabled
