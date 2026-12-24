@@ -39,7 +39,7 @@ func _check() -> bool:
 		return false
 	if Writer._encode(copy) != bytes:
 		return false
-	print(scene.get_node("Server/Status").text, "   ·   ", doc.paths.size(), " paths agree")
+	print(session._log.size(), " accepted, ", session._rejected, " rejected", "   ·   ", doc.paths.size(), " paths agree")
 	return true
 
 func _draw(editor, a: Vector2, b: Vector2, start := -1) -> Sketch.OnePath:
@@ -78,9 +78,6 @@ func _prefixes() -> bool:
 	return docs[0].paths[-1]._path_id == (1 << 32) + 1025 and docs[1].paths[-1]._path_id == (2 << 32) + 1025
 
 func _layout_stable() -> bool:
-	for control in scene.get_node("Server").get_children():
-		if control.get_theme_color("font_color").get_luminance() > 0.2:
-			return false
 	for editor in scene._editors:
 		var panel := editor.get_node("Workspace/SidePanel") as Control
 		var drawing := editor.get_node("Workspace/Drawing") as Control
@@ -142,12 +139,16 @@ func _run() -> void:
 	assert(_prefixes())
 	scene = load("res://tests/TwoEditors.tscn").instantiate()
 	root.add_child(scene)
+	scene.get_node("Delay").stop()
 	await process_frame
 	await process_frame
 	assert(await _layout_stable())
-	scene.get_node("Server/Hold").button_pressed = true
-	scene.get_node("Server/Monitor1").button_pressed = true
 	var monitor = scene._editors[0].get_node("%TransferMonitor")
+	var tabs = scene._editors[0].get_node("%Panels")
+	assert(tabs.get_tab_title(monitor.get_index()) == "monitor")
+	assert(not tabs.get_tab_bar().get_offset_buttons_visible())
+	assert(monitor.get_index() == scene._editors[0].get_node("%files").get_index() + 1)
+	tabs.current_tab = monitor.get_index()
 	session = scene._host
 	guest = scene._guest
 	var a = scene._editors[0]
@@ -155,6 +156,12 @@ func _run() -> void:
 	assert(monitor.visible and not b.get_node("%TransferMonitor").visible)
 	assert(a.get_node("%Update").get_popup().is_item_checked(6))
 	assert(a.get_node("%Back").text == "Undo" and b.get_node("%BackAlt").text == "Redo")
+	for editor in [a, b]:
+		assert(editor.get_node("%Back").disabled and editor.get_node("%BackAlt").disabled)
+	a._draw_click(Vector2(2, 5), -1, false, false)
+	assert(not a.get_node("%Back").disabled and a.get_node("%BackAlt").disabled)
+	a._back()
+	assert(a.get_node("%Back").disabled)
 	var previous: PopupMenu
 	for menu in [a.get_node("%File"), a.get_node("%Display"), b.get_node("%View"), b.get_node("%Action")]:
 		menu.show_popup()
@@ -180,7 +187,7 @@ func _run() -> void:
 	var submitted := 0
 	for proposal in guest._pending:
 		submitted += proposal.packet.size()
-	scene.get_node("Server/Deliver").pressed.emit()
+	scene._deliver()
 	assert(_check())
 	assert(session._log.size() == 3)
 	assert(monitor._replayed == submitted and monitor._queued.is_empty())
@@ -227,7 +234,6 @@ func _run() -> void:
 	# Local undo before delivery is itself an edit, never a rollback echo.
 	_reflect(a, n)
 	a._history.undo()
-	scene.get_node("Server/Hold").button_pressed = false
 	scene._tick()
 	assert(_check())
 	assert(session._log.size() == 9 and session._rejected == 1)
@@ -235,7 +241,6 @@ func _run() -> void:
 	# The pre-delivery undo went onto redo, not the player's undo stack.
 	assert(a._shared_history._target(true) == 8 and session._log[8].reverses == 7)
 	assert(a._shared_history._target(false) == 5)
-	scene.get_node("Server/Hold").button_pressed = true
 	# Both draw independently and retain their IDs. A later append makes B's stroke non-terminal.
 	var first := _draw(a, Vector2(240, 230), Vector2(300, 300))
 	var second := _draw(b, Vector2(350, 350), Vector2(380, 380))
@@ -312,14 +317,15 @@ func _run() -> void:
 	var index: int = session._log.size() - 1
 	var personal: int = a._shared_history._target(false)
 	assert(personal != index and b._shared_history._target(false) == index)
-	scene.get_node("Server/Shared").button_pressed = true
+	monitor.get_node("Controls/Shared").button_pressed = true
+	assert(session._shared and not guest._shared)
 	_key(a)
 	_key(b)
 	scene._deliver()
 	assert(session._log.size() == index + 2 and session._rejected == 6)
 	assert(session._log[-1].player == 0 and session._log[-1].reverses == index)
 	assert(not master._paths_by_id.has(last._path_id) and _check())
-	scene.get_node("Server/Shared").button_pressed = false
+	monitor.get_node("Controls/Shared").button_pressed = false
 	assert(a._shared_history._target(false) == personal)
 	assert(b._shared_history._target(true) == index + 1)
 	_key(b, true)
@@ -371,22 +377,22 @@ func _run() -> void:
 		var check := Verify.new()
 		print(check._check(doc, true, true))
 		assert(check._issues.is_empty())
-	scene.get_node("Server/Monitor1").button_pressed = false
+	tabs.current_tab = 0
 	assert(not monitor.is_processing() and not monitor._traffic and not monitor._queued)
 	_reflect(a, n)
 	scene._deliver()
 	assert(not monitor._traffic)
-	scene.get_node("Server/Monitor1").button_pressed = true
+	tabs.current_tab = monitor.get_index()
 	assert(monitor._rows.get_root().get_child_count() == session._log.size())
 	assert(not monitor._sent and not monitor._replayed)
 	# A restored path still has intervening history. Check the individual
 	# monitors with independent visibility and traffic totals.
-	scene.get_node("Server/Monitor1").button_pressed = false
+	tabs.current_tab = 0
 	var left_panel = a.get_node("%TransferMonitor")
 	var right_panel = b.get_node("%TransferMonitor")
 	for editor in [a, b]:
 		editor.get_node("%Update").get_popup().id_pressed.emit(6)
-	assert(scene.get_node("Server/Monitor1").button_pressed and scene.get_node("Server/Monitor2").button_pressed)
+	assert(left_panel.visible and right_panel.visible)
 	right_panel.get_node("Bar/Traffic").button_pressed = true
 	assert(left_panel.get_node("Bar/History").button_pressed)
 	var previous_rejections: int = session._rejected
@@ -405,7 +411,7 @@ func _run() -> void:
 	assert(right_panel._sent == left_panel._replayed and right_panel._replayed == left_panel._sent)
 	for editor in [a, b]:
 		editor.get_node("%Update").get_popup().id_pressed.emit(6)
-	assert(not scene.get_node("Server/Monitor1").button_pressed and not scene.get_node("Server/Monitor2").button_pressed)
+	assert(not left_panel.visible and not right_panel.visible)
 	assert(not left_panel.is_processing() and not right_panel.is_processing() and not left_panel._traffic and not right_panel._traffic)
 	# Deleting a different path still conflicts when another player
 	# has just made an attachment to the endpoint being removed.
@@ -420,5 +426,61 @@ func _run() -> void:
 	assert(master._paths_by_id.has(isolated._path_id))
 	for entry in session._log:
 		assert(entry.has("packet") == (entry.reverses < 0))
+	_holds(a, b, left_panel, right_panel)
 	print("Two-editor reconciliation passed")
 	quit()
+
+func _holds(a, b, left, right) -> void:
+	for editor in [a, b]:
+		editor.get_node("%Update").get_popup().id_pressed.emit(6)
+	var host_hold = left.get_node("Controls/Hold")
+	var guest_hold = right.get_node("Controls/Hold")
+	host_hold.button_pressed = true
+	var drawn := _draw(b, Vector2(17, 84), Vector2(19, 99))
+	scene._tick()
+	assert(session._doc._paths_by_id.has(drawn._path_id))
+	assert(session._log.size() == guest._log.size() + 1 and not left._sent and right._sent)
+	assert("1 queued" in left.get_node("Summary").text)
+	assert(not b.get_node("%Back").disabled)
+	guest_hold.button_pressed = true
+	_draw(a, Vector2(150, 84), Vector2(151, 99))
+	b._back()
+	assert(not b.get_node("%BackAlt").disabled)
+	host_hold.button_pressed = false
+	assert(guest._pending.size() == 1 and not guest._doc._paths_by_id.has(drawn._path_id))
+	guest_hold.button_pressed = false
+	assert(_check() and not session._doc._paths_by_id.has(drawn._path_id))
+	assert(not b.get_node("%BackAlt").disabled)
+	b._redo()
+	assert(b.get_node("%BackAlt").disabled and b.get_node("%Back").disabled)
+	scene._tick()
+	assert(_check() and session._doc._paths_by_id.has(drawn._path_id))
+	guest_hold.button_pressed = true
+	var local := _draw(b, Vector2(32, 5), Vector2(34, 9))
+	var remote := _draw(a, Vector2(41, 5), Vector2(46, 9))
+	scene._tick()
+	assert(guest._doc._paths_by_id.has(remote._path_id) and guest._doc._paths_by_id.has(local._path_id))
+	assert(not session._doc._paths_by_id.has(local._path_id))
+	guest_hold.button_pressed = false
+	assert(_check())
+	guest_hold.button_pressed = true
+	b._selected.assign([b.document._paths_by_id[local._path_id]._index])
+	b._delete_selected()
+	_reflect(a, a.document._paths_by_id[local._path_id]._index)
+	scene._tick()
+	assert(guest._doc._paths_by_id.has(local._path_id) and guest._pending.size() == 1)
+	var rejected: int = session._rejected
+	guest_hold.button_pressed = false
+	assert(_check() and session._rejected == rejected + 1)
+	host_hold.button_pressed = true
+	guest_hold.button_pressed = true
+	_draw(a, Vector2(410, 5), Vector2(460, 9))
+	_draw(b, Vector2(510, 5), Vector2(560, 9))
+	guest_hold.button_pressed = false
+	_draw(a, Vector2(610, 5), Vector2(660, 9))
+	_draw(b, Vector2(710, 5), Vector2(760, 9))
+	scene._tick()
+	assert(session._log.size() == guest._log.size() + 4)
+	host_hold.button_pressed = false
+	assert(_check() and left._sent == right._replayed and right._sent == left._replayed)
+	print("Independent holds, delayed undo, rebase, conflicts and traffic totals passed")

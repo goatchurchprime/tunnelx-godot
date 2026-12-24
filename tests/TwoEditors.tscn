@@ -3,8 +3,6 @@
 [ext_resource type="Script" path="res://tests/two_editors.gd" id="1"]
 [ext_resource type="PackedScene" path="res://addons/tunnelx/editor/Editor.tscn" id="2"]
 
-[ext_resource type="Theme" path="res://addons/tunnelx/editor/Paper.tres" id="3"]
-
 [node name="TwoEditors" type="VBoxContainer"]
 anchors_preset = 15
 anchor_right = 1.0
@@ -12,49 +10,6 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("1")
-
-[node name="Server" type="HBoxContainer" parent="."]
-layout_mode = 2
-theme = ExtResource("3")
-theme_override_constants/separation = 10
-
-[node name="Hold" type="CheckButton" parent="Server"]
-layout_mode = 2
-theme_override_colors/font_color = Color(0.082, 0.098, 0.11, 1)
-theme_override_colors/font_hover_color = Color(0.082, 0.098, 0.11, 1)
-theme_override_colors/font_pressed_color = Color(0.082, 0.098, 0.11, 1)
-theme_override_colors/font_hover_pressed_color = Color(0.082, 0.098, 0.11, 1)
-theme_override_colors/font_focus_color = Color(0.082, 0.098, 0.11, 1)
-theme_override_colors/button_unchecked_color = Color(0.32, 0.36, 0.40, 1)
-theme_override_colors/button_checked_color = Color(0.15, 0.37, 0.56, 1)
-text = "Hold edits"
-
-[node name="Deliver" type="Button" parent="Server"]
-layout_mode = 2
-text = "Deliver"
-
-[node name="Shared" type="CheckBox" parent="Server"]
-layout_mode = 2
-tooltip_text = "Both panes can undo and redo the latest edit by either player. Turn off for personal undo and redo."
-text = "Shared Undo"
-
-[node name="Status" type="Label" parent="Server"]
-layout_mode = 2
-size_flags_horizontal = 3
-text = "Loading independent sketches…"
-text_overrun_behavior = 3
-
-[node name="Monitor1" type="Button" parent="Server"]
-layout_mode = 2
-toggle_mode = true
-tooltip_text = "Show Player 1 history and transfers in the left editor"
-text = "P1 Monitor"
-
-[node name="Monitor2" type="Button" parent="Server"]
-layout_mode = 2
-toggle_mode = true
-tooltip_text = "Show Player 2 history and transfers in the right editor"
-text = "P2 Monitor"
 
 [node name="Players" type="HSplitContainer" parent="."]
 layout_mode = 2

@@ -23,7 +23,7 @@ func _ready() -> void:
 		_fit_footer(editor)
 		var doc := Reader.new().read(filename)
 		if not doc:
-			$Server/Status.text = "Could not load " + filename
+			editor.get_node("%Status").text = "Could not load " + filename
 			return
 		# No save destination on experimental copies.
 		editor._start_document(doc, "Player %d  ·  %s" % [i + 1, filename.get_file()])
@@ -36,25 +36,21 @@ func _ready() -> void:
 		_status()
 		return
 	for player in _editors.size():
-		var panel = _editors[player].get_node("%TransferMonitor")
-		panel._watch(_ends[player], player)
-		_monitors.append(panel)
-		var toggle: Button = [$Server/Monitor1, $Server/Monitor2][player]
-		toggle.toggled.connect(panel.set_visible)
-		panel.visibility_changed.connect(func(): toggle.set_pressed_no_signal(panel.visible))
+		_monitors.append(_editors[player].get_node("%TransferMonitor"))
 		for button in _editors[player].get_node("Menus").get_children():
 			if button is MenuButton:
 				button.about_to_popup.connect(_editors[1 - player]._close_menus)
 		_editors[player]._shared_history = _ends[player]
 		_editors[player]._history.version_changed.connect(_submit.bind(player))
-	$Server/Shared.toggled.connect(func(enabled: bool):
-		for view in _ends:
-			view._shared = enabled
-		for panel in _monitors:
+		var panel = _monitors[player]
+		panel.get_node("Controls/Hold").toggled.connect(func(held):
+			if not held:
+				_deliver())
+		panel.get_node("Controls/Shared").toggled.connect(func(enabled):
+			_ends[player]._shared = enabled
+			_editors[player]._update_history_buttons()
 			if panel.is_processing():
-				panel._targets()
-	)
-	$Server/Deliver.pressed.connect(_deliver)
+				panel._targets())
 	$Delay.timeout.connect(_tick)
 	_status()
 
@@ -84,45 +80,46 @@ func _submit(player: int) -> void:
 	_status()
 
 func _status() -> void:
-	if _host._error or _guest._error:
-		$Server/Status.text = _host._error if _host._error else _guest._error
-		$Players.process_mode = Node.PROCESS_MODE_DISABLED
-		return
-	$Server/Status.text = "P1 hosts   %d queued   ·   %d accepted   ·   %d rejected" % [
-		_host._pending.size() + _guest._pending.size(), _host._log.size(), _host._rejected]
+	for editor in _editors:
+		editor._update_history_buttons()
+		if _host._error or _guest._error:
+			editor.get_node("%Status").text = _host._error if _host._error else _guest._error
+			$Players.process_mode = Node.PROCESS_MODE_DISABLED
 
 func _tick() -> void:
-	if _host._pending or _guest._pending:
-		_status()
-	if not $Server/Hold.button_pressed:
-		_deliver()
+	_deliver()
 
 func _deliver() -> void:
-	if _host._error or _guest._error or (not _host._pending and not _guest._pending):
+	var hold_host: bool = _monitors[0].get_node("Controls/Hold").button_pressed
+	var hold_guest: bool = _monitors[1].get_node("Controls/Hold").button_pressed
+	var sending := not hold_guest and _guest._sent_count < _guest._pending.size()
+	var replying := not hold_host and (_host._pending or _host._accepted or _host._rejections)
+	if _host._error or _guest._error or not (sending or replying):
 		return
 	for i in _editors.size():
 		var editor = _editors[i]
 		if editor.document != _ends[i]._doc or editor._draft:
-			$Server/Status.text = "Waiting for both players to finish drawing and return to the shared sketch"
+			editor.get_node("%Status").text = "Waiting for both players to finish drawing and return to the shared sketch"
 			return
 	for editor in _editors:
 		editor._commit_subtype()
 	var active := _monitors.filter(func(panel): return panel.is_processing())
 	for panel in active:
 		panel._observe()
-	# The transport passes only bytes, in order, for one synchronous round.
-	var requests := _guest._requests()
+	var requests: Array[PackedByteArray] = []
+	if not hold_guest:
+		requests = _guest._requests()
 	for packet in requests:
 		_host._receive(packet)
-	var reply := _host._reply()
-	if not _host._error:
+	var reply := _host._reply(hold_host)
+	if not _host._error and reply:
 		_guest._receive(reply)
 	if _host._error or _guest._error:
 		_status()
 		return
 	for panel in active:
 		panel._delivered(requests, reply)
-	for i in _editors.size():
+	for i in (2 if reply else 1):
 		var editor = _editors[i]
 		# Native UndoRedo owns only pending edits. Even if the server
 		# confirmed them unchanged, retire these index-based actions now.
@@ -146,5 +143,6 @@ func _deliver() -> void:
 		editor._refresh_fills()
 		editor._edit_status()
 	_status()
-	if _host._conflict or _guest._conflict:
-		$Server/Status.text = _host._conflict if _host._conflict else _guest._conflict
+	for i in (2 if reply else 1):
+		if _ends[i]._conflict:
+			_editors[i].get_node("%Status").text = _ends[i]._conflict

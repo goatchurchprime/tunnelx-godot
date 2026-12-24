@@ -171,3 +171,39 @@ func _inverse(target: int, corrections := {}) -> Dictionary:
 	if placement:
 		corrections.before = placement
 	return {"base": original.base, "before": before, "after": after}
+
+# Earlier proposals from this writer are already in its speculative copy.
+# Other writers' accepted actions since the submitted revision must be
+# checked even when a later edit restores exactly the old geometry.
+func _intervened(player: int, message: Dictionary, batch: Dictionary) -> bool:
+	if message.revision < 0 or message.revision > _log.size():
+		return true
+	for index in range(message.revision, _log.size()):
+		var prior: Dictionary = _log[index]
+		if prior.player == player:
+			continue
+		var root: Dictionary = _log[prior.root]
+		if message.after.has("origin") and root.origin:
+			return true
+		var joins: Dictionary = root.reverse if prior.undone else root.forward
+		for node in batch.after.exclusive:
+			if _contains(joins.created, node):
+				return true
+		for id in message.ids:
+			if _contains(root.ids, id):
+				return true
+			# A concurrent attachment protects the path being deleted.
+			if not batch.after.paths.has(id):
+				var old: Dictionary = batch.before.paths[id]
+				if _contains(joins.attached, old.start) or _contains(joins.attached, old.finish):
+					return true
+	return false
+
+func _current(target: int) -> bool:
+	for i in range(target + 1, _log.size()):
+		# A queued shared redo can lose its branch before delivery.
+		if _log[target].undone and _log[i].reverses == -1 and _log[i].player == _log[_log[target].root].player:
+			return false
+		if _log[i].reverses == target:
+			return false
+	return true

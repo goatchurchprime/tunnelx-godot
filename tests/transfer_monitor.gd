@@ -13,14 +13,21 @@ func _run() -> void:
 	editor._start_document(doc, "Local")
 	var menu = editor.get_node("%Update").get_popup()
 	var monitor = editor.get_node("%TransferMonitor")
+	assert(editor.get_node("%Back").disabled and editor.get_node("%BackAlt").disabled)
 	editor._selected.assign([2])
 	editor._delete_selected()
+	assert(not editor.get_node("%Back").disabled and editor.get_node("%BackAlt").disabled)
 	assert(doc._dirty_paths == null)
-	menu.id_pressed.emit(6)
+	var tabs = editor.get_node("%Panels")
+	tabs.current_tab = monitor.get_index()
+	editor._node_info()
+	assert(not monitor.get_node("Controls").visible)
+	assert(tabs.get_current_tab_control() == monitor and menu.is_item_checked(6))
 	editor._back()
+	assert(editor.get_node("%Back").disabled and not editor.get_node("%BackAlt").disabled)
 	assert(monitor._sent > 0 and monitor._traffic.size() == 1)
-	menu.id_pressed.emit(6)
-	assert(doc._dirty_paths == null and not monitor._traffic)
+	tabs.current_tab = editor.get_node("%files").get_index()
+	assert(doc._dirty_paths == null and not monitor._traffic and not menu.is_item_checked(6))
 	menu.id_pressed.emit(6)
 	editor._history.redo()
 	assert(monitor._traffic.size() == 1)
@@ -31,8 +38,8 @@ func _run() -> void:
 
 	var scene = load("res://tests/TwoEditors.tscn").instantiate()
 	root.add_child(scene)
+	scene.get_node("Delay").stop()
 	await process_frame
-	scene.get_node("Server/Hold").button_pressed = true
 	var session = scene._host
 	var guest = scene._guest
 	var sender = scene._editors[1]

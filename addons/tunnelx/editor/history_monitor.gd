@@ -29,22 +29,16 @@ func _ready() -> void:
 	$Bar/Traffic.toggled.connect(func(_pressed): _refresh())
 	$Bar/Follow.toggled.connect(func(enabled):
 		if enabled: _refresh())
-	$Bar/Expand.toggled.connect(func(enabled):
-		size_flags_vertical = Control.SIZE_EXPAND_FILL if enabled else Control.SIZE_FILL
-		$Bar/Expand.text = "Shrink" if enabled else "Expand")
 	_rows.item_selected.connect(_inspect)
 	visibility_changed.connect(_visibility)
 	set_process(false)
-
-func _watch(session: Session, player := -1) -> void:
-	_player = player
-	_session = session
-	_visibility()
 
 func _visibility() -> void:
 	set_process(false)
 	if not is_visible_in_tree():
 		_detach()
+		_session = null
+		_player = -1
 		_rows.clear()
 		_details.text = ""
 		_queued.clear()
@@ -54,16 +48,18 @@ func _visibility() -> void:
 		_replayed = 0
 		_round = 1
 		return
-	var shared: bool = _session != null and (_player < 0 or _editor.document == _session._doc)
-	if _player >= 0:
-		$Bar/History.text = "History"
-		$Bar/Traffic.text = "Traffic"
-		$Bar/Follow.text = "Follow"
+	_session = _editor._shared_history if _editor else null
+	var shared: bool = _session != null and _editor.document == _session._doc
+	if shared:
+		_player = _session._player
+	else:
+		_session = null
+	$Controls.visible = shared
 	$Bar/History.visible = shared
 	$Bar/Traffic.visible = shared
 	$Bar/Follow.set_pressed_no_signal(true)
 	if not shared:
-		$Bar/Targets.text = "Local edit estimates"
+		$Targets.text = "Local edit estimates"
 		if not _editor or not _editor.document or _editor.document._dirty_paths != null:
 			$Summary.text = "Open a sketch to profile edits."
 			return
@@ -79,11 +75,15 @@ func _visibility() -> void:
 	set_process(true)
 	# The accepted history belongs to the sketch. Closed intervals have
 	# no traffic trace or UndoRedo action labels.
-	for entry in _session._log:
-		_names.append("Edit" if entry.reverses < 0 else (
-			("Undo " if entry.undone else "Redo ") + _ref(entry.reverses)))
+	_sync_names()
 	_targets()
 	_observe()
+
+func _sync_names() -> void:
+	while _names.size() < _session._log.size():
+		var entry: Dictionary = _session._log[_names.size()]
+		_names.append("Edit" if entry.reverses < 0 else (
+			("Undo " if entry.undone else "Redo ") + _ref(entry.reverses)))
 
 func _exit_tree() -> void:
 	_detach()
@@ -115,9 +115,9 @@ static func _ref(index: int) -> String:
 	return "#%d" % (index + 1) if index >= 0 else "—"
 
 func _targets() -> void:
-	$Bar/Targets.text = "P%d   Undo %s   Redo %s" % [_session._player + 1,
+	$Targets.text = "P%d   Undo %s   Redo %s" % [_session._player + 1,
 		_ref(_session._target(false)), _ref(_session._target(true))]
-	$Bar/Targets.tooltip_text = "Targets in the accepted history. Draft points and pending local edits take priority."
+	$Targets.tooltip_text = "Targets in the accepted history. Draft points and pending local edits take priority."
 
 func _observe(label := "") -> void:
 	while _queued.size() < _session._pending.size():
@@ -137,7 +137,7 @@ func _observe(label := "") -> void:
 			if host.reverses >= 0:
 				_names[accepted] = ("Undo " if host.undone else "Redo ") + _ref(host.reverses)
 		_queued.append({"player": _session._player, "action": action, "packet": packet, "accepted": accepted,
-			"target": entry.get("target", -1), "round": _round})
+			"target": entry.get("target", -1), "round": _round, "applied": not entry.get("local", {}).is_empty()})
 	_changed()
 
 func _event(route: String, action: String, index: int, packet: PackedByteArray,
@@ -148,13 +148,12 @@ func _event(route: String, action: String, index: int, packet: PackedByteArray,
 		"packet": packet, "note": note, "colour": colour, "target": target})
 
 func _delivered(requests: Array[PackedByteArray], packet: PackedByteArray) -> void:
-	var reply: Dictionary = bytes_to_var(packet)
 	var labels := {}
 	var local := []
 	for q in _queued:
 		var request: Dictionary = bytes_to_var(q.packet)
 		labels[request.seq] = q.action
-		if q.target < 0:
+		if q.target < 0 and q.applied:
 			local.append(q)
 	for bytes in requests:
 		var request: Dictionary = bytes_to_var(bytes)
@@ -163,6 +162,14 @@ func _delivered(requests: Array[PackedByteArray], packet: PackedByteArray) -> vo
 		else:
 			_replayed += bytes.size()
 		_event("P2 → P1", "Request %d" % request.seq, -1, bytes, "Submitted", BLUE)
+	if packet.is_empty():
+		if _player == 0:
+			_queued.clear()
+			_sync_names()
+			_targets()
+		_changed()
+		return
+	var reply: Dictionary = bytes_to_var(packet)
 	if _player == 1:
 		_replayed += packet.size()
 	else:
@@ -190,7 +197,7 @@ func _delivered(requests: Array[PackedByteArray], packet: PackedByteArray) -> vo
 	_round += 1
 	_queued.clear()
 	_targets()
-	_changed()
+	_observe()
 
 func _changed() -> void:
 	_dirty = true
@@ -201,15 +208,18 @@ func _changed() -> void:
 			_summary()
 
 func _summary() -> void:
-	var text := "%d edits   ·   %s estimated compact payload   ·   No network connection" % [
+	var text := "%d edits   ·   %s estimated   ·   Local only" % [
 		_round - 1, String.humanize_size(_sent)]
 	if not _local:
+		var queued := _queued.size()
+		if _player == 0:
+			queued += _session._accepted.size() + _session._rejections.size()
 		var totals := "%s sent / %s received"
-		text = (totals + "   ·   %d queued   ·   %d accepted   ·   %d rejected") % [
+		text = (totals + "\n%d queued   ·   %d accepted   ·   %d rejected") % [
 			String.humanize_size(_sent), String.humanize_size(_replayed),
-			_queued.size(), _session._log.size(), _session._rejected]
+			queued, _session._log.size(), _session._rejected]
 	if _dirty:
-		text = "New activity — tick Follow to resume     " + text
+		text = "New activity — tick Follow to resume\n" + text
 	$Summary.text = text
 	$Summary.tooltip_text = text + "\nPayload totals while open. In-process simulation. Serialized requests and replies, excluding transport headers. Last %d traffic events retained." % TRACE_LIMIT
 
@@ -225,13 +235,13 @@ func _refresh() -> void:
 	_updating = true
 	_dirty = false
 	var traffic: bool = _local != null or $Bar/Traffic.button_pressed
-	var titles := ["Round", "Route", "Action", "Result", "Bytes"] if traffic else ["Edit", "Author", "Action", "State", "Bytes"]
+	var titles := ["Rnd", "Route", "Action", "Result", "Bytes"] if traffic else ["Edit", "Author", "Action", "State", "Bytes"]
 	_rows.clear()
 	var root := _rows.create_item()
 	for i in titles.size():
 		_rows.set_column_title(i, titles[i])
 		_rows.set_column_expand(i, i in [2, 3])
-		var widths := [45, 80 if traffic else 48, 70, 64, 56] if size.x < 900 else [56, 114 if traffic else 72, 92, 105, 70]
+		var widths := [42, 55, 70, 70, 56]
 		_rows.set_column_custom_minimum_width(i, widths[i])
 	if traffic:
 		for event in _traffic:
@@ -272,7 +282,7 @@ func _refresh() -> void:
 		_details.text = "Edit the sketch to estimate compact payloads. Local undo and redo are measured as edits."
 	else:
 		$Body/Inspection/Title.text = "Simulated traffic" if traffic else "Global history"
-		_details.text = "Draw in either pane. Turn on Hold edits to inspect the queue before pressing Deliver."
+		_details.text = "Tick Hold edits to inspect outgoing changes. Untick to send them."
 
 func _inspect() -> void:
 	var row := _rows.get_selected()

@@ -1,5 +1,9 @@
 extends "reconciliation.gd"
 
+# The reliable link may have delivered requests while replies are held.
+var _sent_count := 0
+var _outcomes := {}
+
 func _stage(edit: Dictionary, slot: int, fresh: bool) -> void:
 	var request := {"edit": Batch._compact(edit, _log.size())} if fresh else {"reverse": _slots[slot]}
 	var entry := _queue(request, "Edit" if fresh else "Local reversal")
@@ -8,8 +12,9 @@ func _stage(edit: Dictionary, slot: int, fresh: bool) -> void:
 
 func _requests() -> Array[PackedByteArray]:
 	var packets: Array[PackedByteArray] = []
-	for entry in _pending:
-		packets.append(entry.packet.duplicate())
+	while _sent_count < _pending.size():
+		packets.append(_pending[_sent_count].packet.duplicate())
+		_sent_count += 1
 	return packets
 
 # Check the entire round before touching the speculative sketch. Every
@@ -23,7 +28,7 @@ func _ordered(reply: Dictionary, pending: Dictionary) -> bool:
 	var revision := _log.size()
 	for item in reply.accepted:
 		if item.author == 0:
-			if last_guest or item.seq != revision + 1 or item.has("target") == item.has("edit"):
+			if item.seq != revision + 1 or item.has("target") == item.has("edit"):
 				return false
 		elif item.author == 1:
 			if item.seq <= last_guest or not unanswered.erase(item.seq):
@@ -34,7 +39,7 @@ func _ordered(reply: Dictionary, pending: Dictionary) -> bool:
 				return false
 			if request.has("target") and request.target != item.target:
 				return false
-			if request.has("reverse") and outcomes.get(request.reverse, -1) != item.target:
+			if request.has("reverse") and outcomes.get(request.reverse, _outcomes.get(request.reverse, -1)) != item.target:
 				return false
 			outcomes[item.seq] = revision
 		else:
@@ -53,8 +58,9 @@ func _receive(packet: PackedByteArray) -> void:
 	var pending := {}
 	var local := []
 	for entry in _pending:
-		pending[entry.seq] = entry
-		if entry.has("local"):
+		if pending.size() < _sent_count:
+			pending[entry.seq] = entry
+		if entry.get("local", {}):
 			local.append(entry)
 	var reply = bytes_to_var(packet)
 	if not _ready_for_edits or not reply is Dictionary or not _ordered(reply, pending):
@@ -70,6 +76,10 @@ func _receive(packet: PackedByteArray) -> void:
 	while _kept < mini(local.size(), reply.accepted.size()):
 		var item: Dictionary = reply.accepted[_kept]
 		if item.author != 1 or item.seq != local[_kept].seq:
+			break
+		# A delayed reversal may need new drawing-order anchors. Rebuild
+		# its history corrections against the same revision as the host.
+		if item.has("target") and item.target < _log.size():
 			break
 		_kept += 1
 	_changed = _kept != local.size() or _kept != reply.accepted.size()
@@ -94,5 +104,38 @@ func _receive(packet: PackedByteArray) -> void:
 		if i >= _kept and (not edit or not _batch._apply(edit)):
 			_error = "Could not apply accepted edit at revision %d" % _log.size()
 			return
+		if item.author == 1:
+			_outcomes[item.seq] = _log.size()
 		_record(item.author, edit, target, size, corrections)
-	_finish()
+	_pending = _pending.slice(_sent_count)
+	_sent_count = 0
+	_slots.clear()
+	_reapply_pending()
+	if _changed:
+		_batch._finish_geometry()
+
+# Preserve the original bytes and revision for the host. A conflicting edit
+# stays queued, but is no longer shown on top of the authoritative drawing.
+func _reapply_pending() -> void:
+	var applied := {}
+	for entry in _pending:
+		var request: Dictionary = bytes_to_var(entry.packet)
+		var edit := {}
+		if request.has("edit"):
+			var message: Dictionary = bytes_to_var(request.edit)
+			edit = _batch._expand(message)
+			if edit and _intervened(_player, message, edit):
+				edit = {}
+		elif request.has("reverse"):
+			if applied.has(request.reverse):
+				var prior: Dictionary = applied[request.reverse]
+				edit = {"base": prior.base, "before": prior.after, "after": prior.before}
+			elif _outcomes.has(request.reverse) and _current(_outcomes[request.reverse]):
+				edit = _inverse(_outcomes[request.reverse])
+		else:
+			continue
+		entry.local = {}
+		if edit and _batch._apply(edit):
+			entry.local = edit
+			applied[entry.seq] = edit
+			_changed = true

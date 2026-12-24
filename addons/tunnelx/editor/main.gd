@@ -53,8 +53,7 @@ func _ready() -> void:
 	for button in $Menus.get_children():
 		if button is MenuButton:
 			button.about_to_popup.connect(_close_menus.bind(button))
-	%TransferMonitor.visibility_changed.connect(func():
-		%Update.get_popup().set_item_checked(6, %TransferMonitor.visible))
+	%Panels.set_tab_title(%TransferMonitor.get_index(), "monitor")
 	%TransferMonitor._editor = self
 	%Subsets.multi_selected.connect(func(_item, _column, _selected_now): _subset_selection())
 	%Membership.item_selected.connect(func(i):
@@ -74,6 +73,7 @@ func _ready() -> void:
 	%Images.button_down.connect(_list_images)
 	%Images.item_selected.connect(func(i): _select_image(%Images.get_item_metadata(i)))
 	%Panels.tab_changed.connect(func(tab):
+		%Update.get_popup().set_item_checked(6, tab == %TransferMonitor.get_index())
 		if tab == 1:
 			_list_images())
 	%ShowBackground.toggled.connect(func(enabled):
@@ -155,7 +155,7 @@ func _ready() -> void:
 		elif id == 5:
 			%Update.get_popup().toggle_item_checked(5)
 		elif id == 6:
-			%TransferMonitor.visible = not %TransferMonitor.visible
+			%Panels.current_tab = %Panels.get_previous_tab() if %TransferMonitor.visible else %TransferMonitor.get_index()
 		elif id in [2, 4]:
 			_update_symbols(id == 4)
 		elif id == 3:
@@ -429,7 +429,8 @@ func _switch_sketch(row: TreeItem) -> void:
 	if row == %sketches._editing:
 		row.select(0)
 		return
-	%TransferMonitor.hide()
+	if %TransferMonitor.visible:
+		%Panels.current_tab = %sketches.get_index()
 	if %sketches._editing:
 		_store_sketch(%sketches._editing.get_metadata(0))
 	%sketches._mark(row)
@@ -935,7 +936,7 @@ func _inspect(event: InputEvent) -> void:
 
 func _node_info() -> void:
 	var id: int = %PlanNodes._active
-	if %Panels.current_tab not in [0, 1, 5, 6]:
+	if %Panels.current_tab in [3, 4]:
 		%Panels.current_tab = 2
 	if id < 0:
 		%PathInfo.text = "Off node. Release and Ctrl-click again to cycle."
@@ -958,7 +959,7 @@ func _pick_area(pixel: Vector2) -> void:
 			hits.append(i)
 	if hits:
 		_selected_area = hits[(hits.find(previous) + 1) % hits.size()]
-		if %Panels.current_tab not in [0, 5, 6]:
+		if %Panels.current_tab in [1, 3, 4]:
 			%Panels.current_tab = 2
 		_publish_selection()
 
@@ -989,7 +990,7 @@ func _pick_path(pixel: Vector2, toggle: bool) -> void:
 			if point.distance_squared_to(nearest) <= (tolerance + radius) ** 2:
 				candidates.append(id)
 				break
-	if %Panels.current_tab not in [0, 1, 5, 6]:
+	if %Panels.current_tab in [3, 4]:
 		%Panels.current_tab = 2
 	%PlanNodes._reset()
 	var previous := _last_toggle if toggle else _last_path
@@ -1090,7 +1091,14 @@ func _begin_edit(label: String) -> void:
 		_saved_version = -1
 	_history.create_action(label)
 
+func _update_history_buttons() -> void:
+	var ready: bool = _shared_history != null and _shared_history._doc == document and (
+		_shared_history._ready_for_edits and not _shared_history._error and not _shared_history._pending)
+	%Back.disabled = not (_draft or (_history and _history.has_undo()) or (ready and _shared_history._target(false) >= 0))
+	%BackAlt.disabled = _draft != null or not ((_history and _history.has_redo()) or (ready and _shared_history._target(true) >= 0))
+
 func _update_title() -> void:
+	_update_history_buttons()
 	var changed := _history.get_version() != _saved_version
 	%Title.text = _title + "  *" if changed else _title
 	%sketches._update(_title, _current_file, changed)
@@ -1125,6 +1133,7 @@ func _redo() -> void:
 		_history.redo()
 	else:
 		%Status.text = _shared_history._request(true)
+		_update_history_buttons()
 
 func _back() -> void:
 	if not document:
@@ -1136,6 +1145,7 @@ func _back() -> void:
 			_history.undo()
 		else:
 			%Status.text = _shared_history._request(false)
+			_update_history_buttons()
 		return
 	if _draft._points.size() > 1:
 		_draft._points.resize(_draft._points.size() - 1)
@@ -1322,7 +1332,7 @@ func _apply_styles(styles: Dictionary, ids: Array[int]) -> void:
 	_edit_status()
 
 func _update_delete_button() -> void:
-	%BackAlt.disabled = _draft != null
+	_update_history_buttons()
 	if _draft:
 		%Delete.disabled = false
 		%Delete.tooltip_text = "Discard the unfinished path"
