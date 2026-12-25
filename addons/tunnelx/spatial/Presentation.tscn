@@ -5,6 +5,8 @@
 
 [ext_resource type="GradientTexture1D" path="res://addons/tunnelx/spatial/depth.tres" id="3"]
 
+[ext_resource type="Script" path="res://addons/tunnelx/spatial/marks.gd" id="marks"]
+
 [sub_resource type="ShaderMaterial" id="Legs"]
 resource_local_to_scene = true
 shader = ExtResource("2")
@@ -39,3 +41,13 @@ cast_shadow = 0
 [node name="Centreline" type="MeshInstance3D" parent="."]
 material_override = SubResource("Legs")
 cast_shadow = 0
+
+[node name="Gold" type="MeshInstance3D" parent="."]
+cast_shadow = 0
+extra_cull_margin = 1.0
+script = ExtResource("marks")
+
+[node name="Cursors" type="MeshInstance3D" parent="."]
+cast_shadow = 0
+extra_cull_margin = 1.0
+script = ExtResource("marks")

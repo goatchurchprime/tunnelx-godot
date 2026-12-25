@@ -60,3 +60,13 @@ size = Vector2i(630, 790)
 render_target_update_mode = 4
 
 [node name="Editor" parent="Container/View" instance=ExtResource("1")]
+
+[node name="Focus" type="Button" parent="Links"]
+layout_mode = 2
+text = "Claw"
+tooltip_text = "Centre this plan on Fishface station 1623.290.claw_crane.3"
+
+[node name="Observe" type="Button" parent="Links"]
+layout_mode = 2
+text = "3D"
+tooltip_text = "Observe this player's shared drawings in 3D"

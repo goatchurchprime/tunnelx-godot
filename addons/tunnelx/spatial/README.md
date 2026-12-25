@@ -118,3 +118,34 @@ godot --headless --script tests/lamport_join.gd -- "$fish"
 The progressive test separates editor command time from two synchronous
 SpatialView processing passes. A separate live frame includes scheduling.
 These headless times exclude GPU rendering and headset presentation.
+
+## Drawing presence
+
+Run `godot --resolution 1920x900 res://tests/ThreeEditors.tscn -- /path/to/fishfacerazor3.xml`.
+Connect P2 and P3 and join the offered sketch. **Claw** centres a plan on
+`1623.290.claw_crane.3`. Press **3D** on P3 to open the spatial observer
+at that station. Move the window beside the plans. Start a wall in P1 with
+Ctrl-click on a node, move the mouse and Shift-click to finish. Delete
+cancels a draft. The provisional segment follows the mouse immediately.
+The wall reaches P3 after the selected P1 → P3 delay. Use **Refresh** to
+include drawings opened since the observer was opened.
+
+- Poll `editor.cursor_sample()` at the host's pose cadence. An empty
+  dictionary means absent. Otherwise `drawing` is the existing session key,
+  `position` is a drawing-local Vector3 in metres and `height_known` says
+  whether Y can be used. During drawing only, `anchor` gives the last fixed
+  point and `stroke` identifies this draft for this participant. No sample
+  is produced for an unshared drawing.
+- Send only poses for drawings shared with the recipient. Interpolate only
+  within the same player, drawing, height validity and stroke. Replace the
+  anchor when a bend is added. Do not interpolate across a gap.
+- Pass the resulting sample to `set_remote_cursor(player, sample)` on the
+  Editor and/or SpatialView. Call `clear_remote_cursor(player)` on loss,
+  expiry or departure. An empty sample also clears the player. The host
+  owns expiry. No cursor data travels through Collaboration or undo.
+- Set `spatial_view.highlight_changes = true` after catch-up. A view flashes
+  committed visible strokes for all authors, including deletions. It holds
+  gold for 0.3 s and fades over 0.7 s. Survey legs, area surfaces, symbols
+  and hidden paths are excluded. Refresh clears the transient marks.
+- Run `godot --disable-vsync --resolution 1920x900 --script tests/presence.gd -- /path/to/fishfacerazor3.xml`
+  for the automated demonstration, timings and screenshots in `user://`.

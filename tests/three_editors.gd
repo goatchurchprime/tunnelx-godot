@@ -27,6 +27,8 @@ func _ready() -> void:
 		editor.get_node("%Coordinates").clip_text = true
 		editor.get_node("%Coordinates").size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_setup_links(pane, i)
+		pane.get_node("Links/Observe").pressed.connect(_observe.bind(i))
+		pane.get_node("Links/Focus").pressed.connect(_focus_claw.bind(editor))
 		endpoint.start(i + 1, source if i == 0 else "")
 	_connect_player(0)
 	$Delay.timeout.connect(_tick)
@@ -77,3 +79,44 @@ func _setup_links(pane, i: int) -> void:
 		delay.select(_links.size() + 1)
 		_links.append({"sender": i, "receiver": j, "delay": delay, "queue": []})
 		first = false
+
+var _observer := -1
+const STATION := "1623.290.claw_crane.3"
+
+func _focus_claw(editor) -> void:
+	if not editor.document:
+		return
+	for path in editor.document.paths:
+		if path.tail == STATION:
+			var p: Vector2 = path.points[0]
+			editor.camera.focus = Vector3(p.x, 0, p.y) * 0.1
+			editor.camera.size = 38.0
+			editor.camera.plan()
+			return
+
+func _observe(i: int) -> void:
+	var editor = _editors[i]
+	if not editor.document or _editors[i].get_node("Collaboration").visible:
+		return
+	var view = $Observer.get_node("%SpatialView")
+	for player in 3:
+		view.clear_remote_cursor(player + 1)
+	_observer = i
+	$Observer.title = "P%d  ·  Spatial observer" % (i + 1)
+	$Observer._open(editor.get_node("%OpenSketches"), [])
+	view.highlight_changes = true
+	for layer in view._layers:
+		if layer._doc == editor.document and layer._stations.has(STATION):
+			$Observer._centre = layer.position + layer._stations[STATION]
+			$Observer.get_node("%Camera").size = 38.0
+			$Observer._pose()
+
+# Pose playback is deliberately independent of the six reliable edit queues.
+func _process(_delta: float) -> void:
+	for i in _online:
+		var sample: Dictionary = _editors[i].cursor_sample()
+		for j in _online:
+			if i != j:
+				_editors[j].set_remote_cursor(i + 1, sample)
+		if $Observer.visible and i != _observer:
+			$Observer.get_node("%SpatialView").set_remote_cursor(i + 1, sample)

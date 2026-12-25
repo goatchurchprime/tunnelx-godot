@@ -19,6 +19,7 @@ var _detail_view := Rect2()
 var _editor_meshes := {}
 var _tints: Image
 var _draft: Draft
+var _stroke_number := 0
 var _draw_splined := false
 var _refine_delay := 0.0
 var _last_curve_error := 0.0
@@ -53,6 +54,7 @@ func _close_menus(opening: MenuButton = null) -> void:
 
 func _ready() -> void:
 	visibility_changed.connect(func():
+		%Coordinates._pixel = Vector2.INF
 		if _panels_pending and is_visible_in_tree():
 			%Downsketch._clear()
 			_present_history({})
@@ -476,7 +478,10 @@ func _switch_sketch(row: TreeItem) -> void:
 	_history = state.history
 	$Collaboration._activate(state)
 	_update_title()
+	%Coordinates._pixel = Vector2.INF
 	_draft = state.get("draft")
+	if _draft:
+		_stroke_number += 1
 	_draw_splined = state.get("draw_splined", _style_spline(%LineStyle.selected) if %Motion.get_popup().is_item_checked(1) else _draw_splined)
 	world._tolerance = state.get("flatness", Sketch.OnePath._FLATNESS)
 	if %Display.get_popup().is_item_checked(10):
@@ -1203,11 +1208,51 @@ func _point(pixel: Vector2) -> Vector2:
 	var hit: Vector3 = camera._hit(pixel)
 	return Vector2(hit.x, hit.z) * 10
 
+# Presence is relative to the shared drawing. Never publish widget pixels,
+# document offsets or an Object ID as part of a player pose.
+func cursor_sample() -> Dictionary:
+	var drawing = $Collaboration._active
+	var coords = %Coordinates
+	if not drawing or not is_visible_in_tree() or $Collaboration.visible or coords._pixel == Vector2.INF:
+		return {}
+	var point := _cursor_point(coords._pixel)
+	var height = coords._height_at(point)
+	var sample := {"drawing": drawing.key}
+	if _draft:
+		var last: Vector2 = _draft._points[-1]
+		var anchor_height = document.heights.get(_draft._start)
+		if height == null:
+			height = anchor_height
+		if anchor_height == null:
+			anchor_height = height
+		sample.anchor = Vector3(last.x, anchor_height if anchor_height != null else 0.0, last.y) * 0.1
+		sample.stroke = _stroke_number
+	sample.height_known = height != null
+	sample.position = Vector3(point.x, height if height != null else 0.0, point.y) * 0.1
+	return sample
+
+func set_remote_cursor(player: int, sample: Dictionary) -> void:
+	if not sample:
+		clear_remote_cursor(player)
+	elif %RemoteCursors._samples.get(player) != sample:
+		%RemoteCursors._samples[player] = sample.duplicate()
+		%RemoteCursors.queue_redraw()
+
+func clear_remote_cursor(player: int) -> void:
+	if %RemoteCursors._samples.erase(player):
+		%RemoteCursors.queue_redraw()
+
+func _cursor_point(pixel: Vector2) -> Vector2:
+	var nodes = %PlanNodes
+	var point := _point(pixel)
+	if nodes._active >= 0 and nodes._last_scale > 0 and nodes._hit(nodes._active, point):
+		return nodes._positions[nodes._active]
+	return point
+
 func _move_cursor(pixel: Vector2) -> void:
 	if not _draft:
 		return
-	var target: int = %PlanNodes._active
-	%DrawingPreview._cursor = %PlanNodes._positions[target] if target >= 0 else _point(pixel)
+	%DrawingPreview._cursor = _cursor_point(pixel)
 	_refresh_preview()
 
 func _refresh_preview() -> void:
@@ -1217,6 +1262,7 @@ func _refresh_preview() -> void:
 func _draw_click(point: Vector2, node: int, finish: bool, continuing: bool) -> void:
 	if not _draft:
 		_clear_selection()
+		_stroke_number += 1
 		_draft = Draft.new()
 		_image_commands()
 		_draft._begin(document, point, node)

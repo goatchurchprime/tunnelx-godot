@@ -17,6 +17,36 @@ var _builds := 0
 var _range_scans := 0
 var _surface_budget_us := 2000
 
+var highlight_changes: bool = false:
+	set(value):
+		highlight_changes = value
+		for layer in _layers:
+			layer._highlight = value
+			if not value:
+				layer._highlight_ids.clear()
+				layer.get_node("Gold")._clear()
+
+var _cursors := {}
+var _cursors_dirty := false
+
+func set_remote_cursor(player: int, sample: Dictionary) -> void:
+	if not sample:
+		clear_remote_cursor(player)
+	elif _cursors.get(player) != sample:
+		_cursors[player] = sample.duplicate()
+		_cursors_dirty = true
+
+func clear_remote_cursor(player: int) -> void:
+	if _cursors.erase(player):
+		_cursors_dirty = true
+
+func _draw_cursors() -> void:
+	_cursors_dirty = false
+	for layer in _layers:
+		var drawing = layer._source._state.get("collaboration")
+		if drawing:
+			layer.get_node("Cursors")._cursors(_cursors, drawing.key, layer._floor_z * 0.1)
+
 # The import matcher requires one-to-one correspondence. For display only,
 # collapse repeated straight shots between the same named nodes. Keep every
 # original index so coverage applies to all copies in either direction.
@@ -122,7 +152,9 @@ func _rebuild(sources: Array, master: Node) -> void:
 		var colour: Color = Color("7296bf") if source == master else _COLOURS[_layers.size() % _COLOURS.size()]
 		layer._build(source, offset, matches, colour, (_low - 1.0 - offset.y) * 10.0, styles)
 		layer.visible = not hidden.has(source)
+		layer._highlight = highlight_changes
 		_layers.append(layer)
+	_cursors_dirty = true
 	_materials()
 	_mask()
 
@@ -237,6 +269,8 @@ func _process(_delta: float) -> void:
 		_mask()
 		_station_revision += 1
 		changed = true
+	if _cursors_dirty or (range_changed and _cursors):
+		_draw_cursors()
 	if annotations:
 		$Labels._reset()
 	var deadline := Time.get_ticks_usec() + _surface_budget_us

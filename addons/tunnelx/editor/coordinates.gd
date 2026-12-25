@@ -6,6 +6,7 @@ var _cells := {}
 var _long_paths := []
 var _pixel := Vector2.INF
 var _last := Vector2.INF
+var _height = null
 
 func _ready() -> void:
 	%Plan.get_parent().gui_input.connect(func(event):
@@ -24,10 +25,14 @@ func _reset() -> void:
 func _process(_delta: float) -> void:
 	if _pixel == Vector2.INF or not is_visible_in_tree() or not owner.document:
 		return
-	var point: Vector2 = owner._point(_pixel)
+	_height_at(owner._point(_pixel))
+
+# The host can poll before the footer processes this frame.
+func _height_at(point: Vector2):
 	if point != _last:
 		_last = point
 		_read(point)
+	return _height
 
 # Limit mouse motion work to nearby paths. Large frames stay out of the grid.
 func _index(doc: Sketch) -> void:
@@ -68,6 +73,7 @@ func _read(point: Vector2) -> void:
 		y += offset[1]
 		z0 = offset[2]
 	var sample := _sample(doc, point)
+	_height = sample[1]
 	var altitude := "—" if sample[1] == null else "%.2f m" % (z0 + sample[1] * 0.1)
 	text = "X %.2f   Y %.2f   Z %s   %s" % [x, y, altitude, sample[0]]
 
@@ -115,6 +121,7 @@ func _sample(doc: Sketch, point: Vector2) -> Array:
 		return ["Path", lerpf(doc.heights[best_path.start], doc.heights[best_path.finish], along / total)]
 	if owner.world.get_node("AreaFill").visible:
 		# A picked area disambiguates overlapping passage levels.
+		var area := []
 		for i in range(doc._areas.size(), -1, -1):
 			var index: int = owner._selected_area if i == doc._areas.size() else i
 			if index < 0 or index >= doc._areas.size():
@@ -123,9 +130,15 @@ func _sample(doc: Sketch, point: Vector2) -> Array:
 			if not face._visible or face.effect != 0 or not face.bounds.grow(Sketch.OnePath._FLATNESS).has_point(point):
 				continue
 			if Geometry2D.is_point_in_polygon(point, face._plan_points):
+				if area:
+					return ["Overlapping areas", null]
 				for step in face.boundary:
 					var p := doc.paths[absi(step) - 1]
 					if not doc.heights.has(p.finish if step > 0 else p.start):
 						return ["Area mean", null]
-				return ["Area mean", face.z]
+				area = ["Area mean", face.z]
+				if index == owner._selected_area:
+					return area
+		if area:
+			return area
 	return ["", null]

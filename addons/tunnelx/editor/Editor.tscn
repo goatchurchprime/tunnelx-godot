@@ -4,6 +4,8 @@
 
 [ext_resource type="PackedScene" path="res://addons/tunnelx/editor/HistoryMonitor.tscn" id="monitor"]
 
+[ext_resource type="Script" path="res://addons/tunnelx/editor/plan_cursors.gd" id="pointers"]
+
 [ext_resource type="Script" path="res://addons/tunnelx/editor/coordinates.gd" id="cursor_coords"]
 
 [ext_resource type="Script" path="res://addons/tunnelx/editor/area_signal.gd" id="10"]
@@ -969,6 +971,10 @@ script = ExtResource("4")
 [node name="Downsketch" type="Node2D" parent="Workspace/Drawing/Plan"]
 unique_name_in_owner = true
 script = ExtResource("17")
+
+[node name="RemoteCursors" type="Node2D" parent="Workspace/Drawing/Plan"]
+unique_name_in_owner = true
+script = ExtResource("pointers")
 
 [node name="Scale" type="Control" parent="Workspace/Drawing/Plan" unique_id=985146221]
 layout_mode = 3

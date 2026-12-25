@@ -17,6 +17,8 @@ var _colour: Color
 var _without_z := 0
 var _drawn := 0
 var _source: Node
+var _highlight_ids := {}
+var _highlight := false
 
 static func _lines(points: PackedVector3Array, colour: Color) -> ArrayMesh:
 	if points.is_empty():
@@ -101,6 +103,8 @@ func _queue_changes(paths: PackedInt64Array, removed: PackedInt64Array,
 		changed: PackedInt64Array, moved: bool) -> void:
 	for id in paths:
 		_pending[id] = true
+		if _highlight and is_visible_in_tree() and $Paths.visible:
+			_highlight_ids[id] = true
 	for id in removed:
 		_faces.erase(id)
 		_retired[id] = true
@@ -204,7 +208,14 @@ func _update_surfaces(deadline: int) -> void:
 		_faces.erase(id)
 	_surfaces._flush()
 
+# Compare only committed IDs with their last rendered positions. Initial builds
+# and fallback-plane changes also populate _pending, but never _highlight_ids.
 func _update_paths() -> bool:
+	var previous := {}
+	for id in _highlight_ids:
+		var group = _paths._by_id.get(id)
+		if group:
+			previous[id] = group.parts[id].points
 	var labels := preload("../rendering/plan_labels.gd").new()
 	var symbols := preload("../rendering/plan_symbols.gd").new()
 	labels._styles = _styles
@@ -252,6 +263,14 @@ func _update_paths() -> bool:
 	symbols.free()
 	_pending.clear()
 	_paths._flush()
+	if _highlight and is_visible_in_tree() and $Paths.visible:
+		for id in _highlight_ids:
+			var group = _paths._by_id.get(id)
+			var old: PackedVector3Array = previous.get(id, PackedVector3Array())
+			var points: PackedVector3Array = group.parts[id].points if group else PackedVector3Array()
+			if points != old and not _reversed(points, old):
+				$Gold._flash(id, points if points else old)
+	_highlight_ids.clear()
 	_symbols._flush()
 	return notes_changed
 
@@ -351,3 +370,11 @@ func _range_changed(low: float, high: float) -> bool:
 		else:
 			_levels.erase(node)
 	return rescan
+
+static func _reversed(points: PackedVector3Array, old: PackedVector3Array) -> bool:
+	if points.size() != old.size():
+		return false
+	for i in points.size():
+		if not points[i].is_equal_approx(old[-1-i]):
+			return false
+	return true
