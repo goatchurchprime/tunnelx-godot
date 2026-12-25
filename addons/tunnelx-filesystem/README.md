@@ -1,6 +1,6 @@
 # TunnelXFilesystem
 
-Instance `filesystem.tscn` in a Godot 4.7 scene. The addon uses Godot's
+Instance `filesystem.tscn` in a Godot 4.8 scene. The addon uses Godot's
 HTTPRequest and local file APIs. It has no TunnelX or Rclone dependency.
 
 ```gdscript

@@ -37,7 +37,7 @@ from tunnelx-godot to compare the visible and hidden recipients and check
 the plan after reopening.
 
 For a standalone test of embedding, copy `tests/embedded_editor.gd` and
-`tests/network.xml` into a clean Godot 4.7 project with the two addons.
+`tests/network.xml` into a clean Godot 4.8 project with the two addons.
 Run `godot --headless --import` and then
 `godot --headless --script tests/embedded_editor.gd -- --host-option`.
 
