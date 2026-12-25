@@ -4,6 +4,7 @@ extends Node3D
 # never the saved label size. Avatar nameplates belong to their own scene.
 const _LIMIT := 64
 const _EM := 48
+const _MIN_EM := 0.06 # metres in perspective
 const _STATION_RANGE := 15.0
 const _EXIT_RANGE := 17.0
 const _INTERVAL := 0.12
@@ -11,6 +12,7 @@ const _GRACE := 0.25
 var _clock := 0.0
 var _next_check := 0.0
 var _overlap := {}
+var _station_font: Font
 var _slots: Array[Label3D] = []
 var _active := {}
 var _occupied := {}
@@ -88,7 +90,11 @@ func _nearby(layer, eye: Vector3) -> Array:
 	return notes
 
 func _station_note(layer, station: String, point: Vector3) -> Dictionary:
-	var font := ThemeDB.fallback_font
+	if not _station_font:
+		_station_font = ThemeDB.fallback_font.duplicate()
+		if _station_font is FontFile or _station_font is SystemFont:
+			_station_font.generate_mipmaps = true
+	var font := _station_font
 	return {"id": str(layer.get_instance_id(), "/", station),
 			"text": station, "point": point, "font": font,
 			"colour": layer._station_colours[station], "align": Vector2(0.5, 1.1),
@@ -134,12 +140,17 @@ func _update(camera: Camera3D, viewport: Rect2) -> void:
 				continue
 			_eligible += 1
 			var height := clampf(projected, 13.0, 28.0)
+			var close := not ortho and height <= _MIN_EM * scale
+			if close:
+				height = _MIN_EM * scale
 			var extent: Vector2 = note.extent * height
 			var box := Rect2(anchor - extent * note.align, extent)
-			var priority: float = -note.distance if station else projected
+			# In perspective both kinds of name compete by physical distance.
+			# A small bias keeps nearly equidistant names from swapping.
+			var priority: float = projected if ortho else -pose.origin.distance_to(point)
 			if retained:
-				priority += minf(0.75, note.distance) if station else projected * 0.1
-			choices.append({"note": note, "box": box, "size": height / (scale * _EM),
+				priority += absf(priority) * 0.1
+			choices.append({"note": note, "box": box, "close": close, "size": _MIN_EM / _EM if close else height / (scale * _EM),
 					"priority": priority, "position": point, "layer": layer, "order": choices.size()})
 	choices.sort_custom(func(a, b): return a.priority > b.priority if a.priority != b.priority else a.order < b.order)
 	_occupied.clear()
@@ -152,7 +163,8 @@ func _update(camera: Camera3D, viewport: Rect2) -> void:
 		var id = choice.note.id
 		var retained := _active.has(id)
 		var box: Rect2 = choice.box
-		if not viewport.grow(10 if retained else -6).encloses(box):
+		# At arm's length even one station name can exceed the viewport.
+		if not choice.close and not viewport.grow(10 if retained else -6).encloses(box):
 			continue
 		if _crowded(boxes, box.grow(0 if retained else 4)):
 			if not retained:
@@ -188,7 +200,7 @@ func _update(camera: Camera3D, viewport: Rect2) -> void:
 			label.global_position = choice.position
 		# Changing pixel_size rebuilds glyph geometry. Ignore tiny changes
 		# from head motion, keeping the visual error below one pixel.
-		if absf(label.pixel_size - choice.size) > choice.size * 0.025:
+		if choice.close or absf(label.pixel_size - choice.size) > choice.size * 0.025:
 			label.pixel_size = choice.size
 
 func _take(note: Dictionary) -> Label3D:

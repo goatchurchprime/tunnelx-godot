@@ -8,10 +8,39 @@ var _sources: Node
 var _preset := []
 var _distance := 1000.0
 var _chosen := false
+var _local_layer: Node
+var _local_sample := {}
 var _revision := 0
 var _station_revision := 0
 
+# OpenSketches belongs to the plan editor in both desktop hosts. Local
+# sketches have no collaboration key, so match those by document identity.
+func _plan_pointer() -> void:
+	var editor = _sources.get_parent()
+	if not editor.has_method("_plan_cursor"):
+		return
+	var session = editor.get_node("Collaboration")
+	if session._slot:
+		%SpatialView.set_remote_cursor(session._slot, editor.cursor_sample())
+	var target: Node
+	if not session._active:
+		for layer in %SpatialView._layers:
+			if layer._doc == editor.document:
+				target = layer
+				break
+	var sample: Dictionary = editor._plan_cursor(0) if target else {}
+	if target == _local_layer and sample == _local_sample:
+		return
+	if is_instance_valid(_local_layer) and _local_layer != target:
+		_local_layer.get_node("Cursors")._clear()
+	_local_layer = target
+	_local_sample = sample
+	if target:
+		target.get_node("Cursors")._cursors({1: sample} if sample else {}, 0, target._floor_z * 0.1)
+
 func _process(_delta: float) -> void:
+	if visible and is_instance_valid(_sources):
+		_plan_pointer()
 	if _revision == %SpatialView._revision or not %Layers.get_root():
 		return
 	_revision = %SpatialView._revision

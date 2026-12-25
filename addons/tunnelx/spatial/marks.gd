@@ -61,6 +61,8 @@ func _line(a: Vector3, b: Vector3, width: float, start: float) -> void:
 
 func _cursors(samples: Dictionary, key: int, floor_y: float) -> void:
 	_surface.clear_surfaces()
+	var view = get_parent().get_parent()
+	var camera := get_viewport().get_camera_3d()
 	var drawing := false
 	for player in samples:
 		var sample: Dictionary = samples[player]
@@ -73,15 +75,26 @@ func _cursors(samples: Dictionary, key: int, floor_y: float) -> void:
 		var tip: Vector3 = sample.position
 		if not sample.height_known:
 			tip.y = floor_y
-		if sample.has("anchor"):
+		var draft := sample.has("anchor")
+		if draft:
+			# This is a preview in the observer's view. Committed paths
+			# use the repaired document heights, including on undo.
 			var anchor: Vector3 = sample.anchor
-			if not sample.height_known:
-				anchor.y = floor_y
+			if camera and camera.projection != Camera3D.PROJECTION_ORTHOGONAL:
+				tip.y = to_local(camera.get_camera_transform().origin).y - 0.6
+			elif sample.height_known:
+				tip.y = anchor.y
+			anchor.y = tip.y
 			_line(anchor, tip, 1.5, 0)
 		_surface.surface_set_normal(Vector3.UP)
 		_surface.surface_set_uv(Vector2.ZERO)
 		for corner in QUAD:
 			_surface.surface_set_uv2(corner)
 			_surface.surface_add_vertex(tip)
+		# The plan mouse represents an entire column, including stacked
+		# passages. Leave the disc visible when viewed straight down.
+		var bottom := minf(floor_y, tip.y - 1.0)
+		var top := maxf(floor_y + view._span + 2.0, tip.y + 1.0)
+		_line(Vector3(tip.x, bottom, tip.z), Vector3(tip.x, top, tip.z), 1.0, 0)
 	if drawing:
 		_surface.surface_end()

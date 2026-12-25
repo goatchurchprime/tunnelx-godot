@@ -220,6 +220,22 @@ func _check_routes() -> void:
 	view.set_remote_cursor(1, other)
 	view._process(0)
 	assert(is_equal_approx(cursor.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX][0].y, layer._floor_z * 0.1))
+	var camera = window.get_node("%Camera")
+	var saved: Transform3D = camera.transform
+	camera.projection = Camera3D.PROJECTION_PERSPECTIVE
+	other.anchor = other.position + Vector3(2, 5, 3)
+	other.stroke = 1
+	view.set_remote_cursor(1, other)
+	for dy in [0.0, 1.5]:
+		camera.position.y += dy
+		view._process(0)
+		var vertices = cursor.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		assert(vertices.size() == 18)
+		for i in 12:
+			assert(is_equal_approx(vertices[i].y, layer.to_local(camera.global_position).y - 0.6))
+		assert(vertices[12].y < vertices[0].y and vertices[13].y > vertices[0].y)
+	camera.transform = saved
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	layer.hide()
 	assert(not cursor.is_visible_in_tree())
 	layer.show()

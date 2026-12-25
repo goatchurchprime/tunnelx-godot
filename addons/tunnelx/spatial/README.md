@@ -16,6 +16,14 @@ redo and multiplayer replay automatically. **Refresh** rebuilds the view
 and includes newly opened sketches.
 Node heights update with edits. **Update → Verify Node Z** checks the result.
 
+The plan cursor draws a vertical line across the survey height range in
+the second window, including when working alone. A disc marks its sampled
+height or the fallback plane and remains visible from above. During a draft
+the current segment and disc are level at the anchor height in orthographic
+views. In perspective they follow a plane 60 cm below the viewer's eyes.
+The committed stroke uses the drawing's normal node heights. These previews
+are local to the viewing camera and do not change the drawing or the pose.
+
 **Depth** colours the centreline by elevation using the same ramp as the
 passage surfaces. The key includes the drawing's vertical offset, in metres.
 The range covers all layers, follows changes to height extremes and stays fixed
@@ -49,8 +57,11 @@ The standalone window owns the camera and controls. SpatialView.tscn
 updates annotations with their owning paths. Its
 Labels child shares up to 64 visible Label3Ds across all sketches and
 uses the viewport camera. In perspective views, including VR, visible
-centreline stations enter within 15 metres and leave beyond 17 metres. Sketch text gets
-first choice, then nearer stations. Names use the same subset colour rules as
+centreline stations enter within 15 metres and leave beyond 17 metres.
+Station and sketch labels compete by distance with a 10% preference for
+names already on screen. Both keep a minimum em size of 6 cm at close
+range and can extend off screen. The station font uses mipmaps like the
+sketch fonts. Names use the same subset colour rules as
 sketch labels, independently of the centreline depth ramp. At a junction the
 last displayed leg in drawing order supplies the station colour. The desktop
 orthographic window keeps its pickable **Stations** overlay.

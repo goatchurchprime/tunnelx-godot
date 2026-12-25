@@ -28,6 +28,7 @@ var highlight_changes: bool = false:
 
 var _cursors := {}
 var _cursors_dirty := false
+var _draft_eye_y := INF
 
 func set_remote_cursor(player: int, sample: Dictionary) -> void:
 	if not sample:
@@ -269,6 +270,18 @@ func _process(_delta: float) -> void:
 		_mask()
 		_station_revision += 1
 		changed = true
+	# A stationary remote draft follows this viewer as they change height.
+	if _cursors:
+		var camera := get_viewport().get_camera_3d()
+		var eye_y := INF
+		if camera and camera.projection != Camera3D.PROJECTION_ORTHOGONAL:
+			eye_y = to_local(camera.get_camera_transform().origin).y
+		if eye_y != _draft_eye_y:
+			_draft_eye_y = eye_y
+			for sample in _cursors.values():
+				if sample.has("anchor"):
+					_cursors_dirty = true
+					break
 	if _cursors_dirty or (range_changed and _cursors):
 		_draw_cursors()
 	if annotations:

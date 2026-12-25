@@ -36,6 +36,21 @@ func _run() -> void:
 	window.get_node("%Plan").pressed.emit()
 	await process_frame
 	await process_frame
+	# An unshared plan drives its own second window without publishing a pose.
+	var plan = editor.get_node("%Plan").get_parent()
+	var mouse := InputEventMouseMotion.new()
+	mouse.position = editor.camera.unproject_position(Vector3.ZERO)
+	plan.gui_input.emit(mouse)
+	window._process(0)
+	assert(not editor.cursor_sample())
+	var cursors = layer.get_node("Cursors")
+	var vertices = cursors.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	assert(vertices.size() == 12 and vertices[6].y < 0 and vertices[7].y > 12)
+	assert(vertices[6].x == vertices[7].x and vertices[6].z == vertices[7].z)
+	plan.mouse_exited.emit()
+	window._process(0)
+	assert(not cursors.mesh.get_surface_count())
+	print("Local plan pointer spans both levels and clears on exit")
 	var first: Vector2 = camera.unproject_position(Vector3.ZERO)
 	var move := InputEventMouseMotion.new()
 	move.position = first

@@ -112,6 +112,26 @@ func _test_stations(view, layer, pool, camera: Camera3D, focus: Vector3) -> void
 	assert(pool._active[id] == label)
 	print(name, " at 5 m, ", pool._active.size(), " labels. Near-camera selection ",
 			(Time.get_ticks_usec() - start) / 120.0, " us per step")
+	# A distant, oversized sketch label must not evict the nearby station.
+	var saved: Array = layer._notes
+	var far: Dictionary = saved[0].duplicate()
+	far.point = layer.to_local(point - Vector3.UP * 10)
+	far.align = Vector2(0.5, 1.1)
+	far.extent = Vector2(4, 1)
+	far.metres = 10
+	layer._notes = [far]
+	pool._reset()
+	camera.position = point + Vector3.UP * 0.35
+	pool._sync()
+	assert(pool._active.has(id) and not pool._active.has(far.id))
+	label = pool._active[id]
+	assert(label.font.generate_mipmaps and label.font != ThemeDB.fallback_font)
+	assert(is_equal_approx(label.pixel_size * label.font_size, 0.06))
+	camera.position = point + Vector3.UP * 0.1
+	pool._sync()
+	assert(pool._active[id] == label and is_equal_approx(label.pixel_size * label.font_size, 0.06))
+	layer._notes = saved
+	camera.position = point + Vector3.UP * 5
 	layer.get_node("Centreline").hide()
 	pool._sync()
 	assert(not pool._active.has(id))

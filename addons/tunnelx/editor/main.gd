@@ -1212,12 +1212,17 @@ func _point(pixel: Vector2) -> Vector2:
 # document offsets or an Object ID as part of a player pose.
 func cursor_sample() -> Dictionary:
 	var drawing = $Collaboration._active
+	return _plan_cursor(drawing.key) if drawing else {}
+
+# The standalone window reads the same coordinates without advertising a
+# local document to the network. Key zero stays inside that window.
+func _plan_cursor(key: int) -> Dictionary:
 	var coords = %Coordinates
-	if not drawing or not is_visible_in_tree() or $Collaboration.visible or coords._pixel == Vector2.INF:
+	if not document or not is_visible_in_tree() or $Collaboration.visible or coords._pixel == Vector2.INF:
 		return {}
 	var point := _cursor_point(coords._pixel)
 	var height = coords._height_at(point)
-	var sample := {"drawing": drawing.key}
+	var sample := {"drawing": key}
 	if _draft:
 		var last: Vector2 = _draft._points[-1]
 		var anchor_height = document.heights.get(_draft._start)
