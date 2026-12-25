@@ -12,6 +12,11 @@ var _labels := {}
 var _stations := {}
 var _station_colours := {}
 var _station_cells := {}
+var _station_nodes := {}
+var _near_nodes := {}
+var _leaders := {}
+var _link_ids := {}
+var _links_dirty := false
 var _notes := []
 var _colour: Color
 var _without_z := 0
@@ -131,10 +136,10 @@ func _survey(matches: Dictionary) -> void:
 			var colour: Color = _styles._colour(rule.get("labelcolour", ""), Color.BLACK)
 			inks[path._subsets] = _ink(path, _styles, colour)
 		if known and path.tail:
-			_labels[_leg_points.size()] = [path.tail, inks[path._subsets]]
+			_labels[_leg_points.size()] = [path.tail, inks[path._subsets], path.start]
 		_stroke(_leg_points, path, known)
 		if known and path.head:
-			_labels[_leg_points.size() - 1] = [path.head, inks[path._subsets]]
+			_labels[_leg_points.size() - 1] = [path.head, inks[path._subsets], path.finish]
 		for segment in path.points.size() - 1:
 			_leg_ids.append(matches.get(path._index, -1) if known else -1)
 
@@ -177,6 +182,7 @@ func _set_floor(z: float) -> void:
 	if z == _floor_z:
 		return
 	_floor_z = z
+	_links_dirty = true
 	_pending.merge(_floor_paths)
 	for id in _floor_faces:
 		if _doc._areas_ready:
@@ -224,6 +230,9 @@ func _update_paths() -> bool:
 	_path_updates += _pending.size()
 	for id in _pending:
 		var path: Sketch.OnePath = _doc._paths_by_id.get(id)
+		if _link_ids.has(id) or (path and path.style == "connective" and
+				(_near_nodes.has(path.start) or _near_nodes.has(path.finish))):
+			_links_dirty = true
 		_missing.erase(id)
 		_floor_paths.erase(id)
 		_ends.erase(id)
@@ -262,6 +271,8 @@ func _update_paths() -> bool:
 	labels.free()
 	symbols.free()
 	_pending.clear()
+	if _links_dirty and not notes_changed:
+		_show_links(_near_nodes, _leaders)
 	_paths._flush()
 	if _highlight and is_visible_in_tree() and $Paths.visible:
 		for id in _highlight_ids:
@@ -325,6 +336,7 @@ func _mask(covered: Dictionary) -> void:
 	_stations.clear()
 	_station_colours.clear()
 	_station_cells.clear()
+	_station_nodes.clear()
 	var points := PackedVector3Array()
 	for i in _leg_ids.size():
 		if not covered.has(_leg_ids[i]):
@@ -334,6 +346,7 @@ func _mask(covered: Dictionary) -> void:
 					var station: String = _labels[end][0]
 					_stations[station] = _leg_points[end]
 					_station_colours[station] = _labels[end][1]
+					_station_nodes[station] = _labels[end][2]
 	# Claim after drawing so every segment of the same shot survives together.
 	for id in _leg_ids:
 		if id >= 0:
@@ -378,3 +391,37 @@ static func _reversed(points: PackedVector3Array, old: PackedVector3Array) -> bo
 		if not points[i].is_equal_approx(old[-1-i]):
 			return false
 	return true
+
+# Only inspect the incidence rings of nearby, unmasked stations. A text
+# Connective is drawn with its visible note even when neither end is surveyed.
+func _clear_links() -> void:
+	_links_dirty = false
+	_near_nodes = {}
+	_leaders = {}
+	_link_ids.clear()
+	$Connectives.mesh = null
+
+func _show_links(nodes: Dictionary, leaders: Dictionary) -> void:
+	if not _links_dirty and nodes == _near_nodes and leaders == _leaders:
+		return
+	_links_dirty = false
+	_near_nodes = nodes
+	_leaders = leaders
+	_link_ids.clear()
+	var ids := leaders.duplicate()
+	for node in nodes:
+		if not _doc._nodes.has(node):
+			continue
+		for index in _doc._nodes[node]._indices():
+			var path: Sketch.OnePath = _doc.paths[index]
+			if path.style == "connective" and not path._label.get("text", ""):
+				ids[path._path_id] = true
+	var points := PackedVector3Array()
+	for id in ids:
+		var path: Sketch.OnePath = _doc._paths_by_id.get(id)
+		if not path or path.style != "connective" or path._symbols or path._frame_xml \
+				or path._area_signal or path._elevation_path or path._elevation_centreline:
+			continue
+		_link_ids[id] = true
+		_stroke(points, path, _doc.heights.has(path.start) and _doc.heights.has(path.finish))
+	$Connectives.mesh = _lines(points, Color("89c954"))

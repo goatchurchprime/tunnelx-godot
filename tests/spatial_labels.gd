@@ -57,7 +57,7 @@ func _run() -> void:
 	var start := Time.get_ticks_usec()
 	for i in 120:
 		camera.position.x += 0.01
-		pool._sync()
+		pool._process(1.0 / 90)
 	print("Moving camera CPU selection and assignment, ", (Time.get_ticks_usec() - start) / 120.0, " us per step")
 	var reused := 0
 	for id in pool._active:
@@ -108,7 +108,7 @@ func _test_stations(view, layer, pool, camera: Camera3D, focus: Vector3) -> void
 	var start := Time.get_ticks_usec()
 	for i in 120:
 		camera.position.x += 0.001
-		pool._sync()
+		pool._process(1.0 / 90)
 	assert(pool._active[id] == label)
 	print(name, " at 5 m, ", pool._active.size(), " labels. Near-camera selection ",
 			(Time.get_ticks_usec() - start) / 120.0, " us per step")
@@ -118,7 +118,13 @@ func _test_stations(view, layer, pool, camera: Camera3D, focus: Vector3) -> void
 	layer.get_node("Centreline").show()
 	pool._sync()
 	assert(pool._active.has(id))
-	camera.position = point + Vector3.UP * 15.1
+	camera.position = point + Vector3.UP * 16
+	pool._sync()
+	assert(pool._active.has(id))
+	camera.position = point + Vector3.UP * 17.1
+	pool._sync()
+	assert(not pool._active.has(id))
+	camera.position = point + Vector3.UP * 16
 	pool._sync()
 	assert(not pool._active.has(id))
 	camera.position = point + Vector3.UP * 5

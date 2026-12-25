@@ -24,7 +24,8 @@ while navigating or hiding layers. Turn Depth off for per-drawing leg colours.
 **Labels** shows sketch text facing the camera at each Connective's start.
 The pooled billboards use the subset label colour from fontcolours. Unmapped
 survey subsets get a consistent hue from their name. Zoom in to reveal smaller
-labels. Below six projected pixels only Area-sized or larger text is eligible.
+labels. Ordinary text enters at 6.5 projected pixels and remains down to 5.5.
+Area-sized and larger text has no minimum projected size.
 Overlaps and the edge of the viewport can still hide a name.
 
 **Symbols** shows the editor's provisional
@@ -48,14 +49,27 @@ The standalone window owns the camera and controls. SpatialView.tscn
 updates annotations with their owning paths. Its
 Labels child shares up to 64 visible Label3Ds across all sketches and
 uses the viewport camera. In perspective views, including VR, visible
-centreline stations within 15 metres can use spare slots. Sketch text gets
+centreline stations enter within 15 metres and leave beyond 17 metres. Sketch text gets
 first choice, then nearer stations. Names use the same subset colour rules as
 sketch labels, independently of the centreline depth ramp. At a junction the
 last displayed leg in drawing order supplies the station colour. The desktop
 orthographic window keeps its pickable **Stations** overlay.
 
-A standalone
-OpenSketch can supply the drawing without an editor. If the symbol directory
+For small head movements the pool checks placement every 120 ms. Larger
+moves, projection changes and layer switches bypass the wait. Existing
+labels can overlap for 250 ms before the next placement check removes a
+losing label. Surface occlusion is independent of pool membership.
+
+In perspective, **Labels** also shows the actual Connectives of nearby
+visible text and plain Connectives incident on nearby survey stations.
+Hiding centrelines removes the station links. The mesh follows the same
+15/17 m range, including bends and interpolated heights. Frame, symbol,
+area-signal and elevation guides are excluded. Run
+`godot --headless --script tests/nearby_labels.gd -- /path/to/fishfacerazor3.xml`
+for the two Claw Crane tracks. Without `--headless` this also captures a
+depth comparison in `user://`.
+
+A standalone OpenSketch can supply the drawing without an editor. If the symbol directory
 is missing the viewer uses built-in text sizes and omits symbol previews.
 Station picking and the measurement overlay belong to the desktop window.
 
@@ -149,3 +163,22 @@ include drawings opened since the observer was opened.
   and hidden paths are excluded. Refresh clears the transient marks.
 - Run `godot --disable-vsync --resolution 1920x900 --script tests/presence.gd -- /path/to/fishfacerazor3.xml`
   for the automated demonstration, timings and screenshots in `user://`.
+
+### Proposed subset colour agreement with TunnelXR
+
+Use the plan's active style and mapping for every renderer. Map each path's
+tags, ignore unknown attributes and use the last recognised attribute, or
+default. For each face intersect the mapped attributes of all boundary
+paths first, preserving the first boundary path's order. Resolve each side
+of a shared edge independently and draw the edge once using its own stroke
+style. Resolve inherited font, stroke and fill colours separately. Keep
+altitude colouring as a separate choice.
+
+The Claw Crane mapping check in `tests/nearby_labels.gd` uses base250 and
+the sibling `../tunnelx/symbols` library from Java TunnelX revision
+`7f1402cb8e515192c1b47a9e96421b1b84d5aa22`. Use that same library revision
+for headset comparisons. Mapping coconutshy from red to blue without
+reopening changes the plan fill from #e5334488 to #5555ff88 and the
+claw_crane.3 station ink from #b50023 to #0033ff. This check covers plan
+fills and spatial names. Spatial faces and strokes still use their existing
+colour rules. The test requires the library.

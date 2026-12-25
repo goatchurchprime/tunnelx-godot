@@ -5,20 +5,33 @@ extends Node3D
 const _LIMIT := 64
 const _EM := 48
 const _STATION_RANGE := 15.0
+const _EXIT_RANGE := 17.0
+const _INTERVAL := 0.12
+const _GRACE := 0.25
+var _clock := 0.0
+var _next_check := 0.0
+var _overlap := {}
 var _slots: Array[Label3D] = []
 var _active := {}
 var _occupied := {}
 var _last_view := []
 var _eligible := 0
 
+func _ready() -> void:
+	visibility_changed.connect(_reset)
+
 func _reset() -> void:
+	for layer in get_parent()._layers:
+		layer._clear_links()
+	_overlap.clear()
 	for label in _slots:
 		label.hide()
 	_active.clear()
 	_occupied.clear()
 	_last_view.clear()
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	_clock += delta
 	_sync()
 
 func _sync() -> void:
@@ -32,8 +45,17 @@ func _sync() -> void:
 	for layer in get_parent()._layers:
 		view.append(layer.visible)
 		view.append(layer.get_node("Centreline").visible)
-	if view == _last_view:
+	# Billboards follow the camera in the renderer. Only reconsider membership
+	# at intervals during head jitter. Large moves and visibility bypass this.
+	if view == _last_view and not _overlap:
 		return
+	if _clock < _next_check and _last_view and view.slice(1) == _last_view.slice(1):
+		var old: Transform3D = _last_view[0]
+		var pose: Transform3D = view[0]
+		if old.origin.distance_squared_to(pose.origin) < 0.04 \
+				and old.basis.get_rotation_quaternion().angle_to(pose.basis.get_rotation_quaternion()) < deg_to_rad(1.5):
+			return
+	_next_check = _clock + _INTERVAL
 	_last_view = view
 	_update(camera, viewport)
 
@@ -44,10 +66,10 @@ func _nearby(layer, eye: Vector3) -> Array:
 	if grid.is_empty():
 		for station in layer._stations:
 			var point: Vector3 = layer._stations[station]
-			var cell := Vector3i((point / _STATION_RANGE).floor())
+			var cell := Vector3i((point / _EXIT_RANGE).floor())
 			grid.get_or_add(cell, {})[station] = null
 	var notes := []
-	var centre := Vector3i((eye / _STATION_RANGE).floor())
+	var centre := Vector3i((eye / _EXIT_RANGE).floor())
 	for x in range(centre.x - 1, centre.x + 2):
 		for y in range(centre.y - 1, centre.y + 2):
 			for z in range(centre.z - 1, centre.z + 2):
@@ -55,7 +77,7 @@ func _nearby(layer, eye: Vector3) -> Array:
 				for station in cell:
 					var point: Vector3 = layer._stations[station]
 					var distance := eye.distance_to(point)
-					if distance > _STATION_RANGE:
+					if distance > _EXIT_RANGE:
 						continue
 					# Measure a name only on first approach. The survey mask
 					# clears these records when legs or their subsets change.
@@ -77,6 +99,8 @@ func _update(camera: Camera3D, viewport: Rect2) -> void:
 	var pixels := camera.get_camera_projection().y.y * viewport.size.y * 0.5
 	var ortho := camera.projection == Camera3D.PROJECTION_ORTHOGONAL
 	var choices := []
+	var nearby := {}
+	var leaders := {}
 	_eligible = 0
 	for layer in get_parent()._layers:
 		if not layer.visible:
@@ -84,7 +108,14 @@ func _update(camera: Camera3D, viewport: Rect2) -> void:
 		var transform3d: Transform3D = layer.global_transform
 		var notes: Array = layer._notes
 		if not ortho and layer.get_node("Centreline").visible:
-			notes = notes + _nearby(layer, layer.to_local(pose.origin))
+			var stations := _nearby(layer, layer.to_local(pose.origin))
+			var nodes := {}
+			for station in stations:
+				var node: int = layer._station_nodes[station.text]
+				if station.distance <= _STATION_RANGE or layer._near_nodes.has(node):
+					nodes[node] = true
+			nearby[layer] = nodes
+			notes = notes + stations
 		for note in notes:
 			var point: Vector3 = transform3d * note.point
 			var depth := (pose.origin - point).dot(pose.basis.z)
@@ -93,25 +124,54 @@ func _update(camera: Camera3D, viewport: Rect2) -> void:
 			var scale := pixels if ortho else pixels / depth
 			var station: bool = note.has("distance")
 			var projected: float = 16.0 if station else note.metres * scale
-			if not station and projected < 6.0 and not note.major:
+			var retained := _active.has(note.id)
+			if station and not retained and note.distance > _STATION_RANGE:
+				continue
+			if not station and projected < (5.5 if retained else 6.5) and not note.major:
 				continue
 			var anchor := camera.unproject_position(point)
-			if not viewport.has_point(anchor):
+			if not viewport.grow(10 if retained else 0).has_point(anchor):
 				continue
 			_eligible += 1
 			var height := clampf(projected, 13.0, 28.0)
 			var extent: Vector2 = note.extent * height
 			var box := Rect2(anchor - extent * note.align, extent)
+			var priority: float = -note.distance if station else projected
+			if retained:
+				priority += minf(0.75, note.distance) if station else projected * 0.1
 			choices.append({"note": note, "box": box, "size": height / (scale * _EM),
-					"priority": -note.distance if station else projected, "position": point})
-	choices.sort_custom(func(a, b): return a.priority > b.priority)
+					"priority": priority, "position": point, "layer": layer, "order": choices.size()})
+	choices.sort_custom(func(a, b): return a.priority > b.priority if a.priority != b.priority else a.order < b.order)
 	_occupied.clear()
+	var boxes: Array[Rect2] = []
 	var chosen := {}
+	var overlap := {}
 	for choice in choices:
 		if chosen.size() == _LIMIT:
 			break
-		if _reserve(_occupied, choice.box, viewport):
-			chosen[choice.note.id] = choice
+		var id = choice.note.id
+		var retained := _active.has(id)
+		var box: Rect2 = choice.box
+		if not viewport.grow(10 if retained else -6).encloses(box):
+			continue
+		if _crowded(boxes, box.grow(0 if retained else 4)):
+			if not retained:
+				continue
+			var since: float = _overlap.get(id, _clock)
+			if _clock - since >= _GRACE:
+				continue
+			overlap[id] = since
+		boxes.append(box)
+		if ortho:
+			_mark(_occupied, box)
+		chosen[id] = choice
+		if not ortho and choice.note.has("path_id"):
+			var limit := _EXIT_RANGE if choice.layer._leaders.has(choice.note.path_id) else _STATION_RANGE
+			if pose.origin.distance_to(choice.position) <= limit:
+				leaders.get_or_add(choice.layer, {})[choice.note.path_id] = true
+	_overlap = overlap
+	for layer in get_parent()._layers:
+		layer._show_links(nearby.get(layer, {}), leaders.get(layer, {}))
 	# Keep assignments stable through pans and rotations. Replacing the text
 	# and font of an existing Label3D would rebuild its glyph geometry.
 	for id in _active.keys():
@@ -148,6 +208,15 @@ func _take(note: Dictionary) -> Label3D:
 	label.show()
 	return label
 
+# At most 64 boxes. Exact tests avoid changing winners when two
+# separated labels happen to straddle a 16-pixel grid boundary.
+func _crowded(boxes: Array[Rect2], rect: Rect2) -> bool:
+	for other in boxes:
+		if rect.intersects(other):
+			return true
+	return false
+
+# Preserve the grid used by the desktop station overlay.
 static func _reserve(occupied: Dictionary, rect: Rect2, viewport: Rect2) -> bool:
 	if not viewport.encloses(rect):
 		return false
@@ -157,7 +226,12 @@ static func _reserve(occupied: Dictionary, rect: Rect2, viewport: Rect2) -> bool
 		for x in range(a.x, b.x + 1):
 			if occupied.has(Vector2i(x, y)):
 				return false
+	_mark(occupied, rect)
+	return true
+
+static func _mark(occupied: Dictionary, rect: Rect2) -> void:
+	var a := Vector2i((rect.position / 16).floor())
+	var b := Vector2i((rect.end / 16).floor())
 	for y in range(a.y, b.y + 1):
 		for x in range(a.x, b.x + 1):
 			occupied[Vector2i(x, y)] = true
-	return true

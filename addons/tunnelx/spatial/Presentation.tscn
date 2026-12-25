@@ -51,3 +51,7 @@ script = ExtResource("marks")
 cast_shadow = 0
 extra_cull_margin = 1.0
 script = ExtResource("marks")
+
+[node name="Connectives" type="MeshInstance3D" parent="."]
+material_override = SubResource("Ink")
+cast_shadow = 0
