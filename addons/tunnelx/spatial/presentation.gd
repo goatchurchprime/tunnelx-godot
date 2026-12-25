@@ -321,6 +321,10 @@ func _annotation(path: Sketch.OnePath, labels, symbols) -> bool:
 	var anchor := path.points[0]
 	var lines := PackedStringArray()
 	for line in item.lines:
+		# A camera-facing, size-clamped billboard cannot represent a plan
+		# scale or north direction. Keep the diagram and its captions together.
+		if line.has("parts"):
+			return false
 		lines.append(line.text)
 	var area: Dictionary = _styles._lookup(path, "labels", "area")
 	var em: float = item.factor * labels._EM

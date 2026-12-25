@@ -107,5 +107,50 @@ func _run() -> void:
 	scene._save_copy("user://new-label.xml")
 	var reloaded := Reader.new().read("user://new-label.xml")
 	assert(reloaded.paths[0]._label.text == "NewLabel")
+	_check_diagrams(scene, labels)
 	print("Write Text, anchors, word boundaries, closing, undo, save and reload passed ", ProjectSettings.globalize_path(output))
 	quit()
+
+# Gruffalo's scale bar and north arrow, as typed in Write Text.
+func _check_diagrams(scene, labels) -> void:
+	var bar := "%1/1%%whiterect%\n;%1/%%blackrect%"
+	bar += "\n;%1/%%whiterect%\n;%1/%%blackrect%".repeat(4)
+	bar += "\n%v1/5%\n%5/1%0m\n;%5/%5m\n;%5/%10m"
+	var label: Dictionary = scene.document.paths[0]._label.duplicate()
+	label.text = bar
+	label.style = "note"
+	scene._edit_label(0, label)
+	var cells: Array = labels._items[0].lines
+	assert(cells.size() == 14)
+	for i in 10:
+		assert(cells[i].x == i * 10 and cells[i].y == 0 and cells[i].width == 10)
+		assert(cells[i].parts.size() == (4 if i % 2 == 0 else 1))
+		for part in cells[i].parts:
+			var centre := Vector2(i * 10 + 5, cells[i].height / 2)
+			assert(Geometry2D.is_point_in_polygon(centre, part) == (i % 2 == 1))
+	assert(cells[10].height == 2)
+	for i in 3:
+		var tick: Dictionary = cells[i + 11]
+		assert(tick.text == str(i * 5) + "m" and tick.x == 50 * i)
+		assert(tick.y == cells[0].height + 2)
+	var arrow := "%t1/1%%v0/%%h0/%\n;%v3/%%t0/%%h2/%%whiterect%"
+	arrow += "\n%t1/%%v0/%%h0/%\n;%v3/%%t0/%%h1/%%blackrect%"
+	label = label.duplicate()
+	label.text = arrow
+	scene._edit_label(0, label)
+	var item: Dictionary = labels._items[0]
+	assert(item.frame.size == Vector2(20, 0) and item.rect.size.is_equal_approx(Vector2(20, 30)))
+	assert(item.lines[1].parts.size() == 3)
+	assert(item.lines[3].parts[0] == PackedVector2Array([Vector2(10,0), Vector2(10,30), Vector2(0,30)]))
+	scene._back()
+	assert(scene.document.paths[0]._label.text == bar)
+	scene._save_copy("user://scale-bar.xml")
+	var copy := Reader.new().read("user://scale-bar.xml")
+	assert(copy.paths[0]._label.text == bar)
+	var state := {"align": 0.0, "den": -1.0}
+	var cell = labels._cell("%center%%f3/2%%h5 /%%v0.5/1%Title", state)
+	assert(cell.text == "Title" and cell.magnify == 1.5 and cell.width == 25 and cell.height == 5)
+	assert(labels._cell(";%2/%next", state).align == 0.5)
+	for literal in ["%1/0%bad", "%v-1/1%", "%unfinished", "%other%", "100%"]:
+		assert(labels._cell(literal, state).text == literal)
+	print("Scale bar, north arrow, font magnification, undo and XML round trip passed")
