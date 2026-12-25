@@ -28,6 +28,7 @@ var _group_index := 0
 var _guide := -1
 const History = preload("../editing/lamport_peer.gd")
 var _history: History
+var _panels_pending := false
 var _source_file := ""
 var _current_file := ""
 var _open_generation := 0
@@ -51,6 +52,11 @@ func _close_menus(opening: MenuButton = null) -> void:
 			button.get_popup().hide()
 
 func _ready() -> void:
+	visibility_changed.connect(func():
+		if _panels_pending and is_visible_in_tree():
+			%Downsketch._clear()
+			_present_history({})
+			_update_title())
 	for button in $Menus.get_children():
 		if button is MenuButton:
 			button.about_to_popup.connect(_close_menus.bind(button))
@@ -442,6 +448,10 @@ func _switch_sketch(row: TreeItem) -> void:
 		%Panels.current_tab = %sketches.get_index()
 	if %sketches._editing:
 		_store_sketch(%sketches._editing.get_metadata(0))
+		# Returning to this sketch builds its panels from the current document.
+		if _panels_pending:
+			%sketches._update(_title, _current_file, not _history._unsaved.is_empty())
+			_clear_panel_changes()
 	%sketches._mark(row)
 	var state: Dictionary = row.get_metadata(0)
 	var returning := state.has("focus")
@@ -546,15 +556,21 @@ func _restore_layout(state: Dictionary) -> void:
 		_reclip_symbols()
 
 func _refresh_document(tail_path: Sketch.OnePath = null) -> void:
-	%Coordinates._reset()
-	%Downsketch._clear()
 	_detail_preview(false)
-	_refresh_preview()
 	_repair_geometry()
 	if not tail_path:
-		%img._index(document)
-		if %Panels.current_tab == 1:
-			_list_images()
+		_refresh_images()
+	_refresh_plan()
+
+func _refresh_images() -> void:
+	%img._index(document)
+	if %Panels.current_tab == 1:
+		_list_images()
+
+func _refresh_plan() -> void:
+	%Coordinates._reset()
+	%Downsketch._clear()
+	_refresh_preview()
 	var rows := maxi(1, ceili(document.paths.size() / 256.0))
 	if not _mask or _mask.get_height() != rows:
 		_tints = null
@@ -682,7 +698,7 @@ func _detail_preview(enabled: bool) -> void:
 		_editor_meshes.clear()
 		world._show_instances(true)
 		world._layers.clear()
-		%Plan.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		%Plan.render_target_update_mode = SubViewport.UPDATE_ALWAYS if is_visible_in_tree() else SubViewport.UPDATE_DISABLED
 	world._detail = enabled
 	var ink: ShaderMaterial = world.get_node("Paths").material_override
 	ink.set_shader_parameter("not_dotted", not enabled and %Display.get_popup().is_item_checked(4))
@@ -1266,9 +1282,10 @@ func _commit_edit(label: String, before: Dictionary) -> void:
 	_history_changed()
 
 func _history_changed() -> void:
-	_update_title()
-	%Downsketch._clear()
-	%TransferMonitor._timeline(_history)
+	if not _panels_pending:
+		_update_title()
+		%Downsketch._clear()
+		%TransferMonitor._timeline(_history)
 	if %Update.get_popup().is_item_checked(5):
 		_verify(true, true, _action_name())
 
@@ -1305,22 +1322,50 @@ func _refresh_history(view: Dictionary) -> void:
 	%SymbolPanel.hide()
 	if %img._active:
 		%img._active = document._paths_by_id.get(%img._active._path_id, %img._active)
+	# Replay has already repaired the graph and notified _settled and
+	# every SpatialView. Keep accumulating the batch flags until shown.
+	if not is_visible_in_tree() and view.is_empty():
+		_selected.clear()
+		_selected_area = -1
+		_panels_pending = true
+	else:
+		_present_history(view)
+	_history_changed()
+
+func _clear_panel_changes() -> void:
+	_panels_pending = false
+	var batch := _history._batch
+	batch._membership_changed.clear()
+	batch._frames_changed = false
+	batch._rebuild = false
+	batch._subsets_changed = false
+
+func _present_history(view: Dictionary) -> void:
 	var batch := _history._batch
 	if batch._rebuild:
 		_selected.clear()
 		_selected_area = -1
 		var fills_changed := not is_same(_areas, document._areas) or batch._subsets_changed
 		_areas = document._areas
-		%subs._names.clear()
-		%subs._build(document)
-		_refresh_document()
+		if batch._subsets_changed:
+			%subs._names.clear()
+			%subs._build(document)
+		if batch._frames_changed:
+			_refresh_images()
+		_refresh_plan()
 		if fills_changed:
-			_refresh_fills()
+			# The area repair already invalidated new and re-heighted faces.
+			# Membership alone leaves the boundary and its two faces intact.
+			for id in batch._membership_changed:
+				var path: Sketch.OnePath = document._paths_by_id.get(id)
+				if path:
+					for face in [path.kaleft, path.karight]:
+						if face:
+							face._colour = null
+			_refresh_fills(true)
 	else:
 		_clear_selection()
-	batch._annotations.clear()
-	batch._rebuild = false
-	batch._subsets_changed = false
+	_clear_panel_changes()
 	for id in view.get("ids", []):
 		if document._paths_by_id.has(id):
 			_selected.append(document._paths_by_id[id]._index)
@@ -1328,9 +1373,9 @@ func _refresh_history(view: Dictionary) -> void:
 		_groups = view.cycle[0]
 		_group_index = view.cycle[1]
 		_guide = view.cycle[2]
-	_publish_selection()
+	if view:
+		_publish_selection()
 	_edit_status()
-	_history_changed()
 
 func _reverse(redo: bool) -> void:
 	_detail_preview(false)

@@ -22,7 +22,7 @@ func _reset() -> void:
 	_last = Vector2.INF
 
 func _process(_delta: float) -> void:
-	if _pixel == Vector2.INF or not owner.document:
+	if _pixel == Vector2.INF or not is_visible_in_tree() or not owner.document:
 		return
 	var point: Vector2 = owner._point(_pixel)
 	if point != _last:

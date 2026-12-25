@@ -18,7 +18,8 @@ var _order := []
 var _node_order := []
 var _origin: PackedFloat64Array
 # Accumulate display invalidation across a single rollback/replay delivery.
-var _annotations := {}
+var _membership_changed := {}
+var _frames_changed := false
 var _rebuild := false
 var _subsets_changed := false
 
@@ -305,6 +306,15 @@ func _apply(batch: Dictionary, forward := true) -> bool:
 	# No graph mutation until all before values and joins have passed.
 	if moved or after.has("origin"):
 		_rebuild = true
+	if after.has("origin"):
+		_frames_changed = true
+	for side in [before, after]:
+		for id in side.order:
+			var record: Dictionary = side.paths[id]
+			if record._area_signal == "frame":
+				_frames_changed = true
+			if record._subsets or record._elevation_centreline or record._frame_xml:
+				_subsets_changed = true
 	for id in after.paths:
 		if moved.has(id):
 			continue
@@ -318,9 +328,13 @@ func _apply(batch: Dictionary, forward := true) -> bool:
 				or old._frame_xml != current._frame_xml:
 			_doc._replace_path(path._index, replacement)
 			_rebuild = true
-		else:
-			_annotations[id] = true
+		if old._area_signal == "frame" or current._area_signal == "frame":
+			_frames_changed = true
 		if old._subsets != current._subsets:
+			_membership_changed[id] = true
+		if old._subsets != current._subsets or old._frame_xml != current._frame_xml \
+				or old._elevation_centreline != current._elevation_centreline \
+				or (current._elevation_centreline and old.source != current.source):
 			_subsets_changed = true
 			_rebuild = true
 	if moved:

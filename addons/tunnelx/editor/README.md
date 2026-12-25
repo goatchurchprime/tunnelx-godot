@@ -19,7 +19,22 @@ is absent. Compiling a Survex survey requires cavern.
 Each drawing under OpenSketches owns its document and undo history. The
 Sketches list can select a source for import independently of the edited
 drawing. The node internals and tree metadata are private to the editor.
-There is no host change notification or shared spatial view contract yet.
+A [SpatialView](../spatial/README.md) can follow those same drawings.
+
+For a hidden multiplayer replica, call `hide()` on the Editor Control itself.
+Disabling only the enclosing SubViewport leaves the nested Plan drawing.
+Keep the editor in the scene tree and processing so Collaboration continues
+receiving edits. Geometry, path meshes, annotations and optional verification
+remain live. The editor defers subset, selection, image and fill refreshes
+after replay until `show()`. Ordinary wall moves reuse the subset tree and
+image index. Area repair flags new or reheighted faces for recolouring,
+and subset edits also invalidate the faces on either side of each changed
+path. Opening or switching sketches still prepares the new sketch's layout.
+A draft still holds incoming edits until it ends.
+
+Run `godot --headless --script tests/hidden_editor.gd -- /path/to/fishfacerazor3.xml`
+from tunnelx-godot to compare the visible and hidden recipients and check
+the plan after reopening.
 
 For a standalone test of embedding, copy `tests/embedded_editor.gd` and
 `tests/network.xml` into a clean Godot 4.7 project with the two addons.
