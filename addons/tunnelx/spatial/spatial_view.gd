@@ -169,6 +169,7 @@ func _materials() -> void:
 			material.set_shader_parameter("span", _span)
 
 func _mask() -> void:
+	$Labels._reset()
 	var covered := {}
 	for layer in _layers:
 		if layer.visible:

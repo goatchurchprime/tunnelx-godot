@@ -47,7 +47,14 @@ refreshing clears the measurement.
 The standalone window owns the camera and controls. SpatialView.tscn
 updates annotations with their owning paths. Its
 Labels child shares up to 64 visible Label3Ds across all sketches and
-uses the viewport camera, including perspective cameras. A standalone
+uses the viewport camera. In perspective views, including VR, visible
+centreline stations within 15 metres can use spare slots. Sketch text gets
+first choice, then nearer stations. Names use the same subset colour rules as
+sketch labels, independently of the centreline depth ramp. At a junction the
+last displayed leg in drawing order supplies the station colour. The desktop
+orthographic window keeps its pickable **Stations** overlay.
+
+A standalone
 OpenSketch can supply the drawing without an editor. If the symbol directory
 is missing the viewer uses built-in text sizes and omits symbol previews.
 Station picking and the measurement overlay belong to the desktop window.

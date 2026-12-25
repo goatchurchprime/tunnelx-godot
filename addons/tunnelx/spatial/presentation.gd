@@ -10,6 +10,8 @@ var _leg_ids := PackedInt32Array()
 # Only real endpoints are survey stations. Bends are rendering vertices.
 var _labels := {}
 var _stations := {}
+var _station_colours := {}
+var _station_cells := {}
 var _notes := []
 var _colour: Color
 var _without_z := 0
@@ -112,16 +114,23 @@ func _survey(matches: Dictionary) -> void:
 	_leg_ids.clear()
 	_labels.clear()
 	_legs.clear()
+	var inks := {}
 	for path in _doc.paths:
 		if path.style != "centreline" or path._elevation_centreline:
 			continue
 		_legs[path._path_id] = true
 		var known := _doc.heights.has(path.start) and _doc.heights.has(path.finish)
+		# A station inherits its visible leg's subset, independently of
+		# the depth ramp. Most legs in a survey share the same subset list.
+		if known and not inks.has(path._subsets):
+			var rule: Dictionary = _styles._lookup(path, "labels", "default")
+			var colour: Color = _styles._colour(rule.get("labelcolour", ""), Color.BLACK)
+			inks[path._subsets] = _ink(path, _styles, colour)
 		if known and path.tail:
-			_labels[_leg_points.size()] = path.tail
+			_labels[_leg_points.size()] = [path.tail, inks[path._subsets]]
 		_stroke(_leg_points, path, known)
 		if known and path.head:
-			_labels[_leg_points.size() - 1] = path.head
+			_labels[_leg_points.size() - 1] = [path.head, inks[path._subsets]]
 		for segment in path.points.size() - 1:
 			_leg_ids.append(matches.get(path._index, -1) if known else -1)
 
@@ -295,13 +304,17 @@ func _annotation(path: Sketch.OnePath, labels, symbols) -> bool:
 
 func _mask(covered: Dictionary) -> void:
 	_stations.clear()
+	_station_colours.clear()
+	_station_cells.clear()
 	var points := PackedVector3Array()
 	for i in _leg_ids.size():
 		if not covered.has(_leg_ids[i]):
 			for end in range(2 * i, 2 * i + 2):
 				points.append(_leg_points[end])
 				if _labels.has(end):
-					_stations[_labels[end]] = _leg_points[end]
+					var station: String = _labels[end][0]
+					_stations[station] = _leg_points[end]
+					_station_colours[station] = _labels[end][1]
 	# Claim after drawing so every segment of the same shot survives together.
 	for id in _leg_ids:
 		if id >= 0:

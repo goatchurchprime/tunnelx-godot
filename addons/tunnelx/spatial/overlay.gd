@@ -61,7 +61,7 @@ func _project() -> void:
 			if not visible_rect.has_point(pixel):
 				continue
 			var cell := Vector2i((pixel / 20.0).floor())
-			_cells.get_or_add(cell, []).append({"name": station, "pixel": pixel,
+			_cells.get_or_add(cell, []).append({"name": station, "pixel": pixel, "colour": layer._station_colours[station],
 				"point": point + layer.position, "depth": offset.dot(axes.z), "source": layer._source._state.title})
 
 func _nearest(pixel: Vector2) -> Dictionary:
@@ -140,13 +140,13 @@ func _station_names() -> void:
 		if not %Measure.button_pressed and _picks and _picks[0].point == station.point:
 			continue
 		draw_circle(at, 2.5, Color.BLACK)
-		draw_circle(at, 1.5, Color("ffe596"))
+		draw_circle(at, 1.5, station.colour)
 		var name_size := font.get_string_size(station.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 12)
 		var rect := Rect2(at + Vector2(5, -name_size.y), name_size)
 		if not _reserve(rect):
 			continue
 		_names.append({"rect": rect, "station": station})
-		_text(font, at + Vector2(5, -3), station.name, 12, Color("ffe596"))
+		_text(font, at + Vector2(5, -3), station.name, 12, station.colour)
 
 func _draw() -> void:
 	if not is_node_ready():

@@ -71,6 +71,7 @@ func _run() -> void:
 			assert(label.global_position.is_equal_approx(layer.to_global(note.point)))
 			assert(label.modulate == note.colour and label.text == note.text and not label.fixed_size)
 	print("Peak ", peak, " visible, ", pool._slots.size(), " slots allocated, ", reused, " retained during pan")
+	_test_stations(view, layer, pool, camera, focus)
 	# A dense synthetic field can exceed the cap even when Fishface does not.
 	var sample: Dictionary = notes[0]
 	notes.clear()
@@ -93,3 +94,56 @@ func _run() -> void:
 	assert(pool._slots.all(func(label): return not label.visible))
 	print("100 eligible synthetic labels capped at 64. Hiding and clearing passed.")
 	quit()
+
+func _test_stations(view, layer, pool, camera: Camera3D, focus: Vector3) -> void:
+	var name := "1623.290.claw_crane.3"
+	var point: Vector3 = layer.to_global(layer._stations[name])
+	var id := str(layer.get_instance_id(), "/", name)
+	camera.position = point + Vector3.UP * 5
+	pool._sync()
+	assert(pool._active.has(id))
+	var label: Label3D = pool._active[id]
+	assert(label.text == name and label.global_position.is_equal_approx(point))
+	assert(label.modulate == layer._station_colours[name])
+	var start := Time.get_ticks_usec()
+	for i in 120:
+		camera.position.x += 0.001
+		pool._sync()
+	assert(pool._active[id] == label)
+	print(name, " at 5 m, ", pool._active.size(), " labels. Near-camera selection ",
+			(Time.get_ticks_usec() - start) / 120.0, " us per step")
+	layer.get_node("Centreline").hide()
+	pool._sync()
+	assert(not pool._active.has(id))
+	layer.get_node("Centreline").show()
+	pool._sync()
+	assert(pool._active.has(id))
+	camera.position = point + Vector3.UP * 15.1
+	pool._sync()
+	assert(not pool._active.has(id))
+	camera.position = point + Vector3.UP * 5
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	pool._sync()
+	assert(not pool._active.has(id))
+	camera.projection = Camera3D.PROJECTION_PERSPECTIVE
+	# A style change at the same camera pose must update existing slots.
+	pool._sync()
+	assert(pool._active.has(id))
+	var styles = layer._styles
+	styles._groups["test"] = {"mapped": {"variables": {}, "labels": {
+			"default": {"labelcolour": "#ff387abc"}}}}
+	styles._active = "test"
+	styles._mapping = {"coconutshy": "mapped"}
+	layer._survey({})
+	view._mask()
+	pool._sync()
+	assert(pool._active[id].modulate.is_equal_approx(Color("387abc")))
+	# Suppress every shot as if another drawing had claimed the survey.
+	layer._leg_ids.fill(0)
+	layer._mask({0: true})
+	pool._reset()
+	pool._sync()
+	assert(not layer._stations and not pool._active.has(id))
+	assert(pool._slots.size() <= 64)
+	camera.position = focus + Vector3.UP * 50
+	print("Station range, reuse, visibility and mapped subset colour passed")

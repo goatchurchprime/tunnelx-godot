@@ -4,6 +4,7 @@ extends Node3D
 # never the saved label size. Avatar nameplates belong to their own scene.
 const _LIMIT := 64
 const _EM := 48
+const _STATION_RANGE := 15.0
 var _slots: Array[Label3D] = []
 var _active := {}
 var _occupied := {}
@@ -30,10 +31,46 @@ func _sync() -> void:
 	var view := [camera.get_camera_transform(), camera.get_camera_projection(), viewport, global_transform]
 	for layer in get_parent()._layers:
 		view.append(layer.visible)
+		view.append(layer.get_node("Centreline").visible)
 	if view == _last_view:
 		return
 	_last_view = view
 	_update(camera, viewport)
+
+# The orthographic desktop window already draws pickable station names.
+# Index visible endpoints on first perspective use after a survey remask.
+func _nearby(layer, eye: Vector3) -> Array:
+	var grid: Dictionary = layer._station_cells
+	if grid.is_empty():
+		for station in layer._stations:
+			var point: Vector3 = layer._stations[station]
+			var cell := Vector3i((point / _STATION_RANGE).floor())
+			grid.get_or_add(cell, {})[station] = null
+	var notes := []
+	var centre := Vector3i((eye / _STATION_RANGE).floor())
+	for x in range(centre.x - 1, centre.x + 2):
+		for y in range(centre.y - 1, centre.y + 2):
+			for z in range(centre.z - 1, centre.z + 2):
+				var cell: Dictionary = grid.get(Vector3i(x, y, z), {})
+				for station in cell:
+					var point: Vector3 = layer._stations[station]
+					var distance := eye.distance_to(point)
+					if distance > _STATION_RANGE:
+						continue
+					# Measure a name only on first approach. The survey mask
+					# clears these records when legs or their subsets change.
+					if not cell[station]:
+						cell[station] = _station_note(layer, station, point)
+					cell[station].distance = distance
+					notes.append(cell[station])
+	return notes
+
+func _station_note(layer, station: String, point: Vector3) -> Dictionary:
+	var font := ThemeDB.fallback_font
+	return {"id": str(layer.get_instance_id(), "/", station),
+			"text": station, "point": point, "font": font,
+			"colour": layer._station_colours[station], "align": Vector2(0.5, 1.1),
+			"extent": font.get_string_size(station, HORIZONTAL_ALIGNMENT_LEFT, -1, _EM) / _EM}
 
 func _update(camera: Camera3D, viewport: Rect2) -> void:
 	var pose := camera.get_camera_transform()
@@ -45,14 +82,18 @@ func _update(camera: Camera3D, viewport: Rect2) -> void:
 		if not layer.visible:
 			continue
 		var transform3d: Transform3D = layer.global_transform
-		for note in layer._notes:
+		var notes: Array = layer._notes
+		if not ortho and layer.get_node("Centreline").visible:
+			notes = notes + _nearby(layer, layer.to_local(pose.origin))
+		for note in notes:
 			var point: Vector3 = transform3d * note.point
 			var depth := (pose.origin - point).dot(pose.basis.z)
 			if depth < camera.near or depth > camera.far:
 				continue
 			var scale := pixels if ortho else pixels / depth
-			var projected: float = note.metres * scale
-			if projected < 6.0 and not note.major:
+			var station: bool = note.has("distance")
+			var projected: float = 16.0 if station else note.metres * scale
+			if not station and projected < 6.0 and not note.major:
 				continue
 			var anchor := camera.unproject_position(point)
 			if not viewport.has_point(anchor):
@@ -62,7 +103,7 @@ func _update(camera: Camera3D, viewport: Rect2) -> void:
 			var extent: Vector2 = note.extent * height
 			var box := Rect2(anchor - extent * note.align, extent)
 			choices.append({"note": note, "box": box, "size": height / (scale * _EM),
-					"priority": projected, "position": point})
+					"priority": -note.distance if station else projected, "position": point})
 	choices.sort_custom(func(a, b): return a.priority > b.priority)
 	_occupied.clear()
 	var chosen := {}
@@ -82,8 +123,9 @@ func _update(camera: Camera3D, viewport: Rect2) -> void:
 		var label: Label3D = _active.get(id)
 		if not label:
 			label = _take(choice.note)
-			label.global_position = choice.position
 			_active[id] = label
+		if label.global_position != choice.position:
+			label.global_position = choice.position
 		# Changing pixel_size rebuilds glyph geometry. Ignore tiny changes
 		# from head motion, keeping the visual error below one pixel.
 		if absf(label.pixel_size - choice.size) > choice.size * 0.025:
