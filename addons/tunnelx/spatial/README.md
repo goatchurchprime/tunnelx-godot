@@ -24,8 +24,9 @@ views. In perspective they follow a plane 60 cm below the viewer's eyes.
 The committed stroke uses the drawing's normal node heights. These previews
 are local to the viewing camera and do not change the drawing or the pose.
 
-**Depth** colours the centreline by elevation using the same ramp as the
-passage surfaces. The key includes the drawing's vertical offset, in metres.
+**By Subset** switches passage surfaces from height to the subset colours
+chosen in **Sketches**. This choice is local. **Depth** independently colours
+the centreline by elevation using the height ramp. The key includes the drawing's vertical offset, in metres.
 The range covers all layers, follows changes to height extremes and stays fixed
 while navigating or hiding layers. Turn Depth off for per-drawing leg colours.
 
@@ -38,7 +39,7 @@ Overlaps and the edge of the viewport can still hide a name.
 
 **Symbols** shows the editor's provisional
 symbol outlines at the Connective height using the selected symbol library.
-Refresh after editing text, symbols or styles. The spatial window does not
+Refresh after replacing the external style library. The spatial window does not
 run the full symbol layout.
 
 **Stations** shows named survey endpoints. Hover or click a dot or name to
@@ -197,9 +198,9 @@ include drawings opened since the observer was opened.
 - Run `godot --disable-vsync --resolution 1920x900 --script tests/presence.gd -- /path/to/fishfacerazor3.xml`
   for the automated demonstration, timings and screenshots in `user://`.
 
-### Proposed subset colour agreement with TunnelXR
+### Subset colours in 3D
 
-Use the plan's active style and mapping for every renderer. Map each path's
+Use each sketch's style and mapping even while another sketch is active. Map each path's
 tags, ignore unknown attributes and use the last recognised attribute, or
 default. For each face intersect the mapped attributes of all boundary
 paths first, preserving the first boundary path's order. Resolve each side
@@ -213,5 +214,8 @@ the sibling `../tunnelx/symbols` library from Java TunnelX revision
 for headset comparisons. Mapping coconutshy from red to blue without
 reopening changes the plan fill from #e5334488 to #5555ff88 and the
 claw_crane.3 station ink from #b50023 to #0033ff. This check covers plan
-fills and spatial names. Spatial faces and strokes still use their existing
-colour rules. The test requires the library.
+fills and spatial names. Spatial faces carry the mapped colour in their mesh vertices.
+The standalone shader uses its RGB with slope lighting in **By Subset**.
+Hosts replacing the shader must opt in to that vertex colour themselves.
+Run `godot --headless --script tests/sketch_colours.gd` with the Expo drawings
+and sibling symbols library to check the two sketches in ThreeEditors.

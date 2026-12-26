@@ -1,21 +1,136 @@
 extends VBoxContainer
 
+const Scan = preload("../editing/scan.gd")
+const Subsets = preload("subsets.gd")
 const OpenSketch = preload("open_sketch.gd")
 
 # MainBox selection is independent of the sketch in the editor. The selected
 # row holds the source drawing even when it has unsaved changes.
 @onready var _list: Tree = $List
 var _editing: TreeItem
+var _master: Node
+var _chosen := false
+var _by_subset := false
 
 func _ready() -> void:
 	_list.create_item()
 	_list.set_column_expand(1, false)
 	_list.set_column_custom_minimum_width(1, 60)
 	_list.item_activated.connect(_activate_selected)
+	_list.column_titles_visible = true
+	for i in 4:
+		_list.set_column_title(i, ["Sketch", "", "Show", "Master"][i])
+		if i >= 2:
+			_list.set_column_expand(i, false)
+			_list.set_column_custom_minimum_width(i, 48 if i == 2 else 57)
+	_list.item_edited.connect(_toggle)
+	_list.item_selected.connect(_options)
+	$Style.item_selected.connect(func(i): _choose("style", $Style.get_item_metadata(i)))
+	$Mapping.item_selected.connect(func(i): _choose("frame", $Mapping.get_item_metadata(i)))
+
+func _toggle() -> void:
+	var row := _list.get_edited()
+	var col := _list.get_edited_column()
+	var state: Dictionary = row.get_metadata(0)
+	if col == 2:
+		state.shown = row.is_checked(col)
+	elif col == 3:
+		_choose_master(state.source_node if row.is_checked(col) else null)
+
+func _show_source(source: Node, shown: bool) -> void:
+	source._state.shown = shown
+	for row in _list.get_root().get_children():
+		if row.get_metadata(0).source_node == source:
+			row.set_checked(2, shown)
+			break
+
+func _choose_master(source: Node) -> void:
+	_set_master(source)
+	owner.get_node("Collaboration")._publish_setting(source, "master", true)
+
+func _set_master(source: Node, explicit := true) -> void:
+	_chosen = explicit
+	_master = source
+	for row in _list.get_root().get_children():
+		row.set_checked(3, row.get_metadata(0).source_node == source)
+
+func _choose(field: String, value) -> void:
+	var state: Dictionary = _list.get_selected().get_metadata(0)
+	_apply(state, field, value)
+	owner.get_node("Collaboration")._publish_setting(state.source_node, field, value)
+
+func _apply(state: Dictionary, field: String, value) -> void:
+	if state[field] == value:
+		return
+	state[field] = value
+	_resolve(state)
+
+func _resolve(state: Dictionary) -> void:
+	var frames: Dictionary = state.frames
+	var id: int = state.frame
+	if not id and frames:
+		id = frames.keys()[0]
+	state.mapping = frames.get(id, {})
+	state.appearance += 1
+	state.erase("layout")
+	if _editing and _editing.get_metadata(0).doc == state.doc:
+		owner._apply_appearance(state)
+	_options()
+
+func _index_frames(state: Dictionary) -> void:
+	var frames := {}
+	for path in state.doc.paths:
+		if path._area_signal != "frame" or not "<subsetattr" in path._frame_xml:
+			continue
+		var scan := Scan.new()
+		scan._read(state.doc, path)
+		if scan._name.is_empty():
+			var mapping := Subsets._mappings(path._frame_xml)
+			if mapping:
+				frames[path._path_id] = mapping
+	if state.frames != frames or state.frames.keys() != frames.keys():
+		state.frames = frames
+		_resolve(state)
+
+func _changed(ids: PackedInt64Array, _removed, _faces, _origin, sketch: Node) -> void:
+	var state: Dictionary = sketch._state
+	for id in ids:
+		var path = state.doc._paths_by_id.get(id)
+		if id in state.frames or (path and path._area_signal == "frame"):
+			_index_frames(state)
+			return
+
+func _options() -> void:
+	var row := _list.get_selected()
+	if not row:
+		return
+	var state: Dictionary = row.get_metadata(0)
+	var styles = %PlanSymbols._styles
+	$Style.clear()
+	for style in styles._choices:
+		$Style.add_item("Subset style: " + style)
+		$Style.set_item_metadata($Style.item_count - 1, style)
+	$Style.select(styles._choices.find(state.style))
+	$Mapping.clear()
+	var frames: Dictionary = state.frames
+	var count: int = frames.values()[0].size() if frames else 0
+	$Mapping.add_item("Subset colours: Automatic (%d)" % count)
+	$Mapping.set_item_metadata(0, 0)
+	$Mapping.add_item("Subset colours: None")
+	$Mapping.set_item_metadata(1, -1)
+	for id in frames:
+		$Mapping.add_item("Frame #%d (%d mappings)" % [id, frames[id].size()])
+		$Mapping.set_item_metadata($Mapping.item_count - 1, id)
+	if state.frame > 0 and not frames.has(state.frame):
+		$Mapping.add_item("Missing frame #%d" % state.frame)
+		$Mapping.set_item_metadata($Mapping.item_count - 1, state.frame)
+	for i in $Mapping.item_count:
+		if $Mapping.get_item_metadata(i) == state.frame:
+			$Mapping.select(i)
 
 func _activate_selected() -> void:
 	var row := _list.get_selected()
-	if row and row != _editing:
+	if row and row != _editing and _list.get_selected_column() < 2:
 		owner._switch_sketch(row)
 
 func _add(doc, title: String) -> TreeItem:
@@ -23,7 +138,20 @@ func _add(doc, title: String) -> TreeItem:
 	sketch.name = "Sketch"
 	%OpenSketches.add_child(sketch, true)
 	var row := _list.create_item(_list.get_root())
-	row.set_metadata(0, sketch._state)
+	var state := sketch._state
+	state.merge({"source_node": sketch, "style": "base250", "frame": 0, "frames": {},
+			"mapping": {}, "shown": true, "appearance": 0})
+	row.set_metadata(0, state)
+	for col in [2, 3]:
+		row.set_cell_mode(col, TreeItem.CELL_MODE_CHECK)
+		row.set_editable(col, true)
+	row.set_checked(2, true)
+	row.set_tooltip_text(2, "Show in my 3D view")
+	row.set_tooltip_text(3, "Shared master centreline")
+	if not _chosen and title == "1623-sketch.xml":
+		_set_master(sketch, false)
+	_index_frames(state)
+	doc.geometry_committed.connect(_changed.bind(sketch))
 	return row
 
 func _mark(row: TreeItem) -> void:
@@ -32,6 +160,7 @@ func _mark(row: TreeItem) -> void:
 	_editing = row
 	row.set_text(1, "Editing")
 	row.select(0)
+	_options()
 	_list.ensure_cursor_is_visible()
 
 func _update(title: String, file: String, changed: bool) -> void:

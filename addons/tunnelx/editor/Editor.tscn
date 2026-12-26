@@ -912,9 +912,21 @@ autowrap_mode = 2
 [node name="List" type="Tree" parent="Workspace/SidePanel/Panels/sketches"]
 layout_mode = 2
 size_flags_vertical = 3
-columns = 2
+columns = 4
 hide_root = true
 select_mode = 1
+
+[node name="Style" type="OptionButton" parent="Workspace/SidePanel/Panels/sketches"]
+layout_mode = 2
+fit_to_longest_item = false
+clip_text = true
+tooltip_text = "Subset style for the selected sketch"
+
+[node name="Mapping" type="OptionButton" parent="Workspace/SidePanel/Panels/sketches"]
+layout_mode = 2
+fit_to_longest_item = false
+clip_text = true
+tooltip_text = "Subset colours from a sketch frame. Automatic uses the first mapping."
 
 [node name="files" parent="Workspace/SidePanel/Panels" instance=ExtResource("20")]
 unique_name_in_owner = true

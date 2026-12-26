@@ -70,6 +70,12 @@ layout_mode = 2
 button_pressed = true
 text = "Areas"
 
+[node name="BySubset" type="CheckButton" parent="Layout/Display"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "By Subset"
+tooltip_text = "Colour areas by each sketch’s subset style instead of altitude"
+
 [node name="Depth" type="CheckButton" parent="Layout/Display"]
 unique_name_in_owner = true
 layout_mode = 2

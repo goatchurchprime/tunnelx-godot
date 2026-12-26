@@ -34,6 +34,10 @@ var _active: Drawing
 var _loading := false
 var _worker := Thread.new()
 var _mirrors: Array[Drawing] = []
+# Presentation choices have no drawing-order dependencies. Keep just the
+# latest Lamport write per field, including offers still waiting for XML.
+var _settings := {}
+var _setting_clock := 0
 
 func _exit_tree() -> void:
 	if _worker.is_started():
@@ -97,6 +101,8 @@ func peer_connected(slot: int) -> void:
 			offer.events = drawing.released
 			sketches.append(offer)
 	send_message.emit(slot, var_to_bytes({"kind": "catalogue", "sketches": sketches}))
+	for setting in _settings.values():
+		send_message.emit(slot, var_to_bytes(setting))
 	_options()
 
 ## Stop sending. Existing sketches retain their history. No reconnect recovery.
@@ -125,8 +131,61 @@ func receive_message(sender: int, bytes: PackedByteArray) -> void:
 		"open":
 			if message.key & 255 == sender:
 				_offer(sender, message)
+		"presentation":
+			_setting(message)
 		"edit":
 			_queue(_route(message.key), sender, message.event)
+
+func _publish_setting(source: Node, field: String, value) -> void:
+	if not _slot:
+		return
+	var drawing: Drawing = source._state.get("collaboration") if source else null
+	if source and not drawing:
+		return
+	_setting_clock += 1
+	var message := {"kind": "presentation", "key": drawing.key if drawing else 0,
+			"id": (_setting_clock << 8) | _slot, "field": field, "value": value}
+	_setting(message)
+	_broadcast(message)
+
+func _setting(message: Dictionary) -> void:
+	var field = message.get("field")
+	var key = message.get("key")
+	var id = message.get("id")
+	var value = message.get("value")
+	if not key is int or key < 0 or not id is int or id <= 0 or not (id & 255):
+		return
+	match field:
+		"style":
+			if not key or not value is String:
+				return
+		"frame":
+			if not key or not value is int or value < -1:
+				return
+		"master":
+			if not value is bool or not value:
+				return
+		_:
+			return
+	var register: String = "master" if field == "master" else "%d/%s" % [key, field]
+	_setting_clock = maxi(_setting_clock, id >> 8)
+	if _settings.has(register) and _settings[register].id >= id:
+		return
+	_settings[register] = message
+	_apply_setting(message)
+
+func _apply_setting(message: Dictionary) -> void:
+	if not message.key:
+		%sketches._set_master(null)
+		return
+	for source in %OpenSketches.get_children():
+		var drawing: Drawing = source._state.get("collaboration")
+		if drawing and drawing.key == message.key:
+			if message.field == "master":
+				%sketches._set_master(source)
+			else:
+				%sketches._apply(source._state, message.field, message.value)
+			return
 
 func _route(key: int) -> Drawing:
 	# A third participant can edit a sketch before its opener's announcement
@@ -292,6 +351,9 @@ func _bind(drawing: Drawing, peer: Peer, state: Dictionary) -> void:
 	drawing.peer = peer
 	state.collaboration = drawing
 	state.history = peer
+	for message in _settings.values():
+		if message.key == drawing.key:
+			_apply_setting(message)
 
 func _activate(state: Dictionary) -> void:
 	if not _slot:

@@ -247,7 +247,7 @@ func _construct(sources: Array, master: Node, hidden: Dictionary) -> void:
 				styles._load_directory(library_path)
 		var active: bool = plan != null and source._state.doc == editor.document
 		styles._active = plan._styles._active if active else source._state.get("style", "base250")
-		styles._mapping = plan._styles._mapping if active else source._state.get("mapping", {})
+		styles._mapping = source._state.get("mapping", plan._styles._mapping if active else {})
 		var doc: Sketch = source._state.doc
 		var offset := _offset(doc)
 		var matches := _matches(source, base, ends)
@@ -343,6 +343,10 @@ func _process(_delta: float) -> void:
 			range_changed = true
 			rematch = true
 			continue
+		if layer._appearance != layer._source._state.get("appearance", 0):
+			layer._restyle()
+			rematch = true
+			annotations = true
 		layer._surfaces._sync_material()
 		layer._paths._sync_material()
 		layer._symbols._sync_material()

@@ -7,7 +7,7 @@ var _master: Node
 var _sources: Node
 var _preset := []
 var _distance := 1000.0
-var _chosen := false
+var _sketches
 var _local_layer: Node
 var _local_sample := {}
 var _revision := 0
@@ -41,6 +41,21 @@ func _plan_pointer() -> void:
 func _process(_delta: float) -> void:
 	if visible and is_instance_valid(_sources):
 		_plan_pointer()
+		var master: Node = _sketches._master
+		if master and (master._state.doc.paths.is_empty() or (_preset and master._state.doc not in _preset)):
+			master = null
+		if master != _master:
+			_refresh()
+		var changed := false
+		for row in %Layers.get_root().get_children():
+			var layer = row.get_metadata(0)
+			if is_instance_valid(layer) and layer.visible != layer._source._state.shown:
+				layer.visible = layer._source._state.shown
+				row.set_checked(0, layer.visible)
+				changed = true
+		if changed:
+			%SpatialView._mask()
+			_show_layers()
 	if _revision == %SpatialView._revision or not %Layers.get_root():
 		return
 	_revision = %SpatialView._revision
@@ -66,6 +81,9 @@ func _ready() -> void:
 		_pose())
 	%Areas.toggled.connect(_show_layers.unbind(1))
 	%Lines.toggled.connect(_show_layers.unbind(1))
+	%BySubset.toggled.connect(func(enabled):
+		_sketches._by_subset = enabled
+		_show_layers())
 	%Depth.toggled.connect(_show_layers.unbind(1))
 	%Labels.toggled.connect(func(enabled):
 		%SpatialView.get_node("Labels").visible = enabled
@@ -90,15 +108,13 @@ func _ready() -> void:
 		if row:
 			_fit(row.get_metadata(0)._bounds))
 	%Master.item_selected.connect(func(index):
-		_master = %Master.get_item_metadata(index)
-		_chosen = true
+		_sketches._choose_master(%Master.get_item_metadata(index))
 		_refresh())
 
 func _open(sources: Node, preset: Array) -> void:
 	_preset = preset
-	if preset:
-		_chosen = false
-		_master = null
+	_sketches = sources.get_parent().get_node("%sketches")
+	%BySubset.set_pressed_no_signal(_sketches._by_subset)
 	_sources = sources
 	show()
 	grab_focus()
@@ -119,15 +135,20 @@ func _refresh() -> void:
 		sources.append(source)
 		%Master.add_item(source._state.title)
 		%Master.set_item_metadata(sources.size(), source)
-		if not _chosen and source._state.title == "1623-sketch.xml":
-			_master = source
+	_master = _sketches._master
 	if _master not in sources:
 		_master = null
 	%Master.select(sources.find(_master) + 1)
 	var previous: PackedFloat64Array = %SpatialView._origin
 	%SpatialView._rebuild(sources, _master)
+	var remask := false
 	for layer in %SpatialView._layers:
 		layer.get_node("Symbols").visible = %Symbols.button_pressed
+		if layer.visible != layer._source._state.shown:
+			layer.visible = layer._source._state.shown
+			remask = true
+	if remask:
+		%SpatialView._mask()
 	var origin: PackedFloat64Array = %SpatialView._origin
 	if previous.size() == 3 and origin.size() == 3:
 		_centre += Vector3(previous[0] - origin[0], previous[2] - origin[2], origin[1] - previous[1])
@@ -154,7 +175,9 @@ func _refresh() -> void:
 
 func _toggle() -> void:
 	var row: TreeItem = %Layers.get_edited()
-	row.get_metadata(0).visible = row.is_checked(0)
+	var layer = row.get_metadata(0)
+	layer.visible = row.is_checked(0)
+	_sketches._show_source(layer._source, layer.visible)
 	%SpatialView._mask()
 	_show_layers()
 	_pose()
@@ -166,6 +189,7 @@ func _show_layers() -> void:
 		layer.get_node("Centreline").visible = %Lines.button_pressed
 		layer.get_node("Centreline").material_override.set_shader_parameter("by_depth", %Depth.button_pressed)
 		layer.get_node("Areas").visible = %Areas.button_pressed
+		layer.get_node("Areas").material_override.set_shader_parameter("by_depth", not %BySubset.button_pressed)
 		row.set_text(1, "%d / %d segments" % [layer._drawn, layer._leg_ids.size()] if layer.visible and %Lines.button_pressed else "—")
 
 func _fit(bounds: AABB) -> void:

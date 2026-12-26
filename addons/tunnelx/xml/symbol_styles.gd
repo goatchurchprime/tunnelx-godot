@@ -133,6 +133,22 @@ func _attributes(path) -> Array:
 			result.append(key)
 	return result
 
+# An area inherits the last style common to every boundary path.
+# Compare after mapping: distinct survey tags can resolve to the same ink.
+func _area_key(face, paths: Array) -> String:
+	var shared := []
+	for i in face.boundary.size():
+		var attrs := _attributes(paths[absi(face.boundary[i]) - 1])
+		if i == 0:
+			shared = attrs
+		else:
+			for j in range(shared.size() - 1, -1, -1):
+				if shared[j] not in attrs:
+					shared.remove_at(j)
+		if not shared:
+			break
+	return shared.back() if shared else "default"
+
 func _area_colour(key: String, field := "area") -> Color:
 	var group: Dictionary = _groups.get(_active, {})
 	var seen := {}

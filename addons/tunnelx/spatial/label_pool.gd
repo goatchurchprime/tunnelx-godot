@@ -43,6 +43,8 @@ func _sync() -> void:
 	if not camera:
 		return
 	var viewport := get_viewport().get_visible_rect()
+	if minf(viewport.size.x, viewport.size.y) <= 12.0:
+		return # The spatial window has not laid out its six-pixel margins yet.
 	var view := [camera.get_camera_transform(), camera.get_camera_projection(), viewport, global_transform]
 	for layer in get_parent()._layers:
 		view.append(layer.visible)

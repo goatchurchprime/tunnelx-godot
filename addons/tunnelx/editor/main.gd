@@ -31,6 +31,7 @@ const History = preload("../editing/lamport_peer.gd")
 var _history: History
 var _panels_pending := false
 var _plan_pending := false
+var _appearance_pending := false
 var _source_file := ""
 var _current_file := ""
 var _open_generation := 0
@@ -68,7 +69,9 @@ func _ready() -> void:
 		elif _panels_pending and is_visible_in_tree():
 			%Downsketch._clear()
 			_present_history({})
-			_update_title())
+			_update_title()
+		if _appearance_pending and is_visible_in_tree():
+			_apply_appearance(%sketches._editing.get_metadata(0)))
 	for button in $Menus.get_children():
 		if button is MenuButton:
 			button.about_to_popup.connect(_close_menus.bind(button))
@@ -437,9 +440,7 @@ func _store_sketch(state: Dictionary) -> void:
 	state.flatness = world._tolerance
 	state.directory = %img._directory
 	state.scan = %img._active
-	state.style = %PlanSymbols._styles._active
 	state.subsets = %subs._direct.duplicate()
-	state.mapping = %subs._mapping.duplicate()
 	if _plan_pending:
 		return # The installed meshes and symbol placements belong to another sketch.
 	state.colour = _area_colour
@@ -534,6 +535,7 @@ func _open_layout(state: Dictionary) -> void:
 		%ConnectiveVisible.button_pressed = true
 
 func _restore_subsets(state: Dictionary) -> void:
+	_appearance_pending = false
 	var styles = %PlanSymbols._styles
 	if state.get("style", "") in styles._choices and styles._active != state.style:
 		styles._active = state.style
@@ -541,7 +543,7 @@ func _restore_subsets(state: Dictionary) -> void:
 		_rebuild_palette()
 	%subs._setup(document, styles)
 	if state.get("subsets") or state.get("mapping"):
-		%subs._direct = state.subsets.duplicate()
+		%subs._direct = state.get("subsets", PackedStringArray()).duplicate()
 		%subs._mapping = state.mapping.duplicate()
 		styles._mapping = %subs._mapping
 		%subs._build(document)
@@ -1527,7 +1529,9 @@ func _rebuild_palette() -> void:
 
 func _symbol_library(directory: String) -> void:
 	%SymbolPanel._library(%PlanSymbols, directory)
-	%subs._setup(document, %PlanSymbols._styles)
+	var state: Dictionary = %sketches._editing.get_metadata(0)
+	_restore_subsets(state)
+	%sketches._options()
 	_refresh_style()
 	_show_symbols()
 
@@ -1877,7 +1881,6 @@ func _frame_transfer(copy: bool) -> void:
 		return
 	if copy:
 		panel._copied = text
-		_use_mapping(%subs._mappings(text))
 	_set_signal("frame", parsed.z, text)
 	panel._open(panel._id, panel._path)
 	if %img._frames.has(panel._path):
@@ -1933,23 +1936,8 @@ func _image_commands() -> void:
 	%Action.get_popup().set_item_disabled(7, %ShiftGround.disabled)
 	%Action.get_popup().set_item_disabled(8, %AddImage.disabled)
 
-func _use_mapping(mapping: Dictionary) -> void:
-	if %subs._mapping == mapping:
-		return
-	%subs._mapping = mapping
-	%PlanSymbols._styles._mapping = mapping
-	%subs._build(document)
-	_refresh_style()
-
 func _select_image(path: Sketch.OnePath) -> void:
 	_detail_preview(false)
-	if path in %img._colour_frames:
-		_commit_subtype()
-		_clear_selection()
-		_use_mapping(%img._colour_frames[path])
-		_selected.append(document.paths.find(path))
-		_publish_selection()
-		return
 	await %img._display(path)
 	if path != %img._active:
 		return
@@ -2016,9 +2004,22 @@ func _change_subset_style(index: int, from_symbols := false) -> void:
 	if not from_symbols:
 		_clear_selection()
 	var styles = %PlanSymbols._styles
-	styles._active = styles._choices[index]
-	%SubsetStyle.select(index)
-	%SymbolPanel._group.select(index)
+	var state: Dictionary = %sketches._editing.get_metadata(0)
+	%sketches._apply(state, "style", styles._choices[index])
+	$Collaboration._publish_setting(state.source_node, "style", state.style)
+
+func _apply_appearance(state: Dictionary) -> void:
+	var styles = %PlanSymbols._styles
+	var index: int = styles._choices.find(state.style)
+	if index >= 0:
+		styles._active = state.style
+		%SubsetStyle.select(index)
+		%SymbolPanel._group.select(index)
+	%subs._mapping = state.mapping.duplicate()
+	styles._mapping = %subs._mapping
+	_appearance_pending = not is_visible_in_tree()
+	if _appearance_pending:
+		return
 	%subs._build(document)
 	_refresh_style()
 

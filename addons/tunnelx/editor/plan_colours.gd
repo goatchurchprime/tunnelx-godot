@@ -84,7 +84,6 @@ static func _links(doc: Sketch) -> Dictionary:
 
 func _face(face: Sketch.OneArea, paths: Array, mode: int, panel) -> void:
 	var styles = panel._styles
-	var shared := []
 	var tags := PackedStringArray()
 	var total := 0.0
 	var count := 0
@@ -95,14 +94,9 @@ func _face(face: Sketch.OneArea, paths: Array, mode: int, panel) -> void:
 			break
 	for i in face.boundary.size():
 		var path: Sketch.OnePath = paths[absi(face.boundary[i]) - 1]
-		var attrs: Array = styles._attributes(path)
 		if i == 0:
-			shared = attrs
 			tags = path._subsets.duplicate()
 		else:
-			for j in range(shared.size() - 1, -1, -1):
-				if shared[j] not in attrs:
-					shared.remove_at(j)
 			for j in range(tags.size() - 1, -1, -1):
 				if tags[j] not in path._subsets:
 					tags.remove_at(j)
@@ -111,7 +105,7 @@ func _face(face: Sketch.OneArea, paths: Array, mode: int, panel) -> void:
 			total += _values[node]
 			count += 1
 	face.subsets = tags
-	var key: String = shared.back() if shared else "default"
+	var key: String = styles._area_key(face, paths)
 	face._colour = styles._area_colour(key)
 	face._mask_colour = styles._area_colour(key, "mask")
 	face._fraction = _height(face.z) if mode == 1 else (total / count if count else 0.0)

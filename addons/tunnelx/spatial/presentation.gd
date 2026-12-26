@@ -69,6 +69,7 @@ var _surfaces: Groups
 var _symbols: Groups
 var _doc: Sketch
 var _styles
+var _appearance := 0
 var _floor_z: float
 var _missing := {}
 var _floor_paths := {}
@@ -90,6 +91,7 @@ func _build(source: Node, offset: Vector3, matches: Dictionary, colour: Color, f
 	_colour = colour
 	_doc = source._state.doc
 	_styles = styles
+	_appearance = source._state.get("appearance", 0)
 	_floor_z = fallback_z
 	_levels = _doc.heights.duplicate()
 	_paths = Groups.new($Paths, 128)
@@ -145,7 +147,7 @@ func _build(source: Node, offset: Vector3, matches: Dictionary, colour: Color, f
 			if not await _budget._next_frame():
 				return
 		if face.effect == 0:
-			_surfaces._put(face.get_instance_id(), surfaces[index], AreaFill._subset_colour(face.subsets))
+			_surfaces._put(face.get_instance_id(), surfaces[index], _tint(face))
 			index += 1
 		if not _budget and not _doc._areas_ready:
 			face.free()
@@ -157,6 +159,11 @@ func _queue_changes(paths: PackedInt64Array, removed: PackedInt64Array,
 		changed: PackedInt64Array, moved: bool) -> void:
 	for id in paths:
 		_pending[id] = true
+		var path: Sketch.OnePath = _doc._paths_by_id.get(id)
+		if path:
+			for face in [path.kaleft, path.karight]:
+				if face:
+					_recolour(face)
 		if _highlight and is_visible_in_tree() and $Paths.visible:
 			_highlight_ids[id] = true
 	for id in removed:
@@ -234,9 +241,33 @@ static func _triangulate(contour: PackedVector3Array) -> PackedVector3Array:
 		points[i] *= 0.1
 	return points
 
+func _tint(face: Sketch.OneArea) -> Color:
+	return _styles._area_colour(_styles._area_key(face, _doc.paths))
+
+func _recolour(face: Sketch.OneArea) -> void:
+	var id := face.get_instance_id()
+	var group = _surfaces._by_id.get(id)
+	if group:
+		var tint := _tint(face)
+		if group.parts[id].colour != tint:
+			group.parts[id].colour = tint
+			_surfaces._dirty[group] = true
+
+# Reuse the contours and normals. Only annotations need fresh layout.
+func _restyle() -> void:
+	var state: Dictionary = _source._state
+	_appearance = state.appearance
+	_styles._active = state.style
+	_styles._mapping = state.mapping
+	for face in _doc._areas:
+		_recolour(face)
+	for path in _doc.paths:
+		if path._symbols or path._label:
+			_pending[path._path_id] = true
+
 func _surface(face: Sketch.OneArea) -> void:
 	if face.effect == 0:
-		_surfaces._put(face.get_instance_id(), _triangulate(_surface_contour(face)), AreaFill._subset_colour(face.subsets))
+		_surfaces._put(face.get_instance_id(), _triangulate(_surface_contour(face)), _tint(face))
 
 func _set_floor(z: float) -> void:
 	if z == _floor_z:

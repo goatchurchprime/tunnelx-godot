@@ -14,7 +14,6 @@ var _loaded := false
 var _texture: ImageTexture
 var _size := Vector2.ZERO
 var _frames := {}
-var _colour_frames := {}
 @onready var _page: MeshInstance3D = %Scan
 @onready var _images: OptionButton = %Images
 
@@ -28,20 +27,16 @@ func _reset(directory: String) -> void:
 	_page.material_override.set_shader_parameter("scan", null)
 	_page.hide()
 	_frames.clear()
-	_colour_frames.clear()
 	_images.clear()
 	$Filename.text = ""
 
 func _index(doc: Sketch) -> void:
 	_frames.clear()
-	_colour_frames.clear()
 	for path in doc.paths:
 		if path._area_signal == "frame":
 			var scan := Scan.new()
 			if scan._read(doc, path):
 				_frames[path] = scan
-			elif scan._name.is_empty() and "<subsetattr" in path._frame_xml:
-				_colour_frames[path] = %subs._mappings(path._frame_xml)
 	if _active:
 		_display(_active)
 
@@ -49,9 +44,6 @@ func _list(view: Rect2) -> void:
 	_images.clear()
 	var selected := -1
 	var names := {}
-	for path in _colour_frames:
-		_images.add_item("Subset colours %d" % _colour_frames[path].size())
-		_images.set_item_metadata(_images.item_count - 1, path)
 	for path in _frames:
 		var scan: Scan = _frames[path]
 		var bounds := Rect2(path.points[0], Vector2.ZERO)

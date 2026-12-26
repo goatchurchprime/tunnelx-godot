@@ -18,6 +18,6 @@ void fragment() {
 		ALBEDO = by_depth ? colour : COLOR.rgb;
 	} else {
 		float light = 0.45 + 0.55 * abs(dot(normalize(NORMAL), normalize(vec3(-0.4, 0.65, 0.6))));
-		ALBEDO = colour * light;
+		ALBEDO = (by_depth ? colour : COLOR.rgb) * light;
 	}
 }

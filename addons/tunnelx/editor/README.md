@@ -21,6 +21,25 @@ Sketches list can select a source for import independently of the edited
 drawing. The node internals and tree metadata are private to the editor.
 A [SpatialView](../spatial/README.md) can follow those same drawings.
 
+In **Sketches**, click a row to choose its subset style and colours. Double-click
+to edit. **Automatic** uses the first non-image mapping frame in drawing order.
+**None** keeps the original subset names. An explicit frame selection follows
+its session path ID. Deleting that frame leaves the selection marked missing
+and undo restores the mapping. Copying scan XML leaves the choice alone.
+
+**Show** controls local 3D visibility. **Master** designates one shared survey
+for display suppression. Choosing it does not trim legs or change the import
+source. These settings live for the session, outside XML and drawing undo.
+
+Collaboration sends a `presentation` dictionary over the existing ordered link.
+Forward it unchanged, including after the catalogue on late join. It contains
+`kind`, sketch `key`, `id` (presentation Lamport counter shifted left eight bits
+plus author slot), `field` and `value`. The highest ID wins independently for
+each sketch's `style` (name) and `frame` (0 automatic, -1 none, positive path ID).
+The project has one `master` field with value true and the chosen sketch key
+or key zero to clear. Any peer can relay the latest choices on join. Each peer
+needs the same fontcolours library. The link carries no style files.
+
 For a hidden multiplayer replica, call `hide()` on the Editor Control itself.
 Disabling only the enclosing SubViewport leaves the nested Plan drawing.
 Keep the editor in the scene tree and processing so Collaboration continues
