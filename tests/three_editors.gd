@@ -18,6 +18,7 @@ func _ready() -> void:
 		endpoint.send_message.connect(_enqueue.bind(i))
 		pane.get_node("Connect").visible = i != 0
 		pane.get_node("Connect").pressed.connect(_connect_player.bind(i))
+		pane.get_node("Prepare").pressed.connect(_join_progressive.bind(i))
 		# Keep the active menus accessible even at three panes in 1280 px.
 		editor.get_node("Menus/Elevation").hide()
 		editor.get_node("Menus/Help").hide()
@@ -32,6 +33,33 @@ func _ready() -> void:
 		endpoint.start(i + 1, source if i == 0 else "")
 	_connect_player(0)
 	$Delay.timeout.connect(_tick)
+
+func _join_progressive(i: int) -> void:
+	var pane := get_child(i)
+	var button: Button = pane.get_node("Prepare")
+	var bar: ProgressBar = pane.get_node("Progress")
+	var editor = _editors[i]
+	var endpoint = editor.get_node("Collaboration")
+	if button.disabled or endpoint._button.disabled:
+		return
+	button.disabled = true
+	button.text = "Loading drawing…"
+	bar.indeterminate = true
+	bar.show()
+	editor.hide()
+	await endpoint._join()
+	while editor._plan_pending:
+		button.text = "Preparing plan…"
+		bar.indeterminate = false
+		if await editor.prepare_plan_progressive():
+			break
+		if not editor.is_inside_tree() or editor.visible:
+			break
+	bar.hide()
+	button.text = "Join with progressive plan"
+	button.disabled = false
+	button.visible = endpoint.visible
+	editor.show()
 
 func _connect_player(i: int) -> void:
 	get_child(i).get_node("Connect").hide()
@@ -114,6 +142,18 @@ func _observe(i: int) -> void:
 # Pose playback is deliberately independent of the six reliable edit queues.
 func _process(_delta: float) -> void:
 	for i in _online:
+		var pane := get_child(i)
+		var button: Button = pane.get_node("Prepare")
+		if button.disabled:
+			var build = _editors[i]._plan_build
+			if build:
+				var bar: ProgressBar = pane.get_node("Progress")
+				if build._progress < bar.value:
+					button.text = "Updating plan after edits…"
+				bar.value = build._progress
+		else:
+			var endpoint = _editors[i].get_node("Collaboration")
+			button.visible = endpoint.visible and not endpoint._button.disabled
 		var sample: Dictionary = _editors[i].cursor_sample()
 		for j in _online:
 			if i != j:

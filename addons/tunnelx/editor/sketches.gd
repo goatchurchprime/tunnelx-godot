@@ -34,11 +34,13 @@ func _toggle() -> void:
 	var state: Dictionary = row.get_metadata(0)
 	if col == 2:
 		state.shown = row.is_checked(col)
+		%Underlays._dirty = true
 	elif col == 3:
 		_choose_master(state.source_node if row.is_checked(col) else null)
 
 func _show_source(source: Node, shown: bool) -> void:
 	source._state.shown = shown
+	%Underlays._dirty = true
 	for row in _list.get_root().get_children():
 		if row.get_metadata(0).source_node == source:
 			row.set_checked(2, shown)
@@ -92,7 +94,9 @@ func _index_frames(state: Dictionary) -> void:
 		state.frames = frames
 		_resolve(state)
 
-func _changed(ids: PackedInt64Array, _removed, _faces, _origin, sketch: Node) -> void:
+func _changed(ids: PackedInt64Array, _removed, _faces, origin, sketch: Node) -> void:
+	if origin or (ids and sketch._state.doc != owner.document):
+		%Underlays._changed(sketch, not ids.is_empty())
 	var state: Dictionary = sketch._state
 	for id in ids:
 		var path = state.doc._paths_by_id.get(id)
@@ -137,6 +141,7 @@ func _add(doc, title: String) -> TreeItem:
 	var sketch := OpenSketch.new(doc, title)
 	sketch.name = "Sketch"
 	%OpenSketches.add_child(sketch, true)
+	%Underlays._dirty = true
 	var row := _list.create_item(_list.get_root())
 	var state := sketch._state
 	state.merge({"source_node": sketch, "style": "base250", "frame": 0, "frames": {},
@@ -146,7 +151,7 @@ func _add(doc, title: String) -> TreeItem:
 		row.set_cell_mode(col, TreeItem.CELL_MODE_CHECK)
 		row.set_editable(col, true)
 	row.set_checked(2, true)
-	row.set_tooltip_text(2, "Show in my 3D view")
+	row.set_tooltip_text(2, "Show in my 3D view and as a grey 2D underlay. The editing sketch always stays visible in plan.")
 	row.set_tooltip_text(3, "Shared master centreline")
 	if not _chosen and title == "1623-sketch.xml":
 		_set_master(sketch, false)
@@ -158,6 +163,7 @@ func _mark(row: TreeItem) -> void:
 	if _editing:
 		_editing.set_text(1, "")
 	_editing = row
+	%Underlays._dirty = true
 	row.set_text(1, "Editing")
 	row.select(0)
 	_options()

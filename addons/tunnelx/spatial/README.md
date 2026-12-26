@@ -7,6 +7,12 @@ It reuses drawings that are already open, including unsaved edits. This
 preset and its refresh include only 1623, Upper B and Fish Face. The general
 Spatial view command includes all open drawings and assumes compatible grids.
 
+The **Show** column in **Sketches** controls local visibility in both views.
+Checked neighbours appear as thin grey lines behind the active 2D drawing,
+aligned by the sketches’ survey offsets. Only the active sketch accepts picks
+and edits. It stays visible in plan even when unchecked. The checkbox still
+controls its visibility in 3D. Other players keep their own choices.
+
 Drag to orbit, middle or right drag to pan, and use the wheel to zoom at the
 pointer. Double-click a passage surface, wall or survey leg to centre the
 orbit at that depth. The frontmost hit wins, so hide a foreground layer

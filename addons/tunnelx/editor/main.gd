@@ -31,6 +31,11 @@ const History = preload("../editing/lamport_peer.gd")
 var _history: History
 var _panels_pending := false
 var _plan_pending := false
+
+class _PlanBudget extends "../spatial/build_budget.gd":
+	var _progress := 0
+
+var _plan_build: _PlanBudget
 var _appearance_pending := false
 var _source_file := ""
 var _current_file := ""
@@ -58,6 +63,7 @@ func _ready() -> void:
 	visibility_changed.connect(func():
 		%Coordinates._pixel = Vector2.INF
 		if _plan_pending and is_visible_in_tree():
+			_cancel_plan()
 			var state: Dictionary = %sketches._editing.get_metadata(0)
 			if _history._batch._subsets_changed:
 				_restore_subsets(state)
@@ -459,6 +465,7 @@ func _switch_sketch(row: TreeItem) -> void:
 	if row == %sketches._editing:
 		row.select(0)
 		return
+	_cancel_plan()
 	if %TransferMonitor.visible:
 		%Panels.current_tab = %sketches.get_index()
 	if %sketches._editing:
@@ -521,9 +528,53 @@ func _switch_sketch(row: TreeItem) -> void:
 			_remember(_current_file)
 		_edit_status()
 
+func _cancel_plan() -> void:
+	if _plan_build:
+		_plan_build._cancel()
+		_plan_build = null
+
+# Hosts may prepare a deferred first display while the editor remains hidden.
+# Keep the existing synchronous show path available even halfway through.
+func prepare_plan_progressive() -> bool:
+	if not is_inside_tree() or is_visible_in_tree() or _plan_build or not document:
+		return false
+	if not _plan_pending:
+		return true
+	var state: Dictionary = %sketches._editing.get_metadata(0)
+	var budget := _PlanBudget.new(get_tree(), [state.source_node])
+	_plan_build = budget
+	# The inner plan viewport can still draw while its outer Control is hidden.
+	while not budget._cancelled:
+		%PlanLabels.hide()
+		budget._dirty = false
+		budget._progress = 0
+		if _history._batch._subsets_changed or _appearance_pending:
+			_restore_subsets(state)
+		await _restore_layout(state, budget)
+		if budget._cancelled:
+			break
+		if budget._dirty:
+			await budget._next_frame()
+			continue
+		_clear_panel_changes()
+		_finish_layout(state)
+		_list_images()
+		_edit_status()
+		_update_title()
+		_plan_build = null
+		return true
+	if _plan_build == budget:
+		_plan_build = null
+	return false
+
 func _open_layout(state: Dictionary) -> void:
-	_plan_pending = false
 	_restore_layout(state)
+	_finish_layout(state)
+
+func _finish_layout(state: Dictionary) -> void:
+	%PlanLabels.show()
+	_plan_pending = false
+	document.geometry_committed.connect(_settled)
 	if state.get("fit_on_show") == [camera.focus, camera.size]:
 		_fit()
 	state.erase("fit_on_show")
@@ -554,7 +605,7 @@ func _restore_subsets(state: Dictionary) -> void:
 	world._styles = styles
 	%WriteTextDialog._styles = styles
 
-func _restore_layout(state: Dictionary) -> void:
+func _restore_layout(state: Dictionary, budget = null) -> void:
 	_areas = document._areas
 	_area_colour = state.get("colour", 0)
 	_colours = state.colours if state.has("colours") else preload("plan_colours.gd").new()
@@ -563,20 +614,54 @@ func _restore_layout(state: Dictionary) -> void:
 	_fill.set_shader_parameter("colour_mode", 1 if _area_colour >= 3 else _area_colour)
 	for i in %Colour.get_popup().item_count:
 		%Colour.get_popup().set_item_checked(i, %Colour.get_popup().get_item_id(i) == _area_colour)
-	world._open_plan(document)
-	var fills := AreaFill._prepare_plan(_areas, document.paths, world._tolerance)
-	document.geometry_committed.connect(_settled)
-	%PlanLabels._load_labels(document)
-	%PlanSymbols._load_symbols(document)
+	await world._open_plan(document, budget)
+	if budget and (budget._dirty or budget._cancelled):
+		return
+	var fills = await AreaFill._prepare_plan(_areas, document.paths, world._tolerance, budget)
+	if budget and (budget._dirty or budget._cancelled):
+		return
+	if budget:
+		await fills._finish(budget)
+		if budget._dirty or budget._cancelled:
+			return
+	if budget:
+		budget._progress = 58
+	await %PlanLabels._load_labels(document, budget)
+	if budget and (budget._dirty or budget._cancelled):
+		return
+	if budget:
+		budget._progress = 64
+	await %PlanSymbols._load_symbols(document, budget)
+	if budget and (budget._dirty or budget._cancelled):
+		return
 	_annotation_indices.clear()
 	for path in document.paths:
+		if budget and Time.get_ticks_usec() >= budget._deadline:
+			if not await budget._next_frame():
+				return
 		if path._label or path._symbols:
 			_annotation_indices[path._path_id] = path._index
-	%PlanNodes._load_nodes(document.positions)
-	fills._finish()
+	if budget:
+		budget._progress = 70
+	await %PlanNodes._load_nodes(document.positions, budget)
+	if budget and (budget._dirty or budget._cancelled):
+		return
+	if not budget:
+		fills._finish()
 	_refresh_document()
-	_sync_layers()
-	_refresh_fills()
+	if budget:
+		%PlanLabels.show()
+		budget._progress = 83
+		if not await budget._next_frame():
+			return
+	await _sync_layers(budget)
+	if budget and (budget._dirty or budget._cancelled):
+		return
+	if budget:
+		budget._progress = 89
+	await _refresh_fills(false, budget)
+	if budget and (budget._dirty or budget._cancelled):
+		return
 	_show_areas(state.get("fills", true))
 	if state.get("layout"):
 		var symbols := %PlanSymbols
@@ -758,7 +843,7 @@ func _detail_preview(enabled: bool) -> void:
 func _layers() -> Array[CheckBox]:
 	return [%CentrelineVisible, %ConnectiveVisible, %InvisibleVisible, %ShowNodes]
 
-func _sync_layers() -> void:
+func _sync_layers(budget = null) -> void:
 	_detail_preview(false)
 	%InvisibleVisible.set_pressed_no_signal(true)
 	_reset_groups()
@@ -775,16 +860,21 @@ func _sync_layers() -> void:
 		return
 	%PlanNodes._reset()
 	_recolour()
-	_collect_visible_nodes()
+	await _collect_visible_nodes(budget)
+	if budget and (budget._dirty or budget._cancelled):
+		return
 	for id in _selected.duplicate():
 		if not _visible_path(document.paths[id]):
 			_selected.erase(id)
 	_publish_selection()
 	_refresh_preview()
 
-func _collect_visible_nodes() -> void:
+func _collect_visible_nodes(budget = null) -> void:
 	var ids := {}
 	for path in document.paths:
+		if budget and Time.get_ticks_usec() >= budget._deadline:
+			if not await budget._next_frame():
+				return
 		if _visible_path(path) and %subs._matches(path):
 			ids[path.start] = true
 			ids[path.finish] = true
@@ -934,13 +1024,18 @@ func _show_areas(enabled: bool) -> void:
 	if not enabled and _selected_area >= 0:
 		_clear_selection()
 
-func _refresh_fills(new_only := false) -> void:
+func _refresh_fills(new_only := false, budget = null) -> void:
 	for face in _areas:
+		if budget and Time.get_ticks_usec() >= budget._deadline:
+			if not await budget._next_frame():
+				return
 		if new_only and face._colour != null:
 			continue
 		_colours._face(face, document.paths, _area_colour, %subs)
 	_end_stripes()
-	world._areas_now(_areas)
+	await world._areas_now(_areas, budget)
+	if budget and (budget._dirty or budget._cancelled):
+		return
 	if _areas:
 		%AreaKey/Low.text = "%.1f m" % (_colours._low * 0.1)
 		%AreaKey/High.text = "%.1f m" % (_colours._high * 0.1)
@@ -1398,6 +1493,8 @@ func _edit_status() -> void:
 	%Status.text = "%d paths   ·   %d nodes" % [document.paths.size(), document.positions.size()]
 
 func _refresh_history(view: Dictionary) -> void:
+	if _plan_build:
+		_plan_build._dirty = true
 	# A selection refresh must never write the old form back over the replay.
 	%AreaPanel.hide()
 	%WriteTextDialog.hide()
@@ -2011,6 +2108,8 @@ func _change_subset_style(index: int, from_symbols := false) -> void:
 	$Collaboration._publish_setting(state.source_node, "style", state.style)
 
 func _apply_appearance(state: Dictionary) -> void:
+	if _plan_build:
+		_plan_build._dirty = true
 	var styles = %PlanSymbols._styles
 	var index: int = styles._choices.find(state.style)
 	if index >= 0:

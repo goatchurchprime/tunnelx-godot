@@ -50,11 +50,14 @@ func _selection(mask: Image, selected: Array, include_all: bool) -> void:
 	ink.set_shader_parameter("selection_mask", _texture)
 	ink.set_shader_parameter("selected_path", _slot(_doc.paths[selected.back()]._path_id) if selected else -1)
 
-func _survey() -> void:
+func _survey(budget = null) -> void:
 	var batch := Batch.new()
 	batch._tolerance = _tolerance
 	_legs.clear()
 	for path in _doc.paths:
+		if budget and Time.get_ticks_usec() >= budget._deadline:
+			if not await budget._next_frame():
+				return
 		if path.style == "centreline":
 			_legs[path._path_id] = true
 			batch.add(path, _doc.heights.get(path.start, 0.0), _doc.heights.get(path.finish, 0.0), _slot(path._path_id))
@@ -108,8 +111,14 @@ func _group_stroke(path: Sketch.OnePath, batch: Batch) -> void:
 	_dirty[item] = true
 	_writes += 1
 
-func _flush_strokes() -> void:
+func _flush_strokes(budget = null) -> void:
+	var uploaded := 0
 	for item: MeshInstance3D in _dirty:
+		if budget and Time.get_ticks_usec() >= budget._deadline:
+			budget._progress = 40 + 15 * uploaded / _dirty.size()
+			if not await budget._next_frame():
+				return
+		uploaded += 1
 		var parts: Dictionary = _parts[item]
 		if parts.is_empty():
 			var cells: Dictionary = _cells[item.get_parent()]
@@ -155,9 +164,14 @@ static func _prepare_stroke(i: int, jobs: Array[_Stroke]) -> void:
 	job.batch._polyline(job.points, job.tick, job.key, job.start, job.finish, job.slot)
 	job.batch.indices.clear()
 
-func _open_plan(doc: Sketch) -> void:
+func _open_plan(doc: Sketch, budget = null) -> void:
 	for item in _parts.keys() + _fill_keys.keys():
+		_parts.erase(item)
+		_fill_keys.erase(item)
 		item.free()
+		if budget and Time.get_ticks_usec() >= budget._deadline:
+			if not await budget._next_frame():
+				return
 	_parts.clear()
 	_dirty.clear()
 	_cells.clear()
@@ -171,6 +185,10 @@ func _open_plan(doc: Sketch) -> void:
 	var strokes: Array[Sketch.OnePath] = []
 	var jobs: Array[_Stroke] = []
 	for path in doc.paths:
+		if budget and Time.get_ticks_usec() >= budget._deadline:
+			budget._progress = 20 * _ends.size() / doc.paths.size()
+			if not await budget._next_frame():
+				return
 		var slot := _slot(path._path_id)
 		_ends[path._path_id] = [path.start, path.finish]
 		if path.style == "centreline":
@@ -189,11 +207,32 @@ func _open_plan(doc: Sketch) -> void:
 		jobs.append(job)
 	if jobs:
 		var task := WorkerThreadPool.add_group_task(_prepare_stroke.bind(jobs), jobs.size(), mini(4, jobs.size()))
+		if budget:
+			budget._group = task
 		for i in strokes.size():
+			if budget and Time.get_ticks_usec() >= budget._deadline:
+				budget._progress = 20 + 20 * i / strokes.size()
+				if not await budget._next_frame():
+					break
 			_group_stroke(strokes[i], jobs[i].batch)
-		WorkerThreadPool.wait_for_group_task_completion(task)
-	_flush_strokes()
-	_survey()
+		if budget:
+			await budget._wait(task, true)
+			if budget._dirty or budget._cancelled:
+				return
+		else:
+			WorkerThreadPool.wait_for_group_task_completion(task)
+		if budget:
+			while jobs:
+				jobs.pop_back()
+				if Time.get_ticks_usec() >= budget._deadline:
+					if not await budget._next_frame():
+						return
+	await _flush_strokes(budget)
+	if budget and (budget._dirty or budget._cancelled):
+		return
+	await _survey(budget)
+	if budget and (budget._dirty or budget._cancelled):
+		return
 	_frame_bounds()
 
 func _frame_bounds() -> void:
@@ -237,13 +276,17 @@ func _update_plan(ids: PackedInt64Array) -> Dictionary:
 			bounds = bounds.merge($Centreline.get_aabb())
 	return nodes
 
-func _areas_now(faces: Array) -> void:
+func _areas_now(faces: Array, budget = null) -> void:
 	# Preserve contiguous runs in paint order. Keep old group boundaries
 	# where possible so inserting a low face doesn't repack every higher one.
 	var owners := {}
 	var keys := {}
 	var first := 0
 	while first < faces.size():
+		if budget and Time.get_ticks_usec() >= budget._deadline:
+			budget._progress = 93 + 6 * first / faces.size()
+			if not await budget._next_frame():
+				return
 		var item: MeshInstance3D
 		var key := [_tolerance]
 		var end := first
@@ -263,6 +306,8 @@ func _areas_now(faces: Array) -> void:
 			end += 1
 		if not item:
 			item = _instance($AreaFill)
+			if budget:
+				_fill_keys[item] = [] # Owned even if interrupted before publication.
 			item.sorting_use_aabb_center = false
 		item.sorting_offset = float(first) * 0.01
 		if _fill_keys.get(item, []) != key:

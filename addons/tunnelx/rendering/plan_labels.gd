@@ -10,12 +10,42 @@ var _outside := {}
 var _detail := false
 @onready var _camera := get_viewport().get_camera_3d()
 
-func _load_labels(doc: Sketch) -> void:
+# Font discovery and shaping can exceed an entire frame on first use.
+# The worker owns its font cache and receives no live paths or scene nodes.
+static func _shape(inputs: Dictionary, engine: _Layout, styles, results: Dictionary) -> void:
+	for id in inputs:
+		var path: Dictionary = inputs[id]
+		var item := engine._layout(path, path._label, styles)
+		if item:
+			results[id] = item
+
+func _load_labels(doc: Sketch, budget = null) -> void:
 	_items.clear()
+	var inputs := {}
 	for id in doc.paths.size():
+		if budget and Time.get_ticks_usec() >= budget._deadline:
+			if not await budget._next_frame():
+				return
 		var path := doc.paths[id]
 		if path.style == "connective" and path._label:
-			_layout(id, path, path._label)
+			if budget:
+				inputs[id] = {"points": path.points, "_subsets": path._subsets, "_label": path._label.duplicate(true)}
+			else:
+				_layout(id, path, path._label)
+	if inputs:
+		var engine := _Layout.new()
+		var styles := preload("../xml/symbol_styles.gd").new()
+		styles._active = _styles._active
+		styles._mapping = _styles._mapping.duplicate()
+		styles._groups = _styles._groups.duplicate()
+		var results := {}
+		var task := WorkerThreadPool.add_task(_shape.bind(inputs, engine, styles, results))
+		budget._tasks.append(task)
+		await budget._wait(task)
+		if budget._dirty or budget._cancelled:
+			return
+		_layout_engine = engine
+		_items = results
 	queue_redraw()
 
 func _layout(id: int, path: Sketch.OnePath, label: Dictionary) -> void:

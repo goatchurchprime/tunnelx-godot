@@ -23,12 +23,12 @@ var _next_order := 0
 var _preview := -1
 var _reranked := 0
 
-func _load_nodes(positions: Dictionary) -> void:
+func _load_nodes(positions: Dictionary, budget = null) -> void:
 	_positions = positions
 	_preview = -1
 	_visible_ids.clear()
 	_reset()
-	_rebuild_shapes()
+	await _rebuild_shapes(budget)
 
 func _cell(point: Vector2) -> Vector2i:
 	return Vector2i((point / _width).floor())
@@ -72,7 +72,7 @@ func _insert(id: int, point: Vector2) -> void:
 		_order[id] = _next_order
 		_next_order += 1
 
-func _rebuild_shapes() -> void:
+func _rebuild_shapes(budget = null) -> void:
 	_ranks.clear()
 	_shapes.clear()
 	_buckets.clear()
@@ -80,6 +80,10 @@ func _rebuild_shapes() -> void:
 	_order.clear()
 	_next_order = 0
 	for id in _positions:
+		if budget and Time.get_ticks_usec() >= budget._deadline:
+			budget._progress = 70 + 12 * _stored.size() / _positions.size()
+			if not await budget._next_frame():
+				return
 		var point: Vector2 = _positions[id]
 		_rank(id, _near(point).size())
 		if id != _preview:
@@ -152,17 +156,22 @@ func _process(_delta: float) -> void:
 
 func _draw() -> void:
 	var segments := PackedVector2Array()
-	for id in _visible_ids:
-		var centre: Vector2 = _positions[id]
-		var shape: PackedVector2Array = _shapes[_ranks[id]]
-		var prior := centre + shape[-1] * _width
+	# Each overlap rank has the same capped outline at every node.
+	var outlines := {}
+	for rank in _shapes:
+		var shape: PackedVector2Array = _shapes[rank]
+		var prior := shape[-1] * _width
+		var outline := PackedVector2Array()
 		for corner in shape:
-			var next := centre + corner * _width
-			# Extend the butt caps to close the corners of the square.
+			var next := corner * _width
 			var cap := (next - prior).normalized() * (_width * 0.5)
-			segments.append(prior - cap)
-			segments.append(next + cap)
+			outline.append(prior - cap)
+			outline.append(next + cap)
 			prior = next
+		outlines[rank] = outline
+	for id in _visible_ids:
+		var outline: PackedVector2Array = outlines[_ranks[id]]
+		segments.append_array(Transform2D(0.0, _positions[id]) * outline)
 	if not segments.is_empty():
 		draw_multiline(segments, Color.BLUE, _width)
 	for id in _endpoints:

@@ -30,7 +30,7 @@ func _invalidated(nodes: Dictionary, removed: PackedInt64Array) -> Dictionary:
 var _bounds := {}
 var _trimmed := {}
 
-func _load_symbols(doc: _Sketch) -> void:
+func _load_symbols(doc: _Sketch, budget = null) -> void:
 	_laid_out.clear()
 	_dependencies.clear()
 	_bounds.clear()
@@ -38,6 +38,9 @@ func _load_symbols(doc: _Sketch) -> void:
 	_items.clear()
 	_missing.clear()
 	for id in doc.paths.size():
+		if budget and Time.get_ticks_usec() >= budget._deadline:
+			if not await budget._next_frame():
+				return
 		if doc.paths[id]._symbols:
 			_layout(id, doc.paths[id])
 	queue_redraw()

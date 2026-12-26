@@ -49,6 +49,16 @@ tooltip_text = "Outgoing delay in seconds"
 layout_mode = 2
 text = "Connect to peers"
 
+[node name="Prepare" type="Button" parent="."]
+visible = false
+layout_mode = 2
+text = "Join with progressive plan"
+
+[node name="Progress" type="ProgressBar" parent="."]
+visible = false
+custom_minimum_size = Vector2(0, 24)
+layout_mode = 2
+
 [node name="Container" type="SubViewportContainer" parent="."]
 layout_mode = 2
 size_flags_vertical = 3

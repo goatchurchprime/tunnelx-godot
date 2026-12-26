@@ -4,6 +4,8 @@
 
 [ext_resource type="PackedScene" path="res://addons/tunnelx/editor/HistoryMonitor.tscn" id="monitor"]
 
+[ext_resource type="Script" path="res://addons/tunnelx/editor/plan_underlays.gd" id="underlays"]
+
 [ext_resource type="Script" path="res://addons/tunnelx/editor/plan_cursors.gd" id="pointers"]
 
 [ext_resource type="Script" path="res://addons/tunnelx/editor/coordinates.gd" id="cursor_coords"]
@@ -955,6 +957,10 @@ render_target_update_mode = 4
 
 [node name="SketchViewport" parent="Workspace/Drawing/Plan" unique_id=745065806 instance=ExtResource("2")]
 unique_name_in_owner = true
+
+[node name="Underlays" type="Node3D" parent="Workspace/Drawing/Plan"]
+unique_name_in_owner = true
+script = ExtResource("underlays")
 
 [node name="Scan" type="MeshInstance3D" parent="Workspace/Drawing/Plan"]
 unique_name_in_owner = true

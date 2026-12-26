@@ -197,17 +197,26 @@ class _PendingFills:
 	var task := -1
 	var tolerance: float
 
-	func _finish() -> void:
+	func _finish(budget = null) -> void:
 		if task != -1:
-			WorkerThreadPool.wait_for_group_task_completion(task)
+			if budget:
+				budget._group = task
+				await budget._wait(task, true)
+				if budget._dirty or budget._cancelled:
+					return
+			else:
+				WorkerThreadPool.wait_for_group_task_completion(task)
 			for i in jobs.size():
 				jobs[i]._install(targets[i], tolerance)
 
-static func _prepare_plan(faces: Array, paths: Array, tolerance: float) -> _PendingFills:
+static func _prepare_plan(faces: Array, paths: Array, tolerance: float, budget = null) -> _PendingFills:
 	var work := _PendingFills.new()
 	work.tolerance = tolerance
 	if faces.size() >= 16:
 		for face in faces:
+			if budget and Time.get_ticks_usec() >= budget._deadline:
+				if not await budget._next_frame():
+					return work
 			if face._visible and face._plan_tolerance != tolerance:
 				work.targets.append(face)
 				work.jobs.append(_PlanFill.new(face, paths, tolerance))

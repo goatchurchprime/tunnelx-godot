@@ -5,6 +5,8 @@
 
 [ext_resource type="Script" path="res://addons/tunnelx/spatial/overlay.gd" id="3"]
 
+[ext_resource type="Theme" path="res://addons/tunnelx/editor/Paper.tres" id="4"]
+
 [sub_resource type="Environment" id="Night"]
 background_mode = 1
 background_color = Color(0.033, 0.065, 0.105, 1)
@@ -16,6 +18,7 @@ size = Vector2i(1120, 740)
 min_size = Vector2i(720, 450)
 initial_position = 1
 force_native = true
+theme = ExtResource("4")
 script = ExtResource("1")
 
 [node name="Layout" type="VBoxContainer" parent="."]
