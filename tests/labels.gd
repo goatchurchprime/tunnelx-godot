@@ -148,9 +148,9 @@ func _check_diagrams(scene, labels) -> void:
 	var copy := Reader.new().read("user://scale-bar.xml")
 	assert(copy.paths[0]._label.text == bar)
 	var state := {"align": 0.0, "den": -1.0}
-	var cell = labels._cell("%center%%f3/2%%h5 /%%v0.5/1%Title", state)
+	var cell = labels._Layout._cell("%center%%f3/2%%h5 /%%v0.5/1%Title", state)
 	assert(cell.text == "Title" and cell.magnify == 1.5 and cell.width == 25 and cell.height == 5)
-	assert(labels._cell(";%2/%next", state).align == 0.5)
+	assert(labels._Layout._cell(";%2/%next", state).align == 0.5)
 	for literal in ["%1/0%bad", "%v-1/1%", "%unfinished", "%other%", "100%"]:
-		assert(labels._cell(literal, state).text == literal)
+		assert(labels._Layout._cell(literal, state).text == literal)
 	print("Scale bar, north arrow, font magnification, undo and XML round trip passed")

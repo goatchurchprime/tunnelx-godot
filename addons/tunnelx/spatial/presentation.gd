@@ -57,6 +57,10 @@ static func _append(points: PackedVector3Array, stroke: Sketch.OnePath, a: float
 		points.append(next)
 		previous = next
 
+# Keep ordinary edit batches inline. A full drawing has hundreds of each.
+const _PARALLEL_LAYOUT := 32
+const LabelLayout = preload("../rendering/label_layout.gd")
+const SymbolInk = preload("../rendering/symbol_ink.gd")
 const Groups = preload("mesh_groups.gd")
 var _paths: Groups
 var _surfaces: Groups
@@ -243,10 +247,57 @@ func _update_paths() -> bool:
 		var group = _paths._by_id.get(id)
 		if group:
 			previous[id] = group.parts[id].points
-	var labels := preload("../rendering/plan_labels.gd").new()
-	var symbols := preload("../rendering/plan_symbols.gd").new()
-	labels._styles = _styles
-	symbols._styles = _styles
+	# Snapshot only annotation inputs. The layer owns its style library.
+	# Both tasks read the style definitions, only the symbol task populates
+	# the sketch cache. Each task writes to its own result dictionary.
+	var annotations: Array[Sketch.OnePath] = []
+	var texts := {}
+	var symbol_parts := {}
+	for id in _pending:
+		var path: Sketch.OnePath = _doc._paths_by_id.get(id)
+		if not path or not (path._symbols or (path.style == "connective" and path._label)):
+			continue
+		annotations.append(path)
+		var input := {"points": path.points, "_subsets": path._subsets,
+				"_symbols": path._symbols, "_label": path._label}
+		if path._symbols:
+			symbol_parts[id] = input
+		if path.style == "connective" and path._label:
+			texts[id] = input
+	var tasks := PackedInt64Array()
+	if texts.size() >= _PARALLEL_LAYOUT:
+		tasks.append(WorkerThreadPool.add_task(_layout_texts.bind(texts, _styles), true))
+	else:
+		_layout_texts(texts, _styles)
+	if symbol_parts.size() >= _PARALLEL_LAYOUT:
+		tasks.append(WorkerThreadPool.add_task(_layout_symbols.bind(symbol_parts, _styles), true))
+	else:
+		_layout_symbols(symbol_parts, _styles)
+	var notes_changed := _update_strokes()
+	for task in tasks:
+		WorkerThreadPool.wait_for_task_completion(task)
+	for path in annotations:
+		var id := path._path_id
+		if not _doc.heights.has(path.start):
+			_floor_paths[id] = true
+		if _annotation(path, texts.get(id, {}), symbol_parts.get(id, [])):
+			notes_changed = true
+	_pending.clear()
+	if _links_dirty and not notes_changed:
+		_show_links(_near_nodes, _leaders)
+	_paths._flush()
+	if _highlight and is_visible_in_tree() and $Paths.visible:
+		for id in _highlight_ids:
+			var group = _paths._by_id.get(id)
+			var old: PackedVector3Array = previous.get(id, PackedVector3Array())
+			var points: PackedVector3Array = group.parts[id].points if group else PackedVector3Array()
+			if points != old and not _reversed(points, old):
+				$Gold._flash(id, points if points else old)
+	_highlight_ids.clear()
+	_symbols._flush()
+	return notes_changed
+
+func _update_strokes() -> bool:
 	var notes_changed := false
 	_path_updates += _pending.size()
 	for id in _pending:
@@ -270,11 +321,6 @@ func _update_paths() -> bool:
 			_paths._remove(id)
 			continue
 		_ends[id] = [path.start, path.finish]
-		if path._symbols or (path.style == "connective" and path._label):
-			if not _doc.heights.has(path.start):
-				_floor_paths[id] = true
-			if _annotation(path, labels, symbols):
-				notes_changed = true
 		if path.style in ["connective", "invisible"] or path._elevation_centreline:
 			_paths._remove(id)
 			continue
@@ -289,21 +335,6 @@ func _update_paths() -> bool:
 			_stroke(points, path, known)
 			_paths._put(id, points, Color("e7f5ff"))
 	_without_z = _missing.size()
-	labels.free()
-	symbols.free()
-	_pending.clear()
-	if _links_dirty and not notes_changed:
-		_show_links(_near_nodes, _leaders)
-	_paths._flush()
-	if _highlight and is_visible_in_tree() and $Paths.visible:
-		for id in _highlight_ids:
-			var group = _paths._by_id.get(id)
-			var old: PackedVector3Array = previous.get(id, PackedVector3Array())
-			var points: PackedVector3Array = group.parts[id].points if group else PackedVector3Array()
-			if points != old and not _reversed(points, old):
-				$Gold._flash(id, points if points else old)
-	_highlight_ids.clear()
-	_symbols._flush()
 	return notes_changed
 
 # Prefer the mapped fontcolours label ink. Survey subsets often have no
@@ -321,24 +352,30 @@ func _ink(path: Sketch.OnePath, styles, colour: Color) -> Color:
 		return Color(AreaFill._SUBSETS[tag])
 	return Color.from_hsv((tag.hash() % 360) / 360.0, 0.57, 1.0)
 
-func _annotation(path: Sketch.OnePath, labels, symbols) -> bool:
+static func _layout_texts(texts: Dictionary, styles) -> void:
+	if texts.is_empty():
+		return
+	var layout := LabelLayout.new()
+	for id in texts:
+		texts[id] = layout._layout(texts[id], texts[id]._label, styles)
+
+static func _layout_symbols(symbol_parts: Dictionary, styles) -> void:
+	for id in symbol_parts:
+		symbol_parts[id] = SymbolInk._preview(id, symbol_parts[id], styles, [])
+
+func _annotation(path: Sketch.OnePath, item: Dictionary, parts: Array) -> bool:
 	var id := path._path_id
 	var height: float = _doc.heights.get(path.start, _floor_z) * 0.1
 	if path._symbols:
-		symbols._layout(id, path)
 		var ink := PackedVector3Array()
-		for part in symbols._items.get(id, []):
+		for part in parts:
 			var line: PackedVector2Array = part.points
 			for i in range(0 if part.filled else 1, line.size()):
 				ink.append(Vector3(line[i - 1].x * 0.1, height, line[i - 1].y * 0.1))
 				ink.append(Vector3(line[i].x * 0.1, height, line[i].y * 0.1))
 		_symbols._put(id, ink, Color("ffe496"))
-	if path.style != "connective" or not path._label:
+	if not item:
 		return false
-	labels._layout(id, path, path._label)
-	if not labels._items.has(id):
-		return false
-	var item: Dictionary = labels._items[id]
 	var anchor := path.points[0]
 	var lines := PackedStringArray()
 	for line in item.lines:
@@ -348,13 +385,13 @@ func _annotation(path: Sketch.OnePath, labels, symbols) -> bool:
 			return false
 		lines.append(line.text)
 	var area: Dictionary = _styles._lookup(path, "labels", "area")
-	var em: float = item.factor * labels._EM
+	var em: float = item.factor * LabelLayout._EM
 	_note_index[id] = _notes.size()
 	_notes.append({"id": path.get_instance_id(), "path_id": id, "text": "\n".join(lines), "font": item.font,
 			"colour": _ink(path, _styles, item.colour), "point": Vector3(anchor.x * 0.1, height, anchor.y * 0.1),
 			"align": Vector2(path._label.x + 1, 1 - path._label.y) * 0.5,
 			"extent": item.rect.size / em, "metres": em * 0.1,
-			"major": path._label.style == "area" or em >= float(area.get("size", labels._SIZES.area))})
+			"major": path._label.style == "area" or em >= float(area.get("size", LabelLayout._SIZES.area))})
 	return true
 
 func _mask(covered: Dictionary) -> void:

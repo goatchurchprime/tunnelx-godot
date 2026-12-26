@@ -51,7 +51,7 @@ static func _check(editor) -> void:
 		assert(arrays[Mesh.ARRAY_INDEX] == batch.indices)
 	var fresh_labels = labels.get_script().new()
 	fresh_labels._styles = labels._styles
-	fresh_labels._fonts = labels._fonts
+	fresh_labels._layout_engine._fonts = labels._layout_engine._fonts
 	fresh_labels._load_labels(doc)
 	assert(fresh_labels._items == labels._items)
 	fresh_labels.free()

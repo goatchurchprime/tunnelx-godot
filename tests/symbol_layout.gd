@@ -43,11 +43,11 @@ func _geometry(plan) -> void:
 	assert(layout._accept(_square(-1,4,2), areas, "trim"))
 	assert(not layout._accept(_square(4,4,1), areas, "trim"))
 	var parts := []
-	plan._append(parts, Transform2D.IDENTITY, {"strokes": [_square(-1,-1,12)]}, true, areas)
+	plan._Ink._append(parts, Transform2D.IDENTITY, {"strokes": [_square(-1,-1,12)]}, true, areas)
 	assert(is_equal_approx(_coverage(parts), 84.0))
 	parts.clear()
 	var stroke := PackedVector2Array([Vector2(-2,5), Vector2(12,5)])
-	plan._append(parts, Transform2D.IDENTITY, {"strokes": [stroke]}, false, areas)
+	plan._Ink._append(parts, Transform2D.IDENTITY, {"strokes": [stroke]}, false, areas, plan._width)
 	assert(absf(_coverage(parts) - plan._width * 6) < 0.001)
 	# A necklace follows distance along a bent polyline, including the final node.
 	var points := PackedVector2Array([Vector2(0,0), Vector2(3,0), Vector2(3,5)])

@@ -20,6 +20,7 @@ func _run() -> void:
 	view._rebuild([source], null)
 	view.position = Vector3(-190, 71, 525)
 	var layer = view._layers[0]
+	_check_layout(layer)
 	var pool = view.get_node("Labels")
 	var camera := Camera3D.new()
 	camera.far = 5000
@@ -173,3 +174,33 @@ func _test_stations(view, layer, pool, camera: Camera3D, focus: Vector3) -> void
 	assert(pool._slots.size() <= 64)
 	camera.position = focus + Vector3.UP * 50
 	print("Station range, reuse, visibility and mapped subset colour passed")
+
+# Initial layout runs on workers. Rebuild the same annotations in small
+# inline batches and compare by path, independent of mesh packing order.
+func _check_layout(layer) -> void:
+	var notes := {}
+	var strokes := {}
+	for note in layer._notes:
+		notes[note.path_id] = _fields(note)
+	for id in layer._symbols._by_id:
+		strokes[id] = layer._symbols._by_id[id].parts[id].points
+	assert(notes.size() == 438 and strokes.size() == 800)
+	for path in layer._doc.paths:
+		if path._symbols or (path.style == "connective" and path._label):
+			layer._pending[path._path_id] = true
+			if layer._pending.size() == 16:
+				layer._update_paths()
+	if layer._pending:
+		layer._update_paths()
+	assert(layer._notes.size() == notes.size() and layer._symbols._by_id.size() == strokes.size())
+	for note in layer._notes:
+		assert(notes[note.path_id] == _fields(note))
+	for id in strokes:
+		assert(layer._symbols._by_id[id].parts[id].points == strokes[id])
+	print("Parallel and inline Fishface labels and symbol strokes agree")
+
+func _fields(note: Dictionary) -> Dictionary:
+	var fields := note.duplicate()
+	var font: SystemFont = note.font
+	fields.font = [font.font_names, font.font_weight, font.font_italic]
+	return fields
