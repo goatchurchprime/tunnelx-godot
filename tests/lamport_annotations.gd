@@ -8,7 +8,7 @@ func _run() -> void:
 	scene.get_node("Delay").stop()
 	for i in [1, 2]:
 		await _connect(i)
-		_join(i)
+		await _join(i)
 	var a = scene._editors[0]
 	var b = scene._editors[1]
 	var c = scene._editors[2]

@@ -38,7 +38,7 @@ func _exercise(first: int) -> void:
 	await _step()
 	_reflect(a, n)
 	await _connect(first)
-	_join(first)
+	await _join(first)
 	assert(not _collab(first).visible and _collab(last).visible)
 	assert(_peer(first, original)._timeline.size() == 2)
 	assert(b.get_node("%TransferMonitor/Timeline/Rows").get_root().get_child_count() == 2)
@@ -72,10 +72,14 @@ func _exercise(first: int) -> void:
 	field.text = original.source
 	field.text_changed.emit(field.text)
 	form.get_node("Buttons/Connect").pressed.emit()
+	while _collab(last)._loading:
+		await process_frame
 	assert(_collab(last).visible and not _peer(last, original) and not _peer(last, other))
 	assert("different starting XML" in form.get_node("Info").text)
 	form.get_node("Buttons/Original").pressed.emit()
 	form.get_node("Buttons/Connect").pressed.emit()
+	while _collab(last)._loading:
+		await process_frame
 	assert(not _collab(last).visible and _peers()[last] == _peer(last, other))
 	assert(_peer(last, original)._timeline.size() == 4)
 	assert(_peer(last, original)._timeline.back().reason == "Path changed")
@@ -112,6 +116,8 @@ func _exercise(first: int) -> void:
 		link.delay.select(6 if link.sender == last and link.receiver == first else 0)
 	c._request_file(url)
 	await _step()
+	while _collab(0)._mirrors:
+		await process_frame
 	var early = _collab(last)._active
 	_draw(a, Vector2(42, 11), Vector2(52, 12))
 	await _step()

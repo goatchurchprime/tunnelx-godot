@@ -32,6 +32,12 @@ var _connected := {} # slot -> received catalogue
 var _routes := {} # (local counter << 8 | opener slot) -> Drawing
 var _active: Drawing
 var _loading := false
+var _worker := Thread.new()
+var _mirrors: Array[Drawing] = []
+
+func _exit_tree() -> void:
+	if _worker.is_started():
+		_worker.wait_to_finish()
 
 func _ready() -> void:
 	set_process(false)
@@ -177,20 +183,43 @@ func _load_peer(drawing: Drawing) -> Peer:
 	var file: Dictionary = await %TunnelXFilesystem.fetch(drawing.path)
 	if file.error != OK:
 		return null
-	var doc := Reader.new().read(file.path)
+	# Only the path crosses into the worker. The scene and inbox remain
+	# live on the main thread until we take ownership of the complete peer.
+	if _worker.start(_prepare.bind(file.path)) != OK:
+		return null
+	while _worker.is_alive():
+		await get_tree().process_frame
+	if not _worker.is_started():
+		return null
+	var peer: Peer = _worker.wait_to_finish()
+	return peer if peer and peer._hello() == drawing.base and peer._link(_slot) else null
+
+static func _prepare(path: String) -> Peer:
+	var doc := Reader.new().read(path)
 	if not doc:
 		return null
 	Peer.Batch.Elevation.derive(doc)
 	Peer.Batch.Areas._derive(doc)
-	var peer := Peer.new(doc)
-	return peer if peer._hello() == drawing.base and peer._link(_slot) else null
+	return Peer.new(doc)
 
 func _mirror(drawing: Drawing) -> void:
-	var peer := await _load_peer(drawing)
-	if not peer:
-		%Status.text = "Missing or different XML: " + drawing.source
+	# One consumer preserves offer order even for mixed HTTP and local files.
+	_mirrors.append(drawing)
+	if _mirrors.size() > 1:
 		return
-	_install(drawing, peer, true)
+	while _mirrors:
+		var next := _mirrors[0]
+		var peer := await _load_peer(next)
+		if not peer:
+			%Status.text = "Missing or different XML: " + next.source
+		else:
+			peer._receive(next.inbox)
+			if peer._error:
+				%Status.text = peer._error
+			else:
+				next.inbox.clear()
+				_install(next, peer, true)
+		_mirrors.pop_front()
 
 # Validate every base and replay all released edits before exposing any
 # candidate. A retry can reuse the entire inbox, including skipped edits.

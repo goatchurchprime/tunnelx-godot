@@ -63,6 +63,9 @@ func _step() -> void:
 func _settle() -> void:
 	for tick in 8:
 		await _step()
+	for i in 3:
+		while _collab(i)._mirrors:
+			await process_frame
 
 func _connect(i: int) -> void:
 	scene.get_child(i).get_node("Connect").pressed.emit()
@@ -71,6 +74,8 @@ func _connect(i: int) -> void:
 
 func _join(i: int) -> void:
 	_collab(i)._button.pressed.emit()
+	while _collab(i)._loading:
+		await process_frame
 	assert(not _collab(i).visible)
 
 func _drain() -> void:
@@ -94,9 +99,9 @@ func _run() -> void:
 	root.add_child(scene)
 	scene.get_node("Delay").stop()
 	await _connect(1)
-	_join(1)
+	await _join(1)
 	await _connect(2)
-	_join(2)
+	await _join(2)
 	await process_frame
 	var a = scene._editors[0]
 	var b = scene._editors[1]

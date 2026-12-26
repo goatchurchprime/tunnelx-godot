@@ -30,6 +30,7 @@ var _guide := -1
 const History = preload("../editing/lamport_peer.gd")
 var _history: History
 var _panels_pending := false
+var _plan_pending := false
 var _source_file := ""
 var _current_file := ""
 var _open_generation := 0
@@ -55,7 +56,16 @@ func _close_menus(opening: MenuButton = null) -> void:
 func _ready() -> void:
 	visibility_changed.connect(func():
 		%Coordinates._pixel = Vector2.INF
-		if _panels_pending and is_visible_in_tree():
+		if _plan_pending and is_visible_in_tree():
+			var state: Dictionary = %sketches._editing.get_metadata(0)
+			if _history._batch._subsets_changed:
+				_restore_subsets(state)
+			_clear_panel_changes()
+			_open_layout(state)
+			_list_images()
+			_edit_status()
+			_update_title()
+		elif _panels_pending and is_visible_in_tree():
 			%Downsketch._clear()
 			_present_history({})
 			_update_title())
@@ -430,6 +440,8 @@ func _store_sketch(state: Dictionary) -> void:
 	state.style = %PlanSymbols._styles._active
 	state.subsets = %subs._direct.duplicate()
 	state.mapping = %subs._mapping.duplicate()
+	if _plan_pending:
+		return # The installed meshes and symbol placements belong to another sketch.
 	state.colour = _area_colour
 	state.colours = _colours
 	state.fills = world.get_node("AreaFill").visible
@@ -498,17 +510,28 @@ func _switch_sketch(row: TreeItem) -> void:
 		camera._update_pose()
 		_select_style(state.line)
 	_restore_subsets(state)
+	_plan_pending = state.has("collaboration") and not is_visible_in_tree()
+	if _plan_pending:
+		_areas = document._areas
+	else:
+		_open_layout(state)
+	if returning:
+		if _current_file:
+			_remember(_current_file)
+		_edit_status()
+
+func _open_layout(state: Dictionary) -> void:
+	_plan_pending = false
 	_restore_layout(state)
+	if state.get("fit_on_show") == [camera.focus, camera.size]:
+		_fit()
+	state.erase("fit_on_show")
 	if _draft:
 		if not document.positions.has(_draft._start):
 			%PlanNodes._preview_start(_draft._start, _draft._points[0])
 		%PlanNodes._endpoints = {_draft._start: Color("ff80ff")}
 	if document.paths.size() and not world.get_node("Paths").get_child_count() and not world.get_node("Centreline").mesh:
 		%ConnectiveVisible.button_pressed = true
-	if returning:
-		if _current_file:
-			_remember(_current_file)
-		_edit_status()
 
 func _restore_subsets(state: Dictionary) -> void:
 	var styles = %PlanSymbols._styles
@@ -649,6 +672,10 @@ func _settled(ids: PackedInt64Array, removed: PackedInt64Array, _faces: PackedIn
 
 func _fit() -> void:
 	if document and not document.paths.is_empty():
+		if _plan_pending:
+			# A host may explicitly position the camera before first display.
+			%sketches._editing.get_metadata(0).fit_on_show = [camera.focus, camera.size]
+			return
 		world._frame_bounds()
 		camera.frame(world.bounds)
 

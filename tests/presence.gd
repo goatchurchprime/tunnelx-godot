@@ -50,12 +50,12 @@ func _run() -> void:
 	b = scene._editors[1]
 	c = scene._editors[2]
 	await _connect(1)
-	_join(1)
+	await _join(1)
 	a._change_style(1)
 	_draw(a, Vector2.ZERO, Vector2(1,1))
 	await _settle()
 	await _connect(2)
-	_join(2)
+	await _join(2)
 	await _drain()
 	for editor in [a,b,c]:
 		scene._focus_claw(editor)
