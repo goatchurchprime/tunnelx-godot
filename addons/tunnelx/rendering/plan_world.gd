@@ -77,6 +77,13 @@ func _remove_stroke(id: int) -> void:
 		_dirty[item] = true
 
 func _stroke(path: Sketch.OnePath) -> void:
+	var batch := Batch.new()
+	batch._tolerance = _tolerance
+	batch.add(path, _doc.heights.get(path.start, 0.0), _doc.heights.get(path.finish, 0.0), _slot(path._path_id))
+	batch.indices.clear()
+	_group_stroke(path, batch)
+
+func _group_stroke(path: Sketch.OnePath, batch: Batch) -> void:
 	var id := path._path_id
 	var layer := get_node(_layer(path.style)) as MeshInstance3D
 	# The cell only chooses neighbours. Godot culls against the actual
@@ -97,10 +104,6 @@ func _stroke(path: Sketch.OnePath) -> void:
 			groups.append(item)
 			_parts[item] = {}
 		_lines[id] = item
-	var batch := Batch.new()
-	batch._tolerance = _tolerance
-	batch.add(path, _doc.heights.get(path.start, 0.0), _doc.heights.get(path.finish, 0.0), _slot(id))
-	batch.indices.clear()
 	_parts[item][id] = batch
 	_dirty[item] = true
 	_writes += 1
@@ -136,6 +139,22 @@ func _flush_strokes() -> void:
 		_uploads += 1
 	_dirty.clear()
 
+# Workers receive sampled points, never paths or the scene. The main thread
+# groups each batch in drawing order and reads its arrays only after the join.
+class _Stroke:
+	var batch := Batch.new()
+	var points: PackedVector2Array
+	var tick: int
+	var key: String
+	var start: float
+	var finish: float
+	var slot: int
+
+static func _prepare_stroke(i: int, jobs: Array[_Stroke]) -> void:
+	var job := jobs[i]
+	job.batch._polyline(job.points, job.tick, job.key, job.start, job.finish, job.slot)
+	job.batch.indices.clear()
+
 func _open_plan(doc: Sketch) -> void:
 	for item in _parts.keys() + _fill_keys.keys():
 		item.free()
@@ -149,11 +168,30 @@ func _open_plan(doc: Sketch) -> void:
 	_slots.clear()
 	_free.clear()
 	_doc = doc
+	var strokes: Array[Sketch.OnePath] = []
+	var jobs: Array[_Stroke] = []
 	for path in doc.paths:
-		_slot(path._path_id)
+		var slot := _slot(path._path_id)
 		_ends[path._path_id] = [path.start, path.finish]
-		if path.style != "centreline":
+		if path.style == "centreline":
+			continue
+		if doc.paths.size() < 128:
 			_stroke(path)
+			continue
+		var job := _Stroke.new()
+		job.points = path._curve(_tolerance)
+		job.tick = path._ends[1] if job.points.size() > path.points.size() else 1
+		job.key = "elev" if path.style == "connective" and path._elevation_path else path.style
+		job.start = doc.heights.get(path.start, 0.0)
+		job.finish = doc.heights.get(path.finish, 0.0)
+		job.slot = slot
+		strokes.append(path)
+		jobs.append(job)
+	if jobs:
+		var task := WorkerThreadPool.add_group_task(_prepare_stroke.bind(jobs), jobs.size(), mini(4, jobs.size()))
+		for i in strokes.size():
+			_group_stroke(strokes[i], jobs[i].batch)
+		WorkerThreadPool.wait_for_group_task_completion(task)
 	_flush_strokes()
 	_survey()
 	_frame_bounds()

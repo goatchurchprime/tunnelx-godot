@@ -17,7 +17,9 @@ func _path(doc: Sketch, a: int, b: int, style := "wall", effect := "") -> void:
 	doc._append_path(p)
 
 func _coverage(points: PackedVector2Array) -> float:
-	var triangles := Fill._triangles(points)
+	return _triangle_area(Fill._triangles(points))
+
+func _triangle_area(triangles: PackedVector2Array) -> float:
 	var total := 0.0
 	for i in range(0, triangles.size(), 3):
 		var a := triangles[i]
@@ -83,6 +85,7 @@ func _run() -> void:
 	assert(faces.size() == 1 and faces[0].z == 10)
 	assert(faces[0].boundary.size() == 10 and faces[0].roots.is_empty())
 	assert(_coverage(faces[0].points) == 64)
+	assert(Fill._plan_triangles(faces[0].points) == Fill._triangles(faces[0].points))
 	# A sloped plane with a hole. Band cuts must follow the same plane
 	# and the world mesh must not change the cached plan geometry.
 	for i in 8:
@@ -100,7 +103,9 @@ func _run() -> void:
 	faces = Areas._derive(doc)
 	assert(faces.size() == 2)
 	assert(faces.any(func(f): return f.effect == 2 and f.roots == [10]))
-	assert(_coverage(PackedVector2Array([points[0], points[2], points[1], points[3]])) == 50)
+	var crossing := PackedVector2Array([points[0], points[2], points[1], points[3]])
+	assert(_coverage(crossing) == 50)
+	assert(Fill._plan_triangles(crossing) == Fill._triangles(crossing))
 	# No interior node at this crossing. Only the departure angle matters.
 	doc._detach(doc.paths[9])
 	doc.paths[9].points.insert(1, Vector2(12,12))
@@ -114,6 +119,7 @@ func _run() -> void:
 	if args and FileAccess.get_sha256(args[0]) == "e6365001d324aec33b07a7de3856163523609c7b00917105be5bbb5b74aed654":
 		scene.get_node("%Update").get_popup().id_pressed.emit(1)
 		_check_fishface(scene._areas)
+		_check_fills(scene._areas)
 		_check_links(scene.document)
 		assert(absf(scene.document.heights[5645] + 3271.52788) < 0.001)
 	_edit_areas(scene)
@@ -247,6 +253,41 @@ func _check_fishface(faces: Array) -> void:
 	lines.sort()
 	assert("\n".join(lines).sha256_text() == "d22a405354be75f1db33c337ae5c5229c7a3e3c8fa6b8d44baaabe3bceeaca59")
 	print("All 893 Fishface boundaries, area signals and Connective lists match Java")
+
+# Cancelling triangle interiors must leave exactly the original outline.
+# Bands split boundary edges, so compare those to the original sweep directly.
+func _edge(edges: Dictionary, a: Vector2, b: Vector2) -> void:
+	var key := Vector4(a.x, a.y, b.x, b.y) if a < b else Vector4(b.x, b.y, a.x, a.y)
+	if not edges.erase(key):
+		edges[key] = true
+
+func _check_fills(faces: Array) -> void:
+	var native := 0
+	var count := 0
+	for face in faces:
+		var points: PackedVector2Array = face._plan_points
+		var tris: PackedVector2Array = face.triangles
+		assert(points == face.points)
+		count += tris.size() / 3
+		var reference := Fill._triangles(points)
+		if tris == reference:
+			continue
+		assert(not Fill._crosses(points))
+		var edges := {}
+		var perimeter := 0.0
+		for i in points.size():
+			_edge(edges, points[i - 1], points[i])
+			perimeter += points[i - 1].distance_to(points[i])
+		for i in range(0, tris.size(), 3):
+			_edge(edges, tris[i], tris[i + 1])
+			_edge(edges, tris[i + 1], tris[i + 2])
+			_edge(edges, tris[i + 2], tris[i])
+		assert(edges.is_empty())
+		# The sweep rounds interpolated edge cuts to float32 sketch coordinates.
+		assert(absf(_triangle_area(tris) - _triangle_area(reference)) <= 0.0005 * perimeter)
+		native += 1
+	assert(native > 750)
+	print("Fishface plan coverage passed, ", native, " native faces, ", count, " triangles")
 
 func _check_links(doc: Sketch) -> void:
 	var fresh := Areas._snapshot(doc)

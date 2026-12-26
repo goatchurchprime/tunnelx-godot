@@ -44,7 +44,12 @@ static func _check(editor) -> void:
 		for id in w._parts[item]:
 			var path = doc._paths_by_id[id]
 			assert(item.get_parent().name == w._layer(path.style))
+			var first: int = batch.vertices.size()
 			batch.add(path, doc.heights.get(path.start, 0), doc.heights.get(path.finish, 0), w._slots[id])
+			var part = w._parts[item][id]
+			assert(part.colours == batch.colours.slice(first))
+			assert(part.directions == batch.directions.slice(first))
+			assert(part.distances == batch.distances.slice(first))
 		var arrays = item.mesh.surface_get_arrays(0)
 		assert(arrays[Mesh.ARRAY_VERTEX] == batch.vertices)
 		assert(arrays[Mesh.ARRAY_CUSTOM0] == batch.styles)

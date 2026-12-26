@@ -112,6 +112,109 @@ static func _stripe_normal(index: int) -> Vector2:
 		step *= 0.5
 	return Vector2(sin(angle), -cos(angle))
 
+# A bridge to an inner ring visits a vertex twice. Keep the even-odd
+# sweep for these outlines and for polygons the ear clipper cannot handle.
+static func _simple_indices(points: PackedVector2Array) -> PackedInt32Array:
+	var seen := {}
+	for p in points:
+		if seen.has(p):
+			return PackedInt32Array()
+		seen[p] = true
+	if points.size() < 3:
+		return PackedInt32Array()
+	var indices := Geometry2D.triangulate_polygon(points)
+	if indices and _crosses(points):
+		return PackedInt32Array()
+	return indices
+
+# Ear clipping can succeed on a self-intersection (including on Fishface).
+# Sweep the edge bounds, testing only non-neighbours that overlap in both axes.
+static func _crosses(points: PackedVector2Array) -> bool:
+	var bounds: Array[Rect2] = []
+	var order: Array[Vector2] = []
+	for i in points.size():
+		bounds.append(Rect2(points[i - 1], points[i] - points[i - 1]).abs())
+		order.append(Vector2(bounds[i].position.x, i))
+	order.sort()
+	for k in order.size():
+		var i := int(order[k].y)
+		var a := points[i - 1]
+		var b := points[i]
+		var box := bounds[i]
+		for l in range(k + 1, order.size()):
+			var j := int(order[l].y)
+			if bounds[j].position.x > box.end.x:
+				break
+			if absi(j - i) == 1 or absi(j - i) == points.size() - 1 or not box.intersects(bounds[j], true):
+				continue
+			var c := points[j - 1]
+			var d := points[j]
+			if (b - a).cross(c - a) * (b - a).cross(d - a) <= 0 and (d - c).cross(a - c) * (d - c).cross(b - c) <= 0:
+				return true
+	return false
+
+static func _plan_triangles(points: PackedVector2Array) -> PackedVector2Array:
+	var indices := _simple_indices(points)
+	if indices.is_empty():
+		return _triangles(points)
+	var result := PackedVector2Array()
+	result.resize(indices.size())
+	for i in indices.size():
+		result[i] = points[indices[i]]
+	return result
+
+class _PlanFill:
+	var points: PackedVector2Array
+	var height: float
+	var triangles: PackedVector2Array
+	var vertices := PackedVector3Array()
+
+	func _init(face: Sketch.OneArea, paths: Array, tolerance: float) -> void:
+		points = face.points if tolerance == Sketch.OnePath._FLATNESS else Areas._outline(paths, face.boundary, tolerance)
+		height = face.z
+
+	func _build(tris: PackedVector2Array) -> void:
+		triangles = tris
+		vertices.resize(triangles.size())
+		for i in triangles.size():
+			var point := triangles[i]
+			vertices[i] = Vector3(point.x, height, point.y) * 0.1
+
+	func _install(face: Sketch.OneArea, tolerance: float) -> void:
+		face._plan_points = points
+		face.triangles = triangles
+		face._vertices = vertices
+		face._plan_tolerance = tolerance
+
+static func _prepare_at(i: int, jobs: Array[_PlanFill]) -> void:
+	jobs[i]._build(_plan_triangles(jobs[i].points))
+
+# Keep the live faces on the main thread. While the worker pool processes
+# the snapshots, the editor can lay out labels, symbols and node markers.
+class _PendingFills:
+	var targets: Array[Sketch.OneArea] = []
+	var jobs: Array[_PlanFill] = []
+	var task := -1
+	var tolerance: float
+
+	func _finish() -> void:
+		if task != -1:
+			WorkerThreadPool.wait_for_group_task_completion(task)
+			for i in jobs.size():
+				jobs[i]._install(targets[i], tolerance)
+
+static func _prepare_plan(faces: Array, paths: Array, tolerance: float) -> _PendingFills:
+	var work := _PendingFills.new()
+	work.tolerance = tolerance
+	if faces.size() >= 16:
+		for face in faces:
+			if face._visible and face._plan_tolerance != tolerance:
+				work.targets.append(face)
+				work.jobs.append(_PlanFill.new(face, paths, tolerance))
+	if work.jobs:
+		work.task = WorkerThreadPool.add_group_task(_prepare_at.bind(work.jobs), work.jobs.size(), mini(4, work.jobs.size()))
+	return work
+
 static func _mesh(faces: Array, detail := false, paths := [], tolerance := Sketch.OnePath._FLATNESS) -> ArrayMesh:
 	return _build_fill(faces, paths, tolerance, detail, false)
 
@@ -130,12 +233,9 @@ static func _build_fill(faces: Array, paths: Array, tolerance: float, detail: bo
 		# ranges [0,1] and [2,3] distinguish alternating stripe colours.
 		var ramp: float = (face._fraction if face._fraction != null else fraction) + (2.0 * (index % 2) if striped else 0.0)
 		if face._plan_tolerance != tolerance:
-			face._plan_tolerance = tolerance
-			face._plan_points = face.points if tolerance == Sketch.OnePath._FLATNESS else Areas._outline(paths, face.boundary, tolerance)
-			face._vertices.clear()
-			face.triangles = _triangles(face._plan_points)
-			for point in face.triangles:
-				face._vertices.append(Vector3(point.x, face.z, point.y) * 0.1)
+			var job := _PlanFill.new(face, paths, tolerance)
+			job._build(_plan_triangles(job.points))
+			job._install(face, tolerance)
 		# Java paints a translucent mask immediately before each quality fill.
 		# Use the area rank for depth so even equal-height crossings are ordered.
 		var depth := (index + 1.0) / (faces.size() + 1.0) if detail else fraction
@@ -236,19 +336,16 @@ static func _contour(doc: Sketch, boundary: Array) -> PackedVector3Array:
 
 static func _append_surface(out: PackedVector3Array, contour: PackedVector3Array) -> void:
 	var points := PackedVector2Array()
-	var heights := {}
 	for p in contour:
-		var xy := Vector2(p.x, p.z)
-		points.append(xy)
-		heights[xy] = p.y
-	# Simple outlines can use the boundary vertices directly. A bridge to
-	# an inner ring repeats vertices and needs even-odd tessellation.
-	if heights.size() == points.size():
-		var indices := Geometry2D.triangulate_polygon(points)
-		if not indices.is_empty():
-			for i in indices:
-				out.append(contour[i])
-			return
+		points.append(Vector2(p.x, p.z))
+	var indices := _simple_indices(points)
+	if indices:
+		for i in indices:
+			out.append(contour[i])
+		return
+	var heights := {}
+	for i in points.size():
+		heights[points[i]] = contour[i].y
 	_append_bands(out, points, heights)
 
 

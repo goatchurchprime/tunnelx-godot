@@ -564,6 +564,7 @@ func _restore_layout(state: Dictionary) -> void:
 	for i in %Colour.get_popup().item_count:
 		%Colour.get_popup().set_item_checked(i, %Colour.get_popup().get_item_id(i) == _area_colour)
 	world._open_plan(document)
+	var fills := AreaFill._prepare_plan(_areas, document.paths, world._tolerance)
 	document.geometry_committed.connect(_settled)
 	%PlanLabels._load_labels(document)
 	%PlanSymbols._load_symbols(document)
@@ -572,6 +573,7 @@ func _restore_layout(state: Dictionary) -> void:
 		if path._label or path._symbols:
 			_annotation_indices[path._path_id] = path._index
 	%PlanNodes._load_nodes(document.positions)
+	fills._finish()
 	_refresh_document()
 	_sync_layers()
 	_refresh_fills()

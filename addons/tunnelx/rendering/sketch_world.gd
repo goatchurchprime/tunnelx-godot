@@ -73,10 +73,16 @@ class Batch:
 	func add(path: Sketch.OnePath, start: float, finish: float, path_id: int) -> void:
 		var points := path._curve(_tolerance)
 		var tick_end := path._ends[1] if points.size() > path.points.size() else 1
+		var key := "elev" if path.style == "connective" and path._elevation_path else path.style
+		_polyline(points, tick_end, key, start, finish, path_id, path)
+
+	# A normal plan stroke needs only sampled coordinates and scalar attributes.
+	# Only detail rendering consults the path for style rules and layer order.
+	func _polyline(points: PackedVector2Array, tick_end: int, key: String, start: float,
+			finish: float, path_id: int, path: Sketch.OnePath = null) -> void:
 		var length := 0.0
 		for i in range(1, points.size()):
 			length += points[i].distance_to(points[i - 1])
-		var key := "elev" if path.style == "connective" and path._elevation_path else path.style
 		var style: Array = STYLES.get(key, STYLES.detail)
 		var boundary := key in ["pitchbound", "ceilingbound"]
 		var unit := 1.0
@@ -97,7 +103,7 @@ class Batch:
 				if boundary:
 					style[2] = gap + 1.0 if blank > 0 else 0.0
 					style[3] = 1.0 if blank > 0 else 0.0
-		var layers: Vector2 = _layers.get(path, Vector2.ZERO)
+		var layers: Vector2 = _layers.get(path, Vector2.ZERO) if path else Vector2.ZERO
 		_depth = layers.y if layers.y else 0.000001
 		var shadow_width := float(rule.get("shadowstrokewidth", 0))
 		var shadow_colour := Color.TRANSPARENT
