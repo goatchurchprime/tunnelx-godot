@@ -4,6 +4,8 @@ const Sketch = preload("../document/sketch.gd")
 const Areas = preload("../geometry/areas.gd")
 const AreaFill = preload("../rendering/area_fill.gd")
 
+const Budget = preload("build_budget.gd")
+var _budget: Budget
 var _bounds := AABB()
 var _leg_points := PackedVector3Array()
 var _leg_ids := PackedInt32Array()
@@ -94,30 +96,60 @@ func _build(source: Node, offset: Vector3, matches: Dictionary, colour: Color, f
 	_surfaces = Groups.new($Areas, 16, true)
 	_symbols = Groups.new($Symbols, 128)
 	for path in _doc.paths:
+		if _budget and Time.get_ticks_usec() >= _budget._deadline:
+			if not await _budget._next_frame():
+				return
 		_pending[path._path_id] = true
 	# Snapshot contours on the main thread. Workers never touch a sketch,
 	# its curve caches, or the scene. Each owns one fixed array slot at a time.
-	var faces := _doc._areas if _doc._areas_ready else Areas._snapshot(_doc)
+	var faces := _doc._areas
+	if not _doc._areas_ready:
+		if _budget:
+			faces = []
+			_budget._snapshots.append(faces)
+			var seen := {}
+			for i in _doc.paths.size():
+				if Time.get_ticks_usec() >= _budget._deadline:
+					if not await _budget._next_frame():
+						return
+				Areas._scan_path(_doc, i, seen, faces, false)
+			faces.sort_custom(Areas._earlier)
+		else:
+			faces = Areas._snapshot(_doc)
 	var surfaces: Array[PackedVector3Array] = []
 	for face in faces:
+		if _budget and Time.get_ticks_usec() >= _budget._deadline:
+			if not await _budget._next_frame():
+				return
 		if face.effect == 0:
 			surfaces.append(_surface_contour(face))
 	var task := -1
 	if surfaces:
 		task = WorkerThreadPool.add_group_task(_triangulate_at.bind(surfaces), surfaces.size(), mini(4, surfaces.size()))
-	_update_paths()
-	_survey(matches)
+		if _budget:
+			_budget._group = task
+	await _update_paths()
+	if not _budget or not (_budget._dirty or _budget._cancelled):
+		await _survey(matches)
 	if task != -1:
-		WorkerThreadPool.wait_for_group_task_completion(task)
+		if _budget:
+			await _budget._wait(task, true)
+		else:
+			WorkerThreadPool.wait_for_group_task_completion(task)
+	if _budget and (_budget._dirty or _budget._cancelled):
+		return
 	# Preserve drawing order, group membership and synchronous publication.
 	var index := 0
 	for face in faces:
+		if _budget and Time.get_ticks_usec() >= _budget._deadline:
+			if not await _budget._next_frame():
+				return
 		if face.effect == 0:
 			_surfaces._put(face.get_instance_id(), surfaces[index], AreaFill._subset_colour(face.subsets))
 			index += 1
-		if not _doc._areas_ready:
+		if not _budget and not _doc._areas_ready:
 			face.free()
-	_surfaces._flush()
+	await _surfaces._upload(_budget)
 	_bounds_now()
 	_doc.geometry_committed.connect(_queue_changes)
 
@@ -142,6 +174,9 @@ func _survey(matches: Dictionary) -> void:
 	_legs.clear()
 	var inks := {}
 	for path in _doc.paths:
+		if _budget and Time.get_ticks_usec() >= _budget._deadline:
+			if not await _budget._next_frame():
+				return
 		if path.style != "centreline" or path._elevation_centreline:
 			continue
 		_legs[path._path_id] = true
@@ -254,6 +289,9 @@ func _update_paths() -> bool:
 	var texts := {}
 	var symbol_parts := {}
 	for id in _pending:
+		if _budget and Time.get_ticks_usec() >= _budget._deadline:
+			if not await _budget._next_frame():
+				return false
 		var path: Sketch.OnePath = _doc._paths_by_id.get(id)
 		if not path or not (path._symbols or (path.style == "connective" and path._label)):
 			continue
@@ -273,10 +311,20 @@ func _update_paths() -> bool:
 		tasks.append(WorkerThreadPool.add_task(_layout_symbols.bind(symbol_parts, _styles), true))
 	else:
 		_layout_symbols(symbol_parts, _styles)
-	var notes_changed := _update_strokes()
+	if _budget:
+		_budget._tasks.append_array(tasks)
+	var notes_changed := await _update_strokes()
 	for task in tasks:
-		WorkerThreadPool.wait_for_task_completion(task)
+		if _budget:
+			await _budget._wait(task)
+		else:
+			WorkerThreadPool.wait_for_task_completion(task)
+	if _budget and (_budget._dirty or _budget._cancelled):
+		return false
 	for path in annotations:
+		if _budget and Time.get_ticks_usec() >= _budget._deadline:
+			if not await _budget._next_frame():
+				return false
 		var id := path._path_id
 		if not _doc.heights.has(path.start):
 			_floor_paths[id] = true
@@ -285,7 +333,7 @@ func _update_paths() -> bool:
 	_pending.clear()
 	if _links_dirty and not notes_changed:
 		_show_links(_near_nodes, _leaders)
-	_paths._flush()
+	await _paths._upload(_budget)
 	if _highlight and is_visible_in_tree() and $Paths.visible:
 		for id in _highlight_ids:
 			var group = _paths._by_id.get(id)
@@ -294,13 +342,16 @@ func _update_paths() -> bool:
 			if points != old and not _reversed(points, old):
 				$Gold._flash(id, points if points else old)
 	_highlight_ids.clear()
-	_symbols._flush()
+	await _symbols._upload(_budget)
 	return notes_changed
 
 func _update_strokes() -> bool:
 	var notes_changed := false
 	_path_updates += _pending.size()
 	for id in _pending:
+		if _budget and Time.get_ticks_usec() >= _budget._deadline:
+			if not await _budget._next_frame():
+				return false
 		var path: Sketch.OnePath = _doc._paths_by_id.get(id)
 		if _link_ids.has(id) or (path and path.style == "connective" and
 				(_near_nodes.has(path.start) or _near_nodes.has(path.finish))):
@@ -401,6 +452,9 @@ func _mask(covered: Dictionary) -> void:
 	_station_nodes.clear()
 	var points := PackedVector3Array()
 	for i in _leg_ids.size():
+		if _budget and Time.get_ticks_usec() >= _budget._deadline:
+			if not await _budget._next_frame():
+				return
 		if not covered.has(_leg_ids[i]):
 			for end in range(2 * i, 2 * i + 2):
 				points.append(_leg_points[end])
@@ -411,6 +465,9 @@ func _mask(covered: Dictionary) -> void:
 					_station_nodes[station] = _labels[end][2]
 	# Claim after drawing so every segment of the same shot survives together.
 	for id in _leg_ids:
+		if _budget and Time.get_ticks_usec() >= _budget._deadline:
+			if not await _budget._next_frame():
+				return
 		if id >= 0:
 			covered[id] = true
 	_drawn = points.size() / 2

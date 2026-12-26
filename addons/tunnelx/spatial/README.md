@@ -111,6 +111,27 @@ in the tree and the view processing. Removing a source discards its queued
 work and restores covered legs. Independent views may share the same sketch.
 A view keeps its original coordinate frame during edits.
 
+For latency-sensitive hosts, use the opt-in progressive build. Pass the same
+OpenSketch nodes and master as for `_rebuild`. Only read the new layers, light
+their materials or use the new bounds after the call returns true.
+
+```gdscript
+if not await $SpatialView.rebuild_progressive(sources, master):
+    return
+```
+
+The current layers stay live while a hidden replacement is prepared. A first
+load remains empty until publication. Geometry edits restart preparation.
+Removing a requested source or starting another build (including synchronous
+Refresh) cancels the outstanding call, which then returns false. A successful
+swap advances `_builds` once. Old meshes are released over subsequent frames.
+Allow memory for both copies during the swap.
+
+A shared 2 ms target covers staged work across layers. Individual mesh uploads,
+a long boundary walk, matching against a master survey and final publication
+can exceed it. Worker tasks finish in the background. The deadline is checked
+between operations and does not limit GPU or host-side work.
+
 The sketch emits `geometry_committed(path_ids, removed_face_ids, changed_face_ids,
 origin_changed)` after local repair or a complete Lamport delivery. Path IDs
 are session IDs. Face IDs are local Godot instance IDs and may already be
@@ -135,6 +156,7 @@ Run the following in a fresh Godot user profile with the local Expo data.
 
 ```sh
 fish="$HOME/data/cuccexpo/drawings/290/fishfacerazor3.xml"
+godot --headless --script tests/spatial_build.gd -- "$fish"
 godot --headless --script tests/progressive.gd -- "$fish"
 godot --headless --script tests/lamport.gd -- "$fish"
 godot --headless --script tests/lamport_join.gd -- "$fish"

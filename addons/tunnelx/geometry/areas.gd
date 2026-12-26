@@ -23,15 +23,18 @@ static func _snapshot(doc: Sketch, exterior := false) -> Array:
 	var seen := {}
 	var faces := []
 	for i in doc.paths.size():
-		if doc.paths[i].style in ["centreline", "connective"]:
-			continue
-		for seed in [i + 1, -i - 1]:
-			if not seen.has(seed):
-				var face := _walk(doc, seed, seen, exterior)
-				if face:
-					faces.append(face)
+		_scan_path(doc, i, seen, faces, exterior)
 	faces.sort_custom(_earlier)
 	return faces
+
+static func _scan_path(doc: Sketch, i: int, seen: Dictionary, faces: Array, exterior: bool) -> void:
+	if doc.paths[i].style in ["centreline", "connective"]:
+		return
+	for seed in [i + 1, -i - 1]:
+		if not seen.has(seed):
+			var face := _walk(doc, seed, seen, exterior)
+			if face:
+				faces.append(face)
 
 static func _earlier(a: Sketch.OneArea, b: Sketch.OneArea) -> bool:
 	if a.z != b.z:

@@ -83,7 +83,13 @@ func _space(count: int) -> Group:
 	return group
 
 func _flush() -> void:
+	_upload(null)
+
+func _upload(budget) -> void:
 	for group: Group in _dirty:
+		if budget and Time.get_ticks_usec() >= budget._deadline:
+			if not await budget._next_frame():
+				return
 		group.node.mesh = _mesh(group)
 		_writes += 1
 	_dirty.clear()
