@@ -91,13 +91,26 @@ func _build(source: Node, offset: Vector3, matches: Dictionary, colour: Color, f
 	_symbols = Groups.new($Symbols, 128)
 	for path in _doc.paths:
 		_pending[path._path_id] = true
+	# Snapshot contours on the main thread. Workers never touch a sketch,
+	# its curve caches, or the scene. Each owns one fixed array slot at a time.
+	var faces := _doc._areas if _doc._areas_ready else Areas._snapshot(_doc)
+	var surfaces: Array[PackedVector3Array] = []
+	for face in faces:
+		if face.effect == 0:
+			surfaces.append(_surface_contour(face))
+	var task := -1
+	if surfaces:
+		task = WorkerThreadPool.add_group_task(_triangulate_at.bind(surfaces), surfaces.size(), mini(4, surfaces.size()))
 	_update_paths()
 	_survey(matches)
-	# The editor already owns the linked faces. A bare survey viewer has
-	# no edit recorder, so its temporary snapshot must remain independent.
-	var faces := _doc._areas if _doc._areas_ready else Areas._snapshot(_doc)
+	if task != -1:
+		WorkerThreadPool.wait_for_group_task_completion(task)
+	# Preserve drawing order, group membership and synchronous publication.
+	var index := 0
 	for face in faces:
-		_surface(face)
+		if face.effect == 0:
+			_surfaces._put(face.get_instance_id(), surfaces[index], AreaFill._subset_colour(face.subsets))
+			index += 1
 		if not _doc._areas_ready:
 			face.free()
 	_surfaces._flush()
@@ -160,23 +173,31 @@ func _bounds_now() -> void:
 
 # Use the same contour and tessellator as AreaFill._surface_mesh. The
 # editor's subset visibility, stripe and detail caches are view-local.
-func _surface(face: Sketch.OneArea) -> void:
+func _surface_contour(face: Sketch.OneArea) -> PackedVector3Array:
+	_face_builds += 1
 	var id := face.get_instance_id()
 	_floor_faces.erase(id)
-	if face.effect != 0:
-		return
-	_face_builds += 1
 	var contour := AreaFill._contour(_doc, face.boundary)
 	if not contour:
 		_floor_faces[id] = true
 		for point in face.points:
 			contour.append(Vector3(point.x, _floor_z, point.y))
+	return contour
+
+static func _triangulate_at(index: int, surfaces: Array[PackedVector3Array]) -> void:
+	surfaces[index] = _triangulate(surfaces[index])
+
+static func _triangulate(contour: PackedVector3Array) -> PackedVector3Array:
 	var points := PackedVector3Array()
 	if contour.size() >= 3:
 		AreaFill._append_surface(points, contour)
 	for i in points.size():
 		points[i] *= 0.1
-	_surfaces._put(id, points, AreaFill._subset_colour(face.subsets))
+	return points
+
+func _surface(face: Sketch.OneArea) -> void:
+	if face.effect == 0:
+		_surfaces._put(face.get_instance_id(), _triangulate(_surface_contour(face)), AreaFill._subset_colour(face.subsets))
 
 func _set_floor(z: float) -> void:
 	if z == _floor_z:
