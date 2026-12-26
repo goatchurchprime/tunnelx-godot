@@ -27,7 +27,12 @@ to edit. **Automatic** uses the first non-image mapping frame in drawing order.
 its session path ID. Deleting that frame leaves the selection marked missing
 and undo restores the mapping. Copying scan XML leaves the choice alone.
 
-**Show** controls local 3D visibility. **Master** designates one shared survey
+**Show** controls one drawing’s 3D visibility and grey plan underlay for
+everyone. Each player's active plan remains visible and editable.
+**3D area colour** chooses Altitude or Subset for the whole session,
+including future drawings. The observer’s **By Subset** switch controls
+the same setting. The plan colour menu and centreline Depth stay independent.
+**Master** designates one shared survey
 for display suppression. Choosing it does not trim legs or change the import
 source. These settings live for the session, outside XML and drawing undo.
 
@@ -35,10 +40,33 @@ Collaboration sends a `presentation` dictionary over the existing ordered link.
 Forward it unchanged, including after the catalogue on late join. It contains
 `kind`, sketch `key`, `id` (presentation Lamport counter shifted left eight bits
 plus author slot), `field` and `value`. The highest ID wins independently for
-each sketch's `style` (name) and `frame` (0 automatic, -1 none, positive path ID).
-The project has one `master` field with value true and the chosen sketch key
-or key zero to clear. Any peer can relay the latest choices on join. Each peer
-needs the same fontcolours library. The link carries no style files.
+each row of the following table. Per-sketch fields have separate registers
+for each positive drawing key.
+
+| Field | Key | Value |
+| --- | --- | --- |
+| `style` | drawing | style name |
+| `frame` | drawing | integer, 0 automatic, -1 none, positive path ID |
+| `shown` | drawing | Boolean, including false |
+| `master` | drawing or 0 to clear | true |
+| `area_colour` | 0 | string `altitude` or `subset` |
+
+Any peer can relay the latest choices on join. Preserve the original ID
+and allow a different forwarding peer. Dispatch by field before interpreting
+key zero. A missing visibility setting defaults to shown. Each peer needs
+the same fontcolours library. The link carries no style files.
+
+For TunnelXR, accept the two new fields in SketchLink's presentation
+validator on both send and receive, keeping the existing local-file guard
+for positive keys. Pin matching copies on all devices. Older validators
+drop these choices. No new RPC is needed. The existing host reads
+`source._state.shown` and `editor.get_node("%sketches")._by_subset`.
+After a successful progressive build or manual Refresh, read the current
+choices again. Set the lit area shader’s `by_depth` to the inverse of
+`_by_subset`. On layer visibility changes, remask covered legs and update
+the floor footprint. Remove the host's direct local colour toggle when
+switching to the shared dropdown. These host integration details refer to
+the current private implementation.
 
 For a hidden multiplayer replica, call `hide()` on the Editor Control itself.
 Disabling only the enclosing SubViewport leaves the nested Plan drawing.

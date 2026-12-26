@@ -25,6 +25,7 @@ func _ready() -> void:
 			_list.set_column_custom_minimum_width(i, 48 if i == 2 else 57)
 	_list.item_edited.connect(_toggle)
 	_list.item_selected.connect(_options)
+	$AreaColour.item_selected.connect(func(i): _choose_area_colour(i == 1))
 	$Style.item_selected.connect(func(i): _choose("style", $Style.get_item_metadata(i)))
 	$Mapping.item_selected.connect(func(i): _choose("frame", $Mapping.get_item_metadata(i)))
 
@@ -33,12 +34,27 @@ func _toggle() -> void:
 	var col := _list.get_edited_column()
 	var state: Dictionary = row.get_metadata(0)
 	if col == 2:
-		state.shown = row.is_checked(col)
-		%Underlays._dirty = true
+		_choose_shown(state.source_node, row.is_checked(col))
 	elif col == 3:
 		_choose_master(state.source_node if row.is_checked(col) else null)
 
+# Local choices publish once. Received settings use only the setters,
+# including when a late join replays another player's choice.
+func _choose_area_colour(by_subset: bool) -> void:
+	_set_area_colour(by_subset)
+	owner.get_node("Collaboration")._publish_setting(null, "area_colour", "subset" if by_subset else "altitude")
+
+func _set_area_colour(by_subset: bool) -> void:
+	_by_subset = by_subset
+	$AreaColour.select(1 if by_subset else 0)
+
+func _choose_shown(source: Node, shown: bool) -> void:
+	_show_source(source, shown)
+	owner.get_node("Collaboration")._publish_setting(source, "shown", shown)
+
 func _show_source(source: Node, shown: bool) -> void:
+	if source._state.shown == shown:
+		return
 	source._state.shown = shown
 	%Underlays._dirty = true
 	for row in _list.get_root().get_children():
@@ -151,7 +167,7 @@ func _add(doc, title: String) -> TreeItem:
 		row.set_cell_mode(col, TreeItem.CELL_MODE_CHECK)
 		row.set_editable(col, true)
 	row.set_checked(2, true)
-	row.set_tooltip_text(2, "Show in my 3D view and as a grey 2D underlay. The editing sketch always stays visible in plan.")
+	row.set_tooltip_text(2, "Show for everyone in 3D and as a grey 2D underlay. Each editing sketch stays visible in plan.")
 	row.set_tooltip_text(3, "Shared master centreline")
 	if not _chosen and title == "1623-sketch.xml":
 		_set_master(sketch, false)

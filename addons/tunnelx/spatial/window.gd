@@ -46,6 +46,9 @@ func _process(_delta: float) -> void:
 			master = null
 		if master != _master:
 			_refresh()
+		if %BySubset.button_pressed != _sketches._by_subset:
+			%BySubset.set_pressed_no_signal(_sketches._by_subset)
+			_area_materials()
 		var changed := false
 		for row in %Layers.get_root().get_children():
 			var layer = row.get_metadata(0)
@@ -56,6 +59,7 @@ func _process(_delta: float) -> void:
 		if changed:
 			%SpatialView._mask()
 			_show_layers()
+			_pose() # Recompute clipping when another player reveals distant geometry.
 	if _revision == %SpatialView._revision or not %Layers.get_root():
 		return
 	_revision = %SpatialView._revision
@@ -82,8 +86,8 @@ func _ready() -> void:
 	%Areas.toggled.connect(_show_layers.unbind(1))
 	%Lines.toggled.connect(_show_layers.unbind(1))
 	%BySubset.toggled.connect(func(enabled):
-		_sketches._by_subset = enabled
-		_show_layers())
+		_sketches._choose_area_colour(enabled)
+		_area_materials())
 	%Depth.toggled.connect(_show_layers.unbind(1))
 	%Labels.toggled.connect(func(enabled):
 		%SpatialView.get_node("Labels").visible = enabled
@@ -177,19 +181,24 @@ func _toggle() -> void:
 	var row: TreeItem = %Layers.get_edited()
 	var layer = row.get_metadata(0)
 	layer.visible = row.is_checked(0)
-	_sketches._show_source(layer._source, layer.visible)
+	_sketches._choose_shown(layer._source, layer.visible)
 	%SpatialView._mask()
 	_show_layers()
 	_pose()
 
+func _area_materials() -> void:
+	for layer in %SpatialView._layers:
+		layer.get_node("Areas").material_override.set_shader_parameter("by_depth", not %BySubset.button_pressed)
+	%Overlay.queue_redraw()
+
 func _show_layers() -> void:
+	_area_materials()
 	%Overlay._reset()
 	for row in %Layers.get_root().get_children():
 		var layer = row.get_metadata(0)
 		layer.get_node("Centreline").visible = %Lines.button_pressed
 		layer.get_node("Centreline").material_override.set_shader_parameter("by_depth", %Depth.button_pressed)
 		layer.get_node("Areas").visible = %Areas.button_pressed
-		layer.get_node("Areas").material_override.set_shader_parameter("by_depth", not %BySubset.button_pressed)
 		row.set_text(1, "%d / %d segments" % [layer._drawn, layer._leg_ids.size()] if layer.visible and %Lines.button_pressed else "—")
 
 func _fit(bounds: AABB) -> void:

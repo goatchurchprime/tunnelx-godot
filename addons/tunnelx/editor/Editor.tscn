@@ -918,6 +918,18 @@ columns = 4
 hide_root = true
 select_mode = 1
 
+[node name="AreaColour" type="OptionButton" parent="Workspace/SidePanel/Panels/sketches"]
+layout_mode = 2
+fit_to_longest_item = false
+clip_text = true
+tooltip_text = "Colour all 3D areas for everyone. Each drawing uses its own subset style and mapping."
+item_count = 2
+selected = 0
+popup/item_0/text = "3D area colour: Altitude"
+popup/item_0/id = 0
+popup/item_1/text = "3D area colour: Subset"
+popup/item_1/id = 1
+
 [node name="Style" type="OptionButton" parent="Workspace/SidePanel/Panels/sketches"]
 layout_mode = 2
 fit_to_longest_item = false

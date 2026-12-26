@@ -162,12 +162,18 @@ func _setting(message: Dictionary) -> void:
 		"frame":
 			if not key or not value is int or value < -1:
 				return
+		"shown":
+			if not key or not value is bool:
+				return
+		"area_colour":
+			if key or not value is String or value not in ["altitude", "subset"]:
+				return
 		"master":
 			if not value is bool or not value:
 				return
 		_:
 			return
-	var register: String = "master" if field == "master" else "%d/%s" % [key, field]
+	var register: String = field if field in ["master", "area_colour"] else "%d/%s" % [key, field]
 	_setting_clock = maxi(_setting_clock, id >> 8)
 	if _settings.has(register) and _settings[register].id >= id:
 		return
@@ -175,6 +181,9 @@ func _setting(message: Dictionary) -> void:
 	_apply_setting(message)
 
 func _apply_setting(message: Dictionary) -> void:
+	if message.field == "area_colour":
+		%sketches._set_area_colour(message.value == "subset")
+		return
 	if not message.key:
 		%sketches._set_master(null)
 		return
@@ -183,6 +192,8 @@ func _apply_setting(message: Dictionary) -> void:
 		if drawing and drawing.key == message.key:
 			if message.field == "master":
 				%sketches._set_master(source)
+			elif message.field == "shown":
+				%sketches._show_source(source, message.value)
 			else:
 				%sketches._apply(source._state, message.field, message.value)
 			return

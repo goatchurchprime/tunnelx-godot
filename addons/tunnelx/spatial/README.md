@@ -7,11 +7,11 @@ It reuses drawings that are already open, including unsaved edits. This
 preset and its refresh include only 1623, Upper B and Fish Face. The general
 Spatial view command includes all open drawings and assumes compatible grids.
 
-The **Show** column in **Sketches** controls local visibility in both views.
+The **Show** column in **Sketches** controls visibility for everyone in both views.
 Checked neighbours appear as thin grey lines behind the active 2D drawing,
 aligned by the sketches’ survey offsets. Only the active sketch accepts picks
 and edits. It stays visible in plan even when unchecked. The checkbox still
-controls its visibility in 3D. Other players keep their own choices.
+controls its visibility in 3D. Each player keeps their own editing target and camera.
 
 Drag to orbit, middle or right drag to pan, and use the wheel to zoom at the
 pointer. Double-click a passage surface, wall or survey leg to centre the
@@ -30,8 +30,9 @@ views. In perspective they follow a plane 60 cm below the viewer's eyes.
 The committed stroke uses the drawing's normal node heights. These previews
 are local to the viewing camera and do not change the drawing or the pose.
 
-**By Subset** switches passage surfaces from height to the subset colours
-chosen in **Sketches**. This choice is local. **Depth** independently colours
+**By Subset** and **Sketches → 3D area colour** control the same shared
+choice. **Altitude** is the default. **Subset** uses each drawing’s style
+and mapping. The setting applies to drawings opened later as well. **Depth** independently colours
 the centreline by elevation using the height ramp. The key includes the drawing's vertical offset, in metres.
 The range covers all layers, follows changes to height extremes and stays fixed
 while navigating or hiding layers. Turn Depth off for per-drawing leg colours.

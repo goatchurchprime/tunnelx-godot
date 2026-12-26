@@ -155,7 +155,7 @@ func _draw() -> void:
 	pool._sync()
 	_occupied = pool._occupied.duplicate() if pool.visible else {}
 	_names.clear()
-	var show_key: bool = %SpatialView._has_heights and (%Areas.button_pressed or (%Lines.button_pressed and %Depth.button_pressed))
+	var show_key: bool = %SpatialView._has_heights and ((%Areas.button_pressed and not %BySubset.button_pressed) or (%Lines.button_pressed and %Depth.button_pressed))
 	if show_key:
 		_reserve(Rect2(size.x - 106, 0, 106, minf(size.y, 342)))
 	if %Stations.button_pressed:
