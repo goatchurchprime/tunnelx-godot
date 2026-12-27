@@ -26,7 +26,10 @@ func _setup(filesystem: Filesystem, defaults: Dictionary) -> void:
 	%Roots.item_selected.connect(_select_root)
 	%Roots.item_activated.connect(_browse_root)
 	%BrowseRoot.pressed.connect(_browse_root)
+	%PickFolder.pressed.connect(_pick_folder)
+	%FolderDialog.dir_selected.connect(_mount)
 	%Location.text_submitted.connect(_mount)
+	%Location.gui_input.connect(_location_input)
 	%Add.pressed.connect(func(): _mount(%Location.text))
 	%Remove.pressed.connect(_unmount)
 	%Up.pressed.connect(_up)
@@ -104,6 +107,17 @@ func _select_root() -> void:
 		%Remove.disabled = false
 		%BrowseRoot.disabled = false
 
+func _pick_folder() -> void:
+	var path := str(%Location.text).strip_edges()
+	if path.is_absolute_path() and not Filesystem._remote(path) and DirAccess.dir_exists_absolute(path):
+		%FolderDialog.current_dir = ProjectSettings.globalize_path(path)
+	%FolderDialog.popup_centered_ratio(0.75)
+
+func _location_input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_cancel"):
+		%Location.accept_event()
+		%Roots.grab_focus()
+
 func _mount(value: String) -> void:
 	var path := value.strip_edges()
 	if Filesystem._remote(path):
@@ -119,6 +133,8 @@ func _mount(value: String) -> void:
 		_roots[path] = short if short else path
 	_status("Mounted " + path)
 	_save_roots(path)
+	%Roots.scroll_to_item(%Roots.get_selected())
+	%Roots.grab_focus()
 
 func _unmount() -> void:
 	var path: String = %Roots.get_selected().get_metadata(0)

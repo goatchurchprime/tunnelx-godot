@@ -35,6 +35,27 @@ func _dialogs(editor: Node) -> void:
 	surface.gui_input.connect(func(event): viewport.push_input(event, true))
 	root.add_child(surface)
 	viewport.notify_mouse_entered()
+	var toggle := editor.get_node("%TabsOnly") as Button
+	var panels := editor.get_node("%Panels") as TabContainer
+	var tools := editor.get_node("Workspace/SidePanel/SketchLineStyle") as Control
+	var tab := panels.current_tab
+	var height := panels.size.y
+	_click(toggle.get_global_rect().get_center())
+	await process_frame
+	await process_frame
+	assert(not tools.visible and toggle.text == "Tools" and panels.size.y > height)
+	assert(panels.current_tab == tab)
+	editor._edit_controls(false)
+	assert(not toggle.visible and not tools.visible)
+	editor._edit_controls(true)
+	await process_frame
+	await process_frame
+	assert(toggle.visible and not tools.visible)
+	_click(toggle.get_global_rect().get_center())
+	await process_frame
+	await process_frame
+	assert(tools.visible and toggle.text == "Tabs" and panels.current_tab == tab)
+	print("Embedded sidebar Tabs and Tools passed")
 	var behind := Button.new()
 	behind.toggle_mode = true
 	behind.position = Vector2(5, 120)
@@ -69,6 +90,34 @@ func _dialogs(editor: Node) -> void:
 	_click(Vector2(dialog.position) + dialog.get_ok_button().get_global_rect().get_center())
 	await process_frame
 	assert(not dialog.visible)
+	# The directory picker uses the same forwarded input as File Open.
+	# Only confirm a mount in an isolated profile.
+	if OS.get_user_data_dir().begins_with("/tmp/") and not FileAccess.file_exists("user://tunnelx-mounts.cfg"):
+		var files := editor.get_node("%files")
+		editor.get_node("%Panels").current_tab = files.get_index()
+		await process_frame
+		await process_frame
+		var pick := files.get_node("%PickFolder") as Button
+		var folder := files.get_node("%FolderDialog") as FileDialog
+		_click(pick.get_global_rect().get_center())
+		await process_frame
+		assert(folder.visible and folder.is_embedded() and folder.file_mode == FileDialog.FILE_MODE_OPEN_DIR)
+		_click(Vector2(folder.position) + folder.get_cancel_button().get_global_rect().get_center())
+		await process_frame
+		assert(not folder.visible and not FileAccess.file_exists("user://tunnelx-mounts.cfg"))
+		_click(pick.get_global_rect().get_center())
+		folder.current_dir = ProjectSettings.globalize_path("res://tests")
+		await process_frame
+		_click(Vector2(folder.position) + folder.get_ok_button().get_global_rect().get_center())
+		await process_frame
+		var browse := files.get_node("%BrowseRoot") as Button
+		assert(not folder.visible and not browse.disabled and not files.get_node("%Location").has_focus())
+		assert(files.get_node("%Roots").get_selected().get_metadata(0).trim_suffix("/") == folder.current_dir.trim_suffix("/"))
+		_click(browse.get_global_rect().get_center())
+		await process_frame
+		assert(files.get_node("%Pages").current_tab == 1)
+		assert(files.get_node("%Entries").get_root().get_children().any(func(row): return row.get_text(0) == "network.xml"))
+		print("Embedded Mount folder, Cancel and Browse passed")
 	surface.free()
 	print("Embedded File Open receives forwarded clicks, Cancel, Escape and Open")
 

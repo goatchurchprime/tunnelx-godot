@@ -118,6 +118,9 @@ func _ready() -> void:
 	for button in $Menus.get_children():
 		if button is MenuButton:
 			button.about_to_popup.connect(_close_menus.bind(button))
+	%TabsOnly.toggled.connect(func(expanded: bool):
+		$Workspace/SidePanel/SketchLineStyle.visible = not expanded
+		%TabsOnly.text = "Tools" if expanded else "Tabs")
 	%Panels.set_tab_title(%TransferMonitor.get_index(), "monitor")
 	%TransferMonitor._editor = self
 	%Subsets.multi_selected.connect(func(_item, _column, _selected_now): _subset_selection())
@@ -553,7 +556,8 @@ func _keep_input(state: Dictionary) -> void:
 	%SymbolPanel.hide()
 
 func _edit_controls(enabled: bool) -> void:
-	$Workspace/SidePanel/SketchLineStyle.visible = enabled
+	$Workspace/SidePanel/SketchLineStyle.visible = enabled and not %TabsOnly.button_pressed
+	%TabsOnly.visible = enabled
 	for menu in [%Motion, %Action, %Import, %Subset, %Colour]:
 		menu.disabled = not enabled
 	for index in [3, 4, 5, 6, 7, 8, 9]:

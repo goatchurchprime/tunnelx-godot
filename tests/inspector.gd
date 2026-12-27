@@ -11,25 +11,43 @@ func _run() -> void:
 		print("Run with XDG_DATA_HOME=$(mktemp -d) for an empty inspector test profile.")
 		quit(2)
 		return
-	var fs := Filesystem.new()
-	root.add_child(fs)
-	var ui := preload("res://addons/tunnelx-filesystem/inspector.tscn").instantiate()
-	root.add_child(ui)
-	ui._setup(fs, {})
-	ui.get_node("%Location").text_submitted.emit("res://tests")
-	assert(ui.get_node("%Roots").get_selected())
-	ui.get_node("%BrowseRoot").pressed.emit()
-	assert(ui.get_node("%Pages").current_tab == 1)
-	var entries := ui.get_node("%Entries").get_root() as TreeItem
+	# Populate the fixture before the inspector first scans its cache.
 	var file := "res://tests/network.xml"
-	assert(entries.get_children().any(func(row): return row.get_metadata(0).path == file))
-	await fs.fetch(file)
-	assert(fs._events.front().source == "Disk")
 	DirAccess.make_dir_recursive_absolute(Filesystem._CACHE)
 	var url := "https://example.invalid/plan.xml?token=secret"
 	var target := Filesystem._target(url)
 	for path in [target, target + ".123.part", Filesystem._CACHE + "other", Filesystem._target(url + "2")]:
 		assert(DirAccess.copy_absolute(file, path) == OK)
+	var fs := Filesystem.new()
+	root.add_child(fs)
+	var ui := preload("res://addons/tunnelx-filesystem/inspector.tscn").instantiate()
+	root.add_child(ui)
+	ui._setup(fs, {})
+	await process_frame
+	var location := ui.get_node("%Location") as LineEdit
+	var roots := ui.get_node("%Roots") as Tree
+	var browse := ui.get_node("%BrowseRoot") as Button
+	assert(browse.disabled)
+	location.grab_focus()
+	location.text = "res://tests"
+	var key := InputEventKey.new()
+	key.keycode = KEY_ESCAPE
+	key.pressed = true
+	root.push_input(key, true)
+	assert(not location.has_focus() and ui._roots.is_empty())
+	location.grab_focus()
+	key.keycode = KEY_ENTER
+	root.push_input(key, true)
+	await process_frame
+	assert(roots.has_focus() and not browse.disabled)
+	assert(location.text == "res://tests")
+	assert(ui.get_node("%Roots").get_selected())
+	ui.get_node("%BrowseRoot").pressed.emit()
+	assert(ui.get_node("%Pages").current_tab == 1)
+	var entries := ui.get_node("%Entries").get_root() as TreeItem
+	assert(entries.get_children().any(func(row): return row.get_metadata(0).path == file))
+	await fs.fetch(file)
+	assert(fs._events.front().source == "Disk")
 	assert((await fs.fetch(url)).path == target)
 	assert(fs._events.front().source == "Cache")
 	assert("secret" not in FileAccess.get_file_as_string(Filesystem._INDEX))

@@ -23,11 +23,21 @@ columns = 2
 hide_root = true
 select_mode = 1
 
-[node name="Location" type="LineEdit" parent="Pages/Mounts"]
+[node name="LocationRow" type="HBoxContainer" parent="Pages/Mounts"]
+layout_mode = 2
+
+[node name="Location" type="LineEdit" parent="Pages/Mounts/LocationRow"]
 unique_name_in_owner = true
 layout_mode = 2
-placeholder_text = "Directory or https://…"
+size_flags_horizontal = 3
+placeholder_text = "Path or https://…"
 clear_button_enabled = true
+
+[node name="PickFolder" type="Button" parent="Pages/Mounts/LocationRow"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Mount folder…"
+tooltip_text = "Choose a local directory to add to the mounts list."
 
 [node name="Buttons" type="HBoxContainer" parent="Pages/Mounts"]
 layout_mode = 2
@@ -49,6 +59,7 @@ unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 text = "Browse"
+tooltip_text = "List the contents of the selected mount."
 
 [node name="Browse" type="VBoxContainer" parent="Pages"]
 layout_mode = 2
@@ -184,3 +195,9 @@ title = "Image preview"
 unique_name_in_owner = true
 expand_mode = 1
 stretch_mode = 5
+
+[node name="FolderDialog" type="FileDialog" parent="."]
+unique_name_in_owner = true
+title = "Mount a Folder"
+file_mode = 2
+access = 2

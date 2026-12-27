@@ -40,6 +40,11 @@ the browser and the app's requests. See `editor/main.gd` for the internal
 setup and Open button wiring. The host supplies the initial directory names
 and decides how to open files. Mounts are saved bookmarks within the app.
 
+In Mounts, choose **Mount folder…** to pick a local directory, or type a
+directory path or web URL and press Enter. Escape leaves the field without
+mounting. Select a mount and click **Browse**, or double-click its row, to
+list the contents.
+
 Activity keeps the last 300 operations in memory, newest first. Select a row
 for the full path and error details. Decode measures synchronous Image.load
 separately from file access. Download forces a fresh copy. Browse shows sizes
