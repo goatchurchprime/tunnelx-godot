@@ -20,6 +20,7 @@ var _editor_meshes := {}
 var _tints: Image
 var _draft: Draft
 var _stroke_number := 0
+var _draw_style := -1
 var _draw_splined := false
 var _refine_delay := 0.0
 var _last_curve_error := 0.0
@@ -216,7 +217,6 @@ func _ready() -> void:
 	%Fuse.pressed.connect(_fuse)
 	%Component.pressed.connect(_component)
 	%Action.get_popup().id_pressed.connect(_action)
-	%Motion.get_popup().id_pressed.connect(func(id): %Motion.get_popup().toggle_item_checked(id))
 	%Update.get_popup().id_pressed.connect(func(id):
 		if id in [0, 1]:
 			_verify(id == 0, id == 1, _action_name())
@@ -233,6 +233,15 @@ func _ready() -> void:
 	%Thinner.pressed.connect(_stroke.bind(-1))
 	%Display.get_popup().id_pressed.connect(func(id):
 		_detail_preview(false)
+		if id == 11:
+			%Display.get_popup().toggle_item_checked(id)
+			%PlanStations.visible = %Display.get_popup().is_item_checked(id)
+			if %PlanStations.visible and document:
+				_collect_visible_nodes()
+			else:
+				%PlanStations._clear()
+			%PlanNodes.queue_redraw()
+			return
 		if id == 10:
 			%Display.get_popup().toggle_item_checked(id)
 			_set_curve_tolerance(0.0 if %Display.get_popup().is_item_checked(id) else Sketch.OnePath._FLATNESS)
@@ -487,7 +496,7 @@ func _store_sketch(state: Dictionary) -> void:
 	state.tilt = camera.tilt
 	state.draft = _draft
 	state.joined = _draft != null and document.positions.has(_draft._start)
-	state.line = %LineStyle.selected
+	state.line = _draw_style
 	state.draw_splined = _draw_splined
 	state.flatness = world._tolerance
 	state.directory = %img._directory
@@ -558,9 +567,9 @@ func _keep_input(state: Dictionary) -> void:
 func _edit_controls(enabled: bool) -> void:
 	$Workspace/SidePanel/SketchLineStyle.visible = enabled and not %TabsOnly.button_pressed
 	%TabsOnly.visible = enabled
-	for menu in [%Motion, %Action, %Import, %Subset, %Colour]:
+	for menu in [%Action, %Import, %Subset, %Colour]:
 		menu.disabled = not enabled
-	for index in [3, 4, 5, 6, 7, 8, 9]:
+	for index in [3, 4, 5, 6, 7, 8, 9, 11]:
 		%Display.get_popup().set_item_disabled(index, not enabled)
 	for index in [3, 4]:
 		%File.get_popup().set_item_disabled(index, not enabled)
@@ -636,7 +645,6 @@ func _switch_sketch(row: TreeItem) -> void:
 			detached = true
 	if _draft:
 		_stroke_number += 1
-	_draw_splined = state.get("draw_splined", _style_spline(%LineStyle.selected) if %Motion.get_popup().is_item_checked(1) else _draw_splined)
 	world._tolerance = state.get("flatness", Sketch.OnePath._FLATNESS)
 	if %Display.get_popup().is_item_checked(10):
 		world._tolerance = 0.0
@@ -650,7 +658,8 @@ func _switch_sketch(row: TreeItem) -> void:
 		camera.yaw = state.yaw
 		camera.tilt = state.tilt
 		camera._update_pose()
-		_select_style(state.line)
+	_select_style(state.get("line", %LineStyle.selected))
+	_draw_splined = state.get("draw_splined", _style_spline(_draw_style))
 	_restore_subsets(state)
 	_plan_pending = state.has("collaboration") and not is_visible_in_tree()
 	if _plan_pending:
@@ -886,6 +895,7 @@ func _settled(ids: PackedInt64Array, removed: PackedInt64Array, _faces: PackedIn
 		%PlanSymbols._layout(path._index, path)
 	var markers := %PlanNodes
 	markers._repair(document.positions, nodes)
+	%PlanStations._repair(nodes)
 	for node in nodes:
 		markers._visible_ids.erase(node)
 		if document._nodes.has(node):
@@ -980,6 +990,7 @@ func _detail_preview(enabled: bool) -> void:
 	%img._visibility()
 	%DrawingPreview.visible = not enabled
 	%PlanLabels._detail = enabled
+	%PlanStations.visible = not enabled and %Display.get_popup().is_item_checked(11)
 	_recolour()
 	_publish_selection()
 	%PlanLabels.queue_redraw()
@@ -1020,16 +1031,22 @@ func _sync_layers(budget = null) -> void:
 
 func _collect_visible_nodes(budget = null) -> void:
 	var ids := {}
+	var stations := %PlanStations
+	stations._clear()
 	for path in document.paths:
 		if budget and Time.get_ticks_usec() >= budget._deadline:
 			if not await budget._next_frame():
 				return
+		if stations.visible and path.style == "centreline":
+			stations._leg(path)
 		if _visible_path(path) and %subs._matches(path):
 			ids[path.start] = true
 			ids[path.finish] = true
 	if _draft and not document.positions.has(_draft._start):
 		ids[_draft._start] = true
 	%PlanNodes._visible_ids = ids
+	if stations.visible:
+		stations.queue_redraw()
 
 func _visible_path(path: Sketch.OnePath) -> bool:
 	match path.style:
@@ -1039,6 +1056,10 @@ func _visible_path(path: Sketch.OnePath) -> bool:
 	return true
 
 func _select_style(index: int) -> void:
+	# OptionButton has already changed its selection when item_selected fires.
+	if index != _draw_style:
+		_draw_style = index
+		_draw_splined = _style_spline(index)
 	%LineStyle.select(index)
 	_refresh_preview()
 	for i in range(8):
@@ -1054,6 +1075,7 @@ func _stroke(delta: int) -> void:
 	var ink: ShaderMaterial = world.get_node("Paths").material_override
 	var width := clampf(%PlanNodes._width * pow(2, delta), 0.01953125, 20.0)
 	%PlanNodes._width = width
+	%PlanStations.queue_redraw()
 	%PlanSymbols._width = width
 	_reclip_symbols()
 	_fill.set_shader_parameter("stroke_width", width)
@@ -1250,8 +1272,9 @@ func _sync_spline() -> void:
 	%Spline.set_pressed_no_signal(_draw_splined if _selected.is_empty() else curved > 0 and curved == count)
 
 func _toggle_spline(enabled: bool) -> void:
+	# A completed stroke stays selected. S also sets the next stroke.
+	_draw_splined = enabled
 	if _selected.is_empty():
-		_draw_splined = enabled
 		return
 	_commit_subtype()
 	var view := _begin_edit()
@@ -1412,6 +1435,8 @@ func _node_info() -> void:
 		return
 	var height := "%.2f m" % (document.heights[id] * 0.1) if document.heights.has(id) else "unknown"
 	%PathInfo.text = "Node %d\nLocal Z   %s\n%s" % [id, height, str(%PlanNodes._positions[id])]
+	if %PlanStations._names.has(id):
+		%PathInfo.text += "\n" + %PlanStations._names[id]
 
 func _pick_area(pixel: Vector2) -> void:
 	var previous := _selected_area
@@ -1539,7 +1564,7 @@ func _move_cursor(pixel: Vector2) -> void:
 
 func _refresh_preview() -> void:
 	%DrawingPreview.position.y = camera.focus.y
-	%DrawingPreview._render(_draft._points if _draft else PackedVector2Array(), STYLES[%LineStyle.selected])
+	%DrawingPreview._render(_draft._points if _draft else PackedVector2Array(), STYLES[_draw_style])
 
 func _draw_click(point: Vector2, node: int, finish: bool, continuing: bool) -> void:
 	if not %sketches._editing:
@@ -1558,7 +1583,7 @@ func _draw_click(point: Vector2, node: int, finish: bool, continuing: bool) -> v
 		%PlanNodes._endpoints = {_draft._start: Color("ff80ff")}
 		%PlanNodes.queue_redraw()
 	elif finish:
-		var path := _draft._finish(document, point, node, STYLES[%LineStyle.selected])
+		var path := _draft._finish(document, point, node, STYLES[_draw_style])
 		if not path:
 			%Status.text = "Add another point before finishing this path."
 			return
@@ -1868,32 +1893,28 @@ func _apply_label(id: int, label: Dictionary) -> void:
 		panel._open(id, path)
 	_edit_status()
 
-# Only explicit style choices reset S. Inspecting a path uses its stored flag.
 func _style_spline(index: int) -> bool:
 	return STYLES[index] not in ["connective", "centreline"]
 
 func _change_style(index: int) -> void:
 	_commit_subtype()
 	_select_style(index)
-	var defaults: bool = %Motion.get_popup().is_item_checked(1)
-	if defaults:
-		_draw_splined = _style_spline(index)
 	_sync_spline()
 	if _draft or _selected.is_empty():
 		return
 	var after := {}
 	for id in _selected:
 		var path := document.paths[id]
-		if path.style != STYLES[index] or (defaults and path.splined != _draw_splined):
+		if path.style != STYLES[index]:
 			after[id] = STYLES[index]
 	if after.is_empty():
 		return
 	var ids := _selected.duplicate()
 	var view := _begin_edit()
-	_apply_styles(after, ids, defaults)
+	_apply_styles(after, ids)
 	_commit_edit("Change path type", view)
 
-func _apply_styles(styles: Dictionary, ids: Array[int], defaults: bool) -> void:
+func _apply_styles(styles: Dictionary, ids: Array[int]) -> void:
 	_detail_preview(false)
 	var layers := {}
 	for id in styles:
@@ -1902,8 +1923,7 @@ func _apply_styles(styles: Dictionary, ids: Array[int], defaults: bool) -> void:
 		document._area_changes[path] = true
 		document._changed(path)
 		path.style = styles[id]
-		if defaults:
-			path.splined = _draw_splined
+		path.splined = _draw_splined and path.style != "centreline"
 		layers[world._layer(path.style)] = true
 	if layers.has("Connective"):
 		%img._index(document)
@@ -2013,7 +2033,7 @@ func _fuse() -> void:
 		return
 	var edit := Topology.new()
 	var guide := _guide if _group_index == 0 else -1
-	var reason := edit._fuse(document, _selected, guide, %Motion.get_popup().is_item_checked(0))
+	var reason := edit._fuse(document, _selected, guide, %Action.get_popup().is_item_checked(9))
 	if not reason.is_empty():
 		%Status.text = reason
 		%Status.tooltip_text = reason
@@ -2097,6 +2117,7 @@ func _action(id: int) -> void:
 			_commit_topology("Pitch Undercut", edit)
 		7: _shift_ground()
 		8: _browse_image()
+		9: %Action.get_popup().toggle_item_checked(9)
 		6:
 			%Action.get_popup().toggle_item_checked(6)
 			_publish_selection()
@@ -2253,7 +2274,7 @@ func _shift_ground() -> void:
 
 func _position_image(scan: Scan, guide: int) -> void:
 	var edit := Topology.new()
-	scan._position(document, edit, document.paths.find(%img._active), guide, %Motion.get_popup().is_item_checked(0))
+	scan._position(document, edit, document.paths.find(%img._active), guide, %Action.get_popup().is_item_checked(9))
 	_commit_topology("Shift Ground", edit)
 	_list_images()
 

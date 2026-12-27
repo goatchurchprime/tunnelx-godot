@@ -69,8 +69,13 @@ func read(filename: String) -> Sketch:
 			"sketch":
 				in_sketch = true
 				default_spline = xml.get_named_attribute_value_safe("splined") == "1"
+				var complete := true
 				for key in ["locoffsetx", "locoffsety", "locoffsetz"]:
-					doc.offset.append(xml.get_named_attribute_value_safe(key).to_float())
+					var value := xml.get_named_attribute_value_safe(key).strip_edges()
+					complete = complete and value.is_valid_float()
+					doc.offset.append(value.to_float())
+				if not complete:
+					doc._incomplete_offset = doc.offset.duplicate()
 			"skpath":
 				if not in_sketch or path != null:
 					return null

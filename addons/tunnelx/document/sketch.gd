@@ -276,12 +276,40 @@ var positions := {}
 var surveyed := {}
 var heights := {}
 var offset := PackedFloat64Array()
+# Preserve legacy numeric offsets for XML, imports and edit digests. A missing
+# attribute read as zero is not evidence of registration. A later survey
+# import can supply a new origin, and undo can restore the incomplete one.
+var _incomplete_offset := PackedFloat64Array()
 
 var _source := PackedByteArray()
 var _header_end := 0
 var _footer_start := 0
 var _original_z := {}
 var _generation := 0 # From the loaded XML, unchanged by Save As.
+
+const _GRID_LIMIT_SQUARED := 20000.0 * 20000.0
+
+func _has_grid() -> bool:
+	if offset.size() != 3 or offset == _incomplete_offset:
+		return false
+	for value in offset:
+		if not is_finite(value):
+			return false
+	# Near-zero surveys are usually local. This is not a CRS identification.
+	return offset[0] * offset[0] + offset[1] * offset[1] > _GRID_LIMIT_SQUARED
+
+func _can_overlay(other: RefCounted) -> bool:
+	if self == other:
+		return true
+	return _has_grid() and other._has_grid() and _within_range(other.offset)
+
+func _within_range(origin: PackedFloat64Array) -> bool:
+	if origin.size() != 3 or offset.size() != 3:
+		return false
+	# Subtract and compare in doubles, before narrowing to a Godot vector.
+	var dx: float = offset[0] - origin[0]
+	var dy: float = offset[1] - origin[1]
+	return dx * dx + dy * dy <= _GRID_LIMIT_SQUARED
 
 # The document owns even detached undo records and incomplete imports. No
 # strong back-reference to the RefCounted document from either Object.

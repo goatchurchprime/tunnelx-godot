@@ -4,6 +4,7 @@ var _centre := Vector3.ZERO
 var _yaw := 0.0
 var _pitch := 0.75
 var _master: Node
+var _anchor: Node
 var _sources: Node
 var _preset := []
 var _distance := 1000.0
@@ -143,6 +144,12 @@ func _refresh() -> void:
 	if _master not in sources:
 		_master = null
 	%Master.select(sources.find(_master) + 1)
+	var next_anchor: Node = _master
+	if not next_anchor and sources:
+		next_anchor = sources.front()
+	var refit: bool = next_anchor != _anchor and (not is_instance_valid(_anchor) or not next_anchor
+			or not _anchor._state.doc._can_overlay(next_anchor._state.doc))
+	_anchor = next_anchor
 	var previous: PackedFloat64Array = %SpatialView._origin
 	%SpatialView._rebuild(sources, _master)
 	var remask := false
@@ -154,7 +161,9 @@ func _refresh() -> void:
 	if remask:
 		%SpatialView._mask()
 	var origin: PackedFloat64Array = %SpatialView._origin
-	if previous.size() == 3 and origin.size() == 3:
+	if next_anchor and previous != origin and not next_anchor._state.doc._within_range(previous):
+		refit = true
+	if not refit and previous.size() == 3 and origin.size() == 3:
 		_centre += Vector3(previous[0] - origin[0], previous[2] - origin[2], origin[1] - previous[1])
 	var bounds: AABB = %SpatialView._bounds(false)
 	%Layers.clear()
@@ -172,7 +181,7 @@ func _refresh() -> void:
 		row.set_tooltip_text(2, "Paths without Z are shown 1 m below the lowest known height, or 1 m below the view origin if all are unknown.")
 	_show_layers()
 	_pose()
-	if previous.is_empty() and not origin.is_empty():
+	if refit or (previous.is_empty() and not origin.is_empty()):
 		_fit(%SpatialView._bounds())
 	elif bounds.size == Vector3.ZERO:
 		%Status.text = "No visible geometry. Show a drawing and refresh."

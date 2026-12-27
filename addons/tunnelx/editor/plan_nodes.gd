@@ -178,6 +178,15 @@ func _draw() -> void:
 		_highlight(id, _endpoints[id])
 	if _active >= 0:
 		_highlight(_active, Color.MAGENTA)
+		# Keep the expanded name on the selection layer, so dragging off
+		# a station never reshapes all the survey labels.
+		var stations := %PlanStations
+		if stations.visible and stations._shown.has(_active) and stations._short(_active) != stations._names[_active]:
+			var font: Font = %PlanLabels._layout_engine._font("default", {})
+			var at: Vector2 = _positions[_active] + Vector2(2, 3) * _width
+			var size := maxi(4, int(_width * 15))
+			draw_string(font, at + Vector2.DOWN * font.get_ascent(size), stations._names[_active],
+					HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color.MAGENTA)
 
 func _highlight(id: int, colour: Color) -> void:
 	var line := PackedVector2Array()

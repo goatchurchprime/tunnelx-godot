@@ -5,6 +5,8 @@
 
 [ext_resource type="PackedScene" path="res://addons/tunnelx/editor/HistoryMonitor.tscn" id="monitor"]
 
+[ext_resource type="Script" path="res://addons/tunnelx/editor/plan_stations.gd" id="stations"]
+
 [ext_resource type="Script" path="res://addons/tunnelx/editor/plan_underlays.gd" id="underlays"]
 
 [ext_resource type="Script" path="res://addons/tunnelx/editor/plan_cursors.gd" id="pointers"]
@@ -168,7 +170,7 @@ popup/item_1/id = 1
 unique_name_in_owner = true
 layout_mode = 2
 text = "Display"
-item_count = 11
+item_count = 12
 popup/item_0/text = "Centreline"
 popup/item_0/checkable = 1
 popup/item_0/id = 0
@@ -206,25 +208,15 @@ popup/item_9/checkable = 1
 popup/item_10/text = "Hide Splines"
 popup/item_10/id = 10
 popup/item_10/checkable = 1
-
-[node name="Motion" type="MenuButton" parent="Menus" unique_id=866872541]
-unique_name_in_owner = true
-layout_mode = 2
-text = "Motion"
-item_count = 2
-popup/item_0/text = "Shear Warp"
-popup/item_0/checkable = 1
-popup/item_0/id = 0
-popup/item_1/text = "Splines Default"
-popup/item_1/id = 1
-popup/item_1/checkable = 1
-popup/item_1/checked = true
+popup/item_11/text = "Station Names"
+popup/item_11/id = 11
+popup/item_11/checkable = 1
 
 [node name="Action" type="MenuButton" parent="Menus" unique_id=864053838]
 unique_name_in_owner = true
 layout_mode = 2
 text = "Action"
-item_count = 9
+item_count = 10
 popup/item_0/text = "Stroke >>"
 popup/item_0/id = 0
 popup/item_1/text = "Stroke <<"
@@ -244,6 +236,9 @@ popup/item_7/text = "Shift Ground"
 popup/item_7/id = 7
 popup/item_8/text = "Add Image"
 popup/item_8/id = 8
+popup/item_9/text = "Shear Warp"
+popup/item_9/id = 9
+popup/item_9/checkable = 1
 
 [node name="Update" type="MenuButton" parent="Menus" unique_id=1198212163]
 unique_name_in_owner = true
@@ -1031,6 +1026,11 @@ script = ExtResource("5")
 unique_name_in_owner = true
 texture_filter = 4
 script = ExtResource("6")
+
+[node name="PlanStations" type="Node2D" parent="Workspace/Drawing/Plan/PlanLabels"]
+unique_name_in_owner = true
+visible = false
+script = ExtResource("stations")
 
 [node name="PlanSymbols" type="Node2D" parent="Workspace/Drawing/Plan/PlanLabels"]
 unique_name_in_owner = true

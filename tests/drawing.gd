@@ -114,20 +114,44 @@ func _test_group_moves() -> void:
 func _test_spline() -> void:
 	scene._new_sketch()
 	var button: Button = scene.get_node("%Spline")
-	var motion: PopupMenu = scene.get_node("%Motion").get_popup()
-	assert(motion.is_item_checked(1) and button.button_pressed)
+	assert(not scene.has_node("Menus/Motion") and button.button_pressed)
+	var style: OptionButton = scene.get_node("%LineStyle")
 	for index in 9:
-		scene.get_node("%LineStyle").item_selected.emit(index)
+		style.select(index)
+		style.item_selected.emit(index)
 		assert(button.button_pressed == (index not in [0, 7]))
-	motion.id_pressed.emit(1)
+	scene.get_node("%Wall").pressed.emit()
+	for i in 3:
+		scene._draw_click(Vector2(i * 40, 0), -1, false, false)
+		scene._draw_click(Vector2(i * 40 + 10, 20), -1, false, false)
+		scene._draw_click(Vector2(i * 40 + 20, 0), -1, true, false)
+		if i == 0:
+			assert(button.button_pressed)
+			# Turning S off while the just-drawn wall is selected must stick.
+			button.button_pressed = false
+		if i == 1:
+			scene.get_node("%Wall").pressed.emit()
+		assert(not button.button_pressed and not scene.document.paths[-1].splined)
+	scene._clear_selection()
+	assert(not button.button_pressed)
+	scene.get_node("%Connective").pressed.emit()
+	assert(not button.button_pressed)
+	button.button_pressed = true
 	scene.get_node("%Connective").pressed.emit()
 	assert(button.button_pressed)
+	for i in 2:
+		scene._draw_click(Vector2(i * 40, 50), -1, false, false)
+		scene._draw_click(Vector2(i * 40 + 10, 70), -1, false, false)
+		scene._draw_click(Vector2(i * 40 + 20, 50), -1, true, false)
+		assert(button.button_pressed and scene.document.paths[-1].splined)
+	scene._clear_selection()
+	scene.get_node("%Detail").pressed.emit()
 	button.button_pressed = false
-	scene.get_node("%Wall").pressed.emit()
-	assert(not button.button_pressed)
-	motion.id_pressed.emit(1)
-	scene.get_node("%Wall").pressed.emit()
+	style.select(1)
+	style.item_selected.emit(1)
 	assert(button.button_pressed)
+	scene._new_sketch()
+	scene.get_node("%Wall").pressed.emit()
 	scene._draw_click(Vector2.ZERO, -1, false, false)
 	scene._draw_click(Vector2(0, 30), -1, false, false)
 	scene._draw_click(Vector2(30, 30), -1, false, false)

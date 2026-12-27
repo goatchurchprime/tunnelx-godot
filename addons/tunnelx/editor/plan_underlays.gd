@@ -29,7 +29,8 @@ func _sync() -> void:
 	for source in %OpenSketches.get_children():
 		var state: Dictionary = source._state
 		var doc: Sketch = state.doc
-		if (doc == active and %sketches._editing) or not state.shown or doc.paths.is_empty():
+		if (doc == active and %sketches._editing) or not state.shown or doc.paths.is_empty() \
+				or not active or not active._can_overlay(doc):
 			if _layers.has(source):
 				_layers[source].free()
 				_layers.erase(source)

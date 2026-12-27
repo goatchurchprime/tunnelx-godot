@@ -213,8 +213,18 @@ func _construct(sources: Array, master: Node, hidden: Dictionary) -> void:
 	_origin = PackedFloat64Array()
 	if sources.is_empty():
 		return
-	var anchor: Node = master if master else sources.front()
-	_origin = anchor._state.doc.offset.duplicate()
+	var anchor: Node = master
+	if not anchor:
+		for source in sources:
+			if not source._state.doc.paths.is_empty():
+				anchor = source
+				break
+	if not anchor:
+		return
+	var reference: Sketch = anchor._state.doc
+	_origin = reference.offset.duplicate()
+	# Filter before range, matching and mesh work in both build paths.
+	sources = sources.filter(func(source): return reference._can_overlay(source._state.doc))
 	_range(sources)
 	# More recently opened detail drawings get first claim on shared shots.
 	var order := sources.duplicate()
@@ -336,7 +346,13 @@ func _process(_delta: float) -> void:
 	var changed := false
 	var annotations := false
 	for layer in _layers.duplicate():
-		if not is_instance_valid(layer._source) or not layer._source.is_inside_tree():
+		# An import can move an already drawn sketch out of this fixed frame.
+		# As with opening a new source, Refresh admits newly compatible layers.
+		var outside: bool = layer._origin_dirty and layer._doc.offset != _origin and (
+				not layer._doc._has_grid() or not layer._doc._within_range(_origin))
+		if outside or not is_instance_valid(layer._source) or not layer._source.is_inside_tree():
+			if layer._source == _master:
+				_master = null
 			_layers.erase(layer)
 			layer.free()
 			annotations = true

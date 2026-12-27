@@ -5,10 +5,18 @@ drawings together. The second 3D command opens the local Expo examples from
 `~/data/cuccexpo/drawings` using the editor's usual open-sketch list.
 It reuses drawings that are already open, including unsaved edits. This
 preset and its refresh include only 1623, Upper B and Fish Face. The general
-Spatial view command includes all open drawings and assumes compatible grids.
+Spatial view command uses the Master or the first nonempty drawing as its
+anchor. Select a different Master to inspect a separate local drawing.
+Switching the active plan leaves the 3D anchor alone.
+
+An anchor always works on its own. Automatic overlays require complete, finite
+offsets and horizontal origins at most 20 km apart. An XY origin within 20 km
+of (0, 0) is treated as local-only. This heuristic can exclude valid small
+grids and cannot identify a CRS. Excluded drawings stay open for editing and
+downsketch import. The 2D underlays use the active plan as their anchor.
 
 The **Show** column in **Sketches** controls visibility for everyone in both views.
-Checked neighbours appear as thin grey lines behind the active 2D drawing,
+Compatible checked neighbours appear as thin grey lines behind the active 2D drawing,
 aligned by the sketches’ survey offsets. Only the active sketch accepts picks
 and edits. It stays visible in plan even when unchecked. The checkbox still
 controls its visibility in 3D. Each player keeps their own editing target and camera.
@@ -93,7 +101,7 @@ is missing the viewer uses built-in text sizes and omits symbol previews.
 Station picking and the measurement overlay belong to the desktop window.
 
 The spatial view assumes a common coordinate system, subtracting the
-master's offset (or the first sketch's offset) before converting to Godot
+anchor's offset before converting to Godot
 east, up and south. It makes no adjustments to surveyed heights. Paths and surfaces
 with missing heights lie flat on one shared plane, 1 m below the lowest known
 height across the displayed sketches. With no known heights the plane is 1 m
@@ -117,7 +125,10 @@ Call `SpatialView._rebuild(sources, master)` on initial placement and when
 changing the drawing list, master or style library. Keep the OpenSketch nodes
 in the tree and the view processing. Removing a source discards its queued
 work and restores covered legs. Independent views may share the same sketch.
-A view keeps its original coordinate frame during edits.
+A view keeps its original coordinate frame during edits. Both build paths
+filter sources before computing the height range or matching centrelines.
+Use the published layers for picking and placement. A moved neighbour outside
+the frame drops out. Refresh to admit newly compatible drawings.
 
 For latency-sensitive hosts, use the opt-in progressive build. Pass the same
 OpenSketch nodes and master as for `_rebuild`. Only read the new layers, light
