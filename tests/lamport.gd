@@ -28,7 +28,13 @@ func _check() -> bool:
 			return false
 	var peer = guest._batch
 	var copy = peer._doc
-	if peer._records != source._records or peer._ids() != source._ids():
+	for batch in [source, peer]:
+		if batch._order != batch._ids() or batch._node_order != batch._doc.positions.keys():
+			return false
+		for i in batch._doc.paths.size():
+			if batch._doc.paths[i]._index != i:
+				return false
+	if peer._records != source._records or peer._order != source._order:
 		return false
 	if copy.positions.keys() != doc.positions.keys() or copy.positions != doc.positions:
 		return false
@@ -118,6 +124,28 @@ func _run() -> void:
 	assert(scene._links.all(func(link): return link.queue.size() == 1))
 	await _drain()
 	assert(a.document.paths[n]._path_id == first._path_id and a.document.paths[n + 1]._path_id == second._path_id)
+
+	# A stroke joining two existing endpoints changes no marker positions.
+	# Undo it after another author appends, then redo before that later path.
+	var markers: Array = a.document.positions.keys()
+	a._draw_click(first.points[-1], first.finish, false, false)
+	a._draw_click(second.points[0], second.start, true, false)
+	var bridge: int = a.document.paths.back()._path_id
+	assert(a.document.positions.keys() == markers)
+	await _drain()
+	var later := _draw(b, Vector2(150, 10), Vector2(175, 20))
+	await _drain()
+	var joined := Writer._encode(a.document)
+	a._back()
+	await _drain()
+	assert(not a.document._paths_by_id.has(bridge) and a.document.paths.back()._path_id == later._path_id)
+	a._redo()
+	await _drain()
+	assert(Writer._encode(a.document) == joined and a.document.paths[n + 3]._path_id == bridge)
+	a._back()
+	b._back()
+	await _drain()
+	assert(a.document.positions.keys() == markers and a.document.paths.size() == n + 3)
 
 	# B removes both paths before C hears A's earlier Reflect. C's own
 	# change is initially skipped, then becomes valid again when B fails.

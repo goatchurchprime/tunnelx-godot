@@ -77,8 +77,8 @@ func _entry(message: Dictionary, packet: PackedByteArray) -> Dictionary:
 
 # The editor already performed the forward operation. Its dirty paths
 # supply the single reversible record used by both local and remote undo.
-func _commit(label: String, before: Dictionary, after: Dictionary) -> void:
-	var edit := _batch._capture()
+func _commit(label: String, before: Dictionary, after: Dictionary, appended_nodes = null) -> void:
+	var edit := _batch._capture(appended_nodes)
 	if not edit.before.paths and not edit.after.paths and not edit.before.has("origin"):
 		# Even a no-op replacement can retire linked face instances.
 		_doc._publish_geometry()

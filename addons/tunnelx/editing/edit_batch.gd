@@ -100,7 +100,7 @@ func _anchors(order: Array, moved: Dictionary) -> Dictionary:
 		result[item] = 0
 	return result
 
-func _capture() -> Dictionary:
+func _capture(appended_nodes = null) -> Dictionary:
 	var dirty: Dictionary = _doc._dirty_paths
 	var before := {"paths": {}, "order": {}, "exclusive": {}}
 	var after := {"paths": {}, "order": {}, "exclusive": {}}
@@ -126,24 +126,36 @@ func _capture() -> Dictionary:
 			before.paths[id] = old
 		if current != null:
 			after.paths[id] = current
-	if moved:
-		before.order = _anchors(_order, moved)
-		_order = _ids()
-		after.order = _anchors(_order, moved)
-	# Only endpoints created or retired by this edit require exclusive
-	# ownership. Record their marker order, never independent node geometry.
-	var nodes := _doc.positions.keys()
-	if nodes != _node_order:
-		var previous := {}
-		for node in _node_order:
-			previous[node] = true
-		for i in _node_order.size():
-			if not _doc.positions.has(_node_order[i]):
-				before.exclusive[_node_order[i]] = i
-		for i in nodes.size():
-			if not previous.has(nodes[i]):
-				after.exclusive[nodes[i]] = i
-		_node_order = nodes
+	# Draw supplies the new endpoints in insertion order. An empty list
+	# means both ends were joined. Other commands can reorder either list.
+	if appended_nodes != null:
+		var id: int = _doc.paths.back()._path_id
+		assert(moved.size() == 1 and moved.has(id) and not before.paths and _order.size() + 1 == _doc.paths.size())
+		assert(_node_order.size() + appended_nodes.size() == _doc.positions.size())
+		after.order[id] = 0
+		_order.append(id)
+		for node in appended_nodes:
+			after.exclusive[node] = _node_order.size()
+			_node_order.append(node)
+	else:
+		if moved:
+			before.order = _anchors(_order, moved)
+			_order = _ids()
+			after.order = _anchors(_order, moved)
+		# Only endpoints created or retired by this edit require exclusive
+		# ownership. Record their marker order, never independent node geometry.
+		var nodes := _doc.positions.keys()
+		if nodes != _node_order:
+			var previous := {}
+			for node in _node_order:
+				previous[node] = true
+			for i in _node_order.size():
+				if not _doc.positions.has(_node_order[i]):
+					before.exclusive[_node_order[i]] = i
+			for i in nodes.size():
+				if not previous.has(nodes[i]):
+					after.exclusive[nodes[i]] = i
+			_node_order = nodes
 	if _origin != _doc.offset:
 		before.origin = _origin
 		_origin = _doc.offset.duplicate()
@@ -291,9 +303,11 @@ func _apply(batch: Dictionary, forward := true) -> bool:
 	var moved: Dictionary = before.order.merged(after.order)
 	var insertions := {}
 	if moved:
-		var actual := _anchors(_order, moved)
-		if actual != before.order or actual.keys() != before.order.keys():
-			return false
+		# New IDs have no previous neighbours to validate.
+		if before.order:
+			var actual := _anchors(_order, moved)
+			if actual != before.order or actual.keys() != before.order.keys():
+				return false
 		for id in moved:
 			if before.paths.has(id) != before.order.has(id) or after.paths.has(id) != after.order.has(id):
 				return false
@@ -337,7 +351,13 @@ func _apply(batch: Dictionary, forward := true) -> bool:
 				or (current._elevation_centreline and old.source != current.source):
 			_subsets_changed = true
 			_rebuild = true
-	if moved:
+	# Appending leaves every existing index and angular insertion order intact.
+	var append_only: bool = not before.order and insertions.size() == 1 and insertions.has(0)
+	if append_only:
+		for id in insertions[0]:
+			_doc._append_path(_path(id, after.paths[id]))
+			_order.append(id)
+	elif moved:
 		var removals: Array = before.order.keys()
 		removals.reverse()
 		for id in removals:
@@ -351,7 +371,7 @@ func _apply(batch: Dictionary, forward := true) -> bool:
 				index += 1
 			index += 1
 		_order = _ids()
-	_doc._finish_edit(0 if moved else -1)
+	_doc._finish_edit(0 if moved and not append_only else -1)
 	for node in before.exclusive:
 		_doc.positions.erase(node)
 		_doc.heights.erase(node)
@@ -362,15 +382,22 @@ func _apply(batch: Dictionary, forward := true) -> bool:
 			if not before.exclusive.has(node):
 				kept.append(node)
 		_node_order = kept
+	# Insert new keys in marker order, which can differ from path order.
+	# Only a marker inserted before another one needs a dictionary rebuild.
+	var reorder_nodes := false
 	for node in after.exclusive:
-		_node_order.insert(mini(after.exclusive[node], _node_order.size()), node)
+		var index := mini(after.exclusive[node], _node_order.size())
+		if index < _node_order.size():
+			reorder_nodes = true
+		_node_order.insert(index, node)
+		_doc.positions[node] = endpoints[node][1]
 	for end in endpoints.values():
 		_doc.positions[end[0]] = end[1]
 		if end[2] == null:
 			_doc.surveyed.erase(end[0])
 		else:
 			_doc.surveyed[end[0]] = end[2]
-	if after.exclusive:
+	if reorder_nodes:
 		var ordered := {}
 		for node in _node_order:
 			ordered[node] = _doc.positions[node]

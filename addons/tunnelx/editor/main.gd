@@ -1541,7 +1541,7 @@ func _draw_click(point: Vector2, node: int, finish: bool, continuing: bool) -> v
 		_selected.append(document.paths.size() - 1)
 		_publish_selection()
 		_edit_status()
-		_commit_edit("Draw path", view)
+		_commit_edit("Draw path", view, created)
 		if continuing:
 			_draw_click(path.points[-1], path.finish, false, false)
 		return
@@ -1566,8 +1566,8 @@ func _begin_edit() -> Dictionary:
 	_detail_preview(false)
 	return _selection_view()
 
-func _commit_edit(label: String, before: Dictionary) -> void:
-	_history._commit(label, before, _selection_view())
+func _commit_edit(label: String, before: Dictionary, appended_nodes = null) -> void:
+	_history._commit(label, before, _selection_view(), appended_nodes)
 	_history_changed()
 
 func _history_changed() -> void:
