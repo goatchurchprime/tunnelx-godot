@@ -286,6 +286,12 @@ static func _prepare(path: String) -> Peer:
 	Peer.Batch.Areas._derive(doc)
 	return Peer.new(doc)
 
+func _replay(peer: Peer, packets: Array[PackedByteArray]) -> void:
+	var start := Time.get_ticks_usec()
+	peer._receive(packets)
+	if packets:
+		_panel._delivery(peer, Time.get_ticks_usec() - start)
+
 func _mirror(drawing: Drawing) -> void:
 	# One consumer preserves offer order even for mixed HTTP and local files.
 	_mirrors.append(drawing)
@@ -303,7 +309,7 @@ func _mirror(drawing: Drawing) -> void:
 		if not peer:
 			%Status.text = "Missing or different XML: " + next.source
 		else:
-			peer._receive(next.inbox)
+			_replay(peer, next.inbox)
 			if peer._error:
 				%Status.text = peer._error
 			else:
@@ -335,7 +341,7 @@ func _join() -> void:
 		return
 	for k in candidates.size():
 		var drawing: Drawing = _list.get_item_metadata(k)
-		candidates[k]._receive(drawing.inbox)
+		_replay(candidates[k], drawing.inbox)
 		if candidates[k]._error:
 			$Form/Info.text = candidates[k]._error
 			return
@@ -418,7 +424,7 @@ func _process(_delta: float) -> void:
 	for drawing: Drawing in _routes.values():
 		if not drawing.peer or not drawing.inbox or drawing == _active:
 			continue
-		drawing.peer._receive(drawing.inbox)
+		_replay(drawing.peer, drawing.inbox)
 		drawing.inbox.clear()
 		for row in %sketches._list.get_root().get_children():
 			var state: Dictionary = row.get_metadata(0)
@@ -435,7 +441,7 @@ func _process(_delta: float) -> void:
 	var peer := _active.peer
 	if _active.inbox:
 		_editor._commit_subtype()
-		peer._receive(_active.inbox)
+		_replay(peer, _active.inbox)
 		_active.inbox.clear()
 		_editor._refresh_history({})
 	if peer._error:
@@ -501,7 +507,7 @@ func _accept_project(snapshot: Dictionary, author: int) -> bool:
 			if ticket == _join_generation:
 				%Status.text = "Cannot join. Missing or different XML: " + drawing.source
 			return false
-		peer._receive(offer.events)
+		_replay(peer, offer.events)
 		if peer._error:
 			_preparing = false
 			%Status.text = peer._error

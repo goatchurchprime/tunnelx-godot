@@ -7,6 +7,22 @@
 theme = ExtResource("2")
 script = ExtResource("1")
 
+[node name="Pages" type="HBoxContainer" parent="."]
+layout_mode = 2
+
+[node name="Mode" type="OptionButton" parent="Pages"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="Reset" type="Button" parent="Pages"]
+visible = false
+layout_mode = 2
+text = "Reset counters"
+tooltip_text = "Reset this editor’s measurements only. History is unchanged."
+
+[node name="Refresh" type="Timer" parent="."]
+wait_time = 0.5
+
 [node name="Controls" type="HBoxContainer" parent="."]
 visible = false
 layout_mode = 2
@@ -49,3 +65,11 @@ theme_override_font_sizes/font_size = 12
 editable = false
 wrap_mode = 1
 context_menu_enabled = true
+
+[node name="Report" type="RichTextLabel" parent="."]
+visible = false
+layout_mode = 2
+size_flags_vertical = 3
+selection_enabled = true
+theme_override_colors/default_color = Color(0.082, 0.098, 0.11, 1)
+theme_override_font_sizes/normal_font_size = 13

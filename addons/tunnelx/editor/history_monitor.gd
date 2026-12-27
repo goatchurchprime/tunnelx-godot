@@ -4,7 +4,29 @@ const COLOURS := [Color("195b9b"), Color("116856"), Color("873977")]
 const Peer = preload("../editing/lamport_peer.gd")
 var _editor
 
+# Editor-wide counters. Pairs are [sent, received], measured at SketchLink.
+var _bytes := [0, 0]
+var _fragments := [0, 0]
+var _messages := [0, 0]
+var _largest := [0, 0]
+var _codec_us := [0, 0]
+var _by_kind := {}
+var _by_peer := {}
+var _duplicates := 0
+var _duplicate_bytes := 0
+var _deliveries := 0
+var _replay_peak := 0
+var _geometry_peak := 0
+var _sample := [0, 0]
+var _sample_time := 0
+var _rate := [0, 0]
+
 func _ready() -> void:
+	for title in ["History", "Transfers", "Performance"]:
+		$Pages/Mode.add_item(title)
+	$Pages/Mode.item_selected.connect(_page)
+	$Pages/Reset.pressed.connect(_reset)
+	$Refresh.timeout.connect(_report)
 	var rows: Tree = $Timeline/Rows
 	for col in 4:
 		rows.set_column_title(col, ["Time / Peer", "Action", "Result", "Bytes"][col])
@@ -13,7 +35,12 @@ func _ready() -> void:
 	visibility_changed.connect(_visibility)
 
 func _visibility() -> void:
-	if is_visible_in_tree() and _editor and _editor._history:
+	$Refresh.stop()
+	if is_visible_in_tree() and $Report.visible:
+		_sample_time = 0
+		_report()
+		$Refresh.start()
+	if is_visible_in_tree() and $Timeline.visible and _editor and _editor._history:
 		_timeline(_editor._history)
 	else:
 		$Timeline/Rows.clear()
@@ -98,3 +125,92 @@ func _timeline(peer: Peer) -> void:
 
 func _clock(peer: Peer) -> void:
 	$Timeline/Stats.text = "Clock %d   ·   %d held" % [peer._clock, peer._outbox.size()] if peer._linked else "Local history   ·   Bytes per serialized edit"
+
+func _page(index: int) -> void:
+	$Timeline.visible = index == 0
+	$Report.visible = index != 0
+	$Pages/Reset.visible = index != 0
+	$Report.scroll_to_line(0)
+	_visibility()
+
+func _reset() -> void:
+	for pair in [_bytes, _fragments, _messages, _largest, _codec_us, _rate]:
+		pair.fill(0)
+	_by_kind.clear()
+	_by_peer.clear()
+	_duplicates = 0
+	_duplicate_bytes = 0
+	_deliveries = 0
+	_replay_peak = 0
+	_geometry_peak = 0
+	_sample_time = 0
+	_report()
+
+func _fragment(side: int, peer: int, size: int) -> void:
+	_bytes[side] += size
+	_fragments[side] += 1
+	if not _by_peer.has(peer):
+		_by_peer[peer] = [0, 0]
+	_by_peer[peer][side] += size
+
+func _message(side: int, msg: Dictionary, size: int, elapsed: int) -> void:
+	_messages[side] += 1
+	_largest[side] = maxi(_largest[side], size)
+	_codec_us[side] += elapsed
+	var kind := "Control"
+	match msg.get("kind"):
+		"snapshot": kind = "Snapshot"
+		"catalogue": kind = "Catch-up"
+		"presentation": kind = "Presentation"
+		"open": kind = "Open"
+		"edit":
+			kind = "Live edit"
+			if msg.get("event") is PackedByteArray:
+				var event = bytes_to_var(msg.event)
+				if event is Dictionary and event.has("target"):
+					kind = "Undo / redo"
+	if not _by_kind.has(kind):
+		_by_kind[kind] = [0, 0]
+	_by_kind[kind][side] += size
+
+func _delivery(peer: Peer, elapsed: int) -> void:
+	_deliveries += 1
+	_duplicates += peer._duplicates
+	_duplicate_bytes += peer._duplicate_bytes
+	_replay_peak = maxi(_replay_peak, elapsed - peer._geometry_us)
+	_geometry_peak = maxi(_geometry_peak, peer._geometry_us)
+
+func _report() -> void:
+	var now := Time.get_ticks_usec()
+	for side in 2:
+		_rate[side] = roundi((_bytes[side] - _sample[side]) * 1e6 / (now - _sample_time)) if _sample_time and now > _sample_time else 0
+	_sample = _bytes.duplicate()
+	_sample_time = now
+	var lines := PackedStringArray()
+	if $Pages/Mode.selected == 1:
+		lines.append("All sketches    ↑ sent    ↓ received")
+		lines.append("Total    ↑ %d    ↓ %d B" % _bytes)
+		lines.append("Rate    ↑ %d    ↓ %d B/s" % _rate)
+		lines.append("Fragments    ↑ %d    ↓ %d" % _fragments)
+		lines.append("Messages    ↑ %d    ↓ %d" % _messages)
+		lines.append("Largest    ↑ %d    ↓ %d B" % _largest)
+		lines.append("\nComplete messages (B)")
+		for kind in _by_kind:
+			lines.append(kind + "    ↑ %d    ↓ %d" % _by_kind[kind])
+		lines.append("\nTransport peers (B)")
+		for id in _by_peer:
+			lines.append("Peer %d" % id + "    ↑ %d    ↓ %d" % _by_peer[id])
+		lines.append("\nSketchLink framing included. Excludes XML downloads and network overhead.")
+	else:
+		lines.append("Incoming history · all sketches")
+		lines.append("%d deliveries" % _deliveries)
+		lines.append("%d duplicate events (%d B)" % [_duplicates, _duplicate_bytes])
+		lines.append("Peak replay    %.3f ms" % (_replay_peak / 1000.0))
+		lines.append("Peak geometry + notification    %.3f ms" % (_geometry_peak / 1000.0))
+		lines.append("\nOuter message codec · total")
+		lines.append("Encode    %.3f ms" % (_codec_us[0] / 1000.0))
+		lines.append("Decode    %.3f ms" % (_codec_us[1] / 1000.0))
+		lines.append("\nDuplicates count serialized events only. Timings exclude XML loading and deferred rendering.")
+	var report := "\n".join(lines)
+	if report != $Report.text:
+		$Report.text = report

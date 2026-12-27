@@ -20,6 +20,10 @@ var _writers := {} # path ID -> most recent applied edit, 0 key for origin
 var _applied := {} # stable edit ID -> temporary index in _log
 var _outbox: Array[PackedByteArray] = []
 var _rollbacks := 0
+# Last delivery only. No packet copies or extra event decoding for profiling.
+var _duplicates := 0
+var _duplicate_bytes := 0
+var _geometry_us := 0
 
 func _init(doc: Sketch) -> void:
 	_doc = doc
@@ -194,6 +198,9 @@ func _retract(event: Dictionary) -> void:
 # Merge a delivery from any combination of links. Only rewind once, to the
 # earliest insertion, and recalculate geometry after the whole suffix.
 func _receive(packets: Array[PackedByteArray]) -> void:
+	_duplicates = 0
+	_duplicate_bytes = 0
+	_geometry_us = 0
 	if _error:
 		return
 	var first := _timeline.size()
@@ -210,6 +217,8 @@ func _receive(packets: Array[PackedByteArray]) -> void:
 			if _timeline[pos].packet != packet:
 				_error = "Conflicting packets for " + _name(event.id)
 				return
+			_duplicates += 1
+			_duplicate_bytes += packet.size()
 			continue
 		first = mini(first, pos)
 		_timeline.insert(pos, event)
@@ -222,7 +231,9 @@ func _receive(packets: Array[PackedByteArray]) -> void:
 			return
 	for i in range(first, _timeline.size()):
 		_apply_event(_timeline[i])
+	var start := Time.get_ticks_usec()
 	_batch._finish_geometry()
+	_geometry_us = Time.get_ticks_usec() - start
 
 func _record(player: int, batch: Dictionary, target: int, corrections: Dictionary) -> void:
 	var root := _log.size() if target < 0 else int(_log[target].root)

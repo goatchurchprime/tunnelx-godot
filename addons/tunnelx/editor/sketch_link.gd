@@ -14,6 +14,7 @@ const LIMIT := 32 * 1024 * 1024
 const BUFFER := 2 * LIMIT
 @onready var _session := $"../Collaboration"
 @onready var _editor := get_parent()
+@onready var _monitor = %TransferMonitor
 var _sources: Sources
 var _local := 0
 var _server := 0
@@ -154,21 +155,28 @@ func _fail(reason: String) -> void:
 func _send(id: int, message: Dictionary) -> void:
 	if not _links.has(id):
 		return
+	var start := Time.get_ticks_usec()
 	var bytes := var_to_bytes(message)
+	var elapsed := Time.get_ticks_usec() - start
 	if bytes.size() > LIMIT:
 		_fail("Drawing message exceeds 32 MiB")
 		return
+	_monitor._message(0, message, bytes.size() + 4, elapsed)
 	var head := PackedByteArray()
 	head.resize(4)
 	head.encode_u32(0, bytes.size())
 	head.append_array(bytes.slice(0, FRAGMENT - 4))
+	_monitor._fragment(0, id, head.size())
 	send_message.emit(id, head)
 	for offset in range(FRAGMENT - 4, bytes.size(), FRAGMENT):
-		send_message.emit(id, bytes.slice(offset, offset + FRAGMENT))
+		var fragment := bytes.slice(offset, offset + FRAGMENT)
+		_monitor._fragment(0, id, fragment.size())
+		send_message.emit(id, fragment)
 
 func receive_message(sender_id: int, bytes: PackedByteArray) -> void:
 	if not _links.has(sender_id):
 		return
+	_monitor._fragment(1, sender_id, bytes.size())
 	if not bytes or bytes.size() > FRAGMENT:
 		_fail("Invalid drawing fragment")
 		return
@@ -186,10 +194,12 @@ func receive_message(sender_id: int, bytes: PackedByteArray) -> void:
 		return
 	_parts.erase(sender_id)
 	_used -= part.size
+	var start := Time.get_ticks_usec()
 	var packet = bytes_to_var(part.data)
 	if part.data.size() != part.size or not packet is Dictionary:
 		_fail("Invalid drawing message")
 		return
+	_monitor._message(1, packet, part.size + 4, Time.get_ticks_usec() - start)
 	_receive(sender_id, packet, part.data)
 
 func _receive(id: int, msg: Dictionary, bytes: PackedByteArray) -> void:

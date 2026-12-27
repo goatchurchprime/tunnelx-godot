@@ -40,6 +40,7 @@ func _run() -> void:
 		if b.document and c.document and not link._busy:
 			break
 	assert(fragments >= 6 and b.document and c.document)
+	assert(a.get_node("%TransferMonitor")._bytes[0] == sent)
 	await _settle()
 	assert(not b.visible and not _collab(1)._active and not _collab(2)._active)
 	session = a._history
