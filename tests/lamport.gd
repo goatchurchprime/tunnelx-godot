@@ -95,7 +95,7 @@ func _drain() -> void:
 	print("Converged at ", session._timeline.size(), " edits, ", session._timeline.size() - session._log.size(), " skipped")
 
 func _run() -> void:
-	scene = load("res://tests/ThreeEditors.tscn").instantiate()
+	scene = _fixed_scene()
 	root.add_child(scene)
 	scene.get_node("Delay").stop()
 	await _connect(1)
@@ -232,3 +232,10 @@ func _run() -> void:
 	for pane in scene._editors:
 		preload("plan_check.gd")._check(pane)
 	quit()
+
+
+# Exercise the original fixed-slot transport contract independently of hosting.
+func _fixed_scene():
+	var simulator = load("res://tests/ThreeEditors.tscn").instantiate()
+	simulator._fixed_slots = true
+	return simulator

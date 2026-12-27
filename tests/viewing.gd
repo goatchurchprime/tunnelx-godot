@@ -2,7 +2,7 @@ extends "lamport.gd"
 
 # Start with Fishface. P2 stops, P3 stows the tablet, P1 opens Upper B.
 func _run() -> void:
-	scene = load("res://tests/ThreeEditors.tscn").instantiate()
+	scene = _fixed_scene()
 	root.add_child(scene)
 	scene.get_node("Delay").stop()
 	for i in [1, 2]:

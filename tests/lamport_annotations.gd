@@ -3,7 +3,7 @@ extends "lamport.gd"
 # Edit through the actual inline panels. A third editor reverses both
 # authors' changes without ever having those paths selected.
 func _run() -> void:
-	scene = load("res://tests/ThreeEditors.tscn").instantiate()
+	scene = _fixed_scene()
 	root.add_child(scene)
 	scene.get_node("Delay").stop()
 	for i in [1, 2]:

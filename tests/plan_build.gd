@@ -127,14 +127,14 @@ func _progress_button() -> void:
 	print("Progress bar and repeat-click guard passed")
 
 func _run() -> void:
-	scene = load("res://tests/ThreeEditors.tscn").instantiate()
+	scene = _fixed_scene()
 	root.add_child(scene)
 	scene.get_node("Delay").stop()
 	await _timed(1)
 	await _timed(2)
 	await _cancel(scene._editors[1])
 	scene.free()
-	scene = load("res://tests/ThreeEditors.tscn").instantiate()
+	scene = _fixed_scene()
 	root.add_child(scene)
 	scene.get_node("Delay").stop()
 	await _progress_button()

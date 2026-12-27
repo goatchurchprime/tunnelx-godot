@@ -2,7 +2,7 @@ extends "lamport.gd"
 
 # A stowed editor must be safe to use as a 3D source before any plan exists.
 func _run() -> void:
-	scene = load("res://tests/ThreeEditors.tscn").instantiate()
+	scene = _fixed_scene()
 	root.add_child(scene)
 	scene.get_node("Delay").stop()
 	var host = scene._editors[0]

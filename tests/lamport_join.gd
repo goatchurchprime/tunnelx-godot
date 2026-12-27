@@ -22,7 +22,7 @@ func _select(i: int, route) -> void:
 
 func _exercise(first: int) -> void:
 	var last := 3 - first
-	scene = load("res://tests/ThreeEditors.tscn").instantiate()
+	scene = _fixed_scene()
 	root.add_child(scene)
 	scene.get_node("Delay").stop()
 	await process_frame

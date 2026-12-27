@@ -250,6 +250,9 @@ func _select(index: int) -> void:
 	$Form/Path.text = _selected().path
 
 func _load_peer(drawing: Drawing) -> Peer:
+	return await _load_as(drawing, _slot)
+
+func _load_as(drawing: Drawing, author: int) -> Peer:
 	var file: Dictionary = await %TunnelXFilesystem.fetch(drawing.path)
 	if file.error != OK:
 		return null
@@ -262,7 +265,7 @@ func _load_peer(drawing: Drawing) -> Peer:
 	if not _worker.is_started():
 		return null
 	var peer: Peer = _worker.wait_to_finish()
-	return peer if peer and peer._hello() == drawing.base and peer._link(_slot) else null
+	return peer if peer and peer._hello() == drawing.base and peer._link(author) else null
 
 static func _prepare(path: String) -> Peer:
 	var doc := Reader.new().read(path)
@@ -339,6 +342,10 @@ func _install(drawing: Drawing, peer: Peer, active: bool) -> void:
 	row.set_text(0, state.title)
 	row.set_tooltip_text(0, drawing.path)
 	_bind(drawing, peer, state)
+	if not _editor.document:
+		_editor.document = peer._doc
+		_editor._history = peer
+		row.select(0)
 	if active and state.shown and (visible or %sketches._editing):
 		_editor._switch_sketch(row)
 		_editor.camera.plan()
@@ -424,3 +431,107 @@ func _fit_pane(editor) -> void:
 	await get_tree().process_frame
 	if is_instance_valid(editor) and editor.document == doc and %sketches._editing:
 		editor._fit()
+
+# ThreeEditors project transitions. Transport identity is independent of author.
+var _last_author := 1
+var _join_generation := 0
+var _preparing := false
+
+func _needs_discard() -> bool:
+	if _editor._draft or %WriteTextDialog.visible or %AreaPanel.visible:
+		return true
+	for source in %OpenSketches.get_children():
+		var state: Dictionary = source._state
+		if state.get("recovery") or ((not %sketches._editing or state.doc != _editor.document) and state.get("draft")):
+			return true
+		if state.has("history") and state.history._unsaved:
+			return true
+	return false
+
+func _snapshot(author: int) -> PackedByteArray:
+	var offers := []
+	for drawing: Drawing in _routes.values():
+		if not drawing.peer or drawing.peer._error or drawing.inbox:
+			return PackedByteArray()
+		var offer := drawing._offer()
+		var events: Array[PackedByteArray] = []
+		# The timeline also includes reversals and skipped edits. Held edits
+		# stay private until their author releases them over the live link.
+		for event in drawing.peer._timeline:
+			if event.packet not in drawing.peer._outbox:
+				events.append(event.packet)
+		offer.events = events
+		offers.append(offer)
+	return var_to_bytes({"author": author, "offers": offers, "settings": _settings.values()})
+
+# Only the simulator's current host link can enter here. Stage the documents
+# without view meshes. No editor state is replaced until every base verifies.
+func _accept_project(bytes: PackedByteArray, author: int) -> bool:
+	var snapshot: Dictionary = bytes_to_var(bytes)
+	if snapshot.author != author or author < 2 or author > 255 or _preparing or _mirrors:
+		return false
+	var ticket := _join_generation
+	var staged := {}
+	_preparing = true
+	for offer in snapshot.offers:
+		var drawing := Drawing.new()
+		drawing.key = offer.key
+		drawing.source = offer.source
+		drawing.path = offer.source
+		drawing.base = offer.base
+		var peer := await _load_as(drawing, author)
+		if ticket != _join_generation or not peer:
+			_preparing = false
+			if ticket == _join_generation:
+				%Status.text = "Cannot join. Missing or different XML: " + drawing.source
+			return false
+		peer._receive(offer.events)
+		if peer._error:
+			_preparing = false
+			%Status.text = peer._error
+			return false
+		drawing.peer = peer
+		staged[drawing.key] = drawing
+	_preparing = false
+	_replace_project(staged, author, snapshot.settings)
+	return true
+
+func _replace_project(staged: Dictionary, author: int, settings: Array) -> void:
+	_editor._stop_editing()
+	_editor._open_generation += 1
+	%sketches._set_master(null, false)
+	%sketches._set_area_colour(false)
+	%sketches._list.clear()
+	%sketches._list.create_item()
+	%sketches.get_node("Recovery").hide()
+	%sketches.get_node("Recovery").clear()
+	%sketches.get_node("Style").clear()
+	%sketches.get_node("Mapping").clear()
+	%sketches.get_node("Hint").text = "Viewing only"
+	for layer in %Underlays._layers.values():
+		layer.free()
+	%Underlays._layers.clear()
+	%Underlays._pending.clear()
+	for source in %OpenSketches.get_children():
+		%OpenSketches.remove_child(source)
+		source.queue_free()
+	_editor.document = null
+	_editor._history = null
+	_active = null
+	_slot = author
+	_last_author = author
+	_counter = 0
+	_routes = staged
+	_settings.clear()
+	_setting_clock = 0
+	for drawing: Drawing in staged.values():
+		_install(drawing, drawing.peer, false)
+	for setting in settings:
+		_setting(setting)
+	var first: TreeItem = %sketches._list.get_root().get_first_child()
+	if first:
+		first.select(0)
+	%sketches.get_node("Targets/Edit").disabled = not first or not first.is_checked(2)
+	%sketches.get_node("Style").disabled = not first
+	%sketches.get_node("Mapping").disabled = not first
+	%Status.text = "Joined in viewing mode. Select a shown sketch to edit."

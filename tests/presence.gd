@@ -42,7 +42,7 @@ func _receive() -> void:
 		gold._process(0)
 
 func _run() -> void:
-	scene = load("res://tests/ThreeEditors.tscn").instantiate()
+	scene = _fixed_scene()
 	root.add_child(scene)
 	root.gui_disable_input = true
 	scene.get_node("Delay").stop()

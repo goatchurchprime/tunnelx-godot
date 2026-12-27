@@ -535,9 +535,9 @@ func _switch_sketch(row: TreeItem) -> void:
 	if not row or not row.is_checked(2):
 		%Status.text = "Check Show before editing."
 		return
-	if not %sketches._editing and document:
+	if not %sketches._editing:
 		_edit_controls(true)
-		if row.get_metadata(0).doc == document:
+		if row.get_metadata(0).doc == document and row.get_metadata(0).has("focus"):
 			var state: Dictionary = row.get_metadata(0)
 			state.focus = camera.focus
 			state.size = camera.size

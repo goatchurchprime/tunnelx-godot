@@ -27,7 +27,7 @@ func _uploaded(layer) -> Dictionary:
 
 func _run() -> void:
 	root.size = Vector2i(1600, 900)
-	scene = load("res://tests/ThreeEditors.tscn").instantiate()
+	scene = _fixed_scene()
 	root.add_child(scene)
 	scene.get_node("Delay").stop()
 	await process_frame

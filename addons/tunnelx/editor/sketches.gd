@@ -136,6 +136,8 @@ func _options() -> void:
 	$Targets/Edit.tooltip_text = "" if state.shown else "Check Show before editing"
 	$Recovery.text = state.get("recovery", "")
 	$Recovery.visible = not $Recovery.text.is_empty()
+	$Style.disabled = false
+	$Mapping.disabled = false
 	var styles = %PlanSymbols._styles
 	$Style.clear()
 	for style in styles._choices:

@@ -2,7 +2,7 @@ extends "lamport.gd"
 
 # Use res://tests/network.xml as the startup drawing for this small test.
 func _run() -> void:
-	scene = load("res://tests/ThreeEditors.tscn").instantiate()
+	scene = _fixed_scene()
 	root.add_child(scene)
 	scene.get_node("Delay").stop()
 	for i in [1, 2]:

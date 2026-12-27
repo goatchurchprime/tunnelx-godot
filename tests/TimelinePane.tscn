@@ -49,6 +49,12 @@ tooltip_text = "Outgoing delay in seconds"
 layout_mode = 2
 text = "Connect to peers"
 
+[node name="Discard" type="ConfirmationDialog" parent="."]
+title = "Replace local project?"
+dialog_text = "Unsaved edits or unfinished input will be lost.
+Cancel to save your work first."
+ok_button_text = "Discard and join"
+
 [node name="Prepare" type="Button" parent="."]
 visible = false
 layout_mode = 2
