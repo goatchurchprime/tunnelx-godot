@@ -7,6 +7,17 @@ drawing. A host can give the editor a dedicated SubViewport and route keyboard
 and pointer events there while editing. Its internal Plan viewport has a
 separate World3D so the plan camera only sees drawing geometry.
 
+**View → Click Tools** adds a row for a single-button pointer or a touchscreen
+with mouse emulation. Zoom + and Zoom − immediately zoom about the centre
+of the drawing. Choose Zoom drag and drag up to zoom in or down to zoom out.
+The starting point stays fixed. Shift + middle drag does the same with a mouse.
+Arm Ctrl or Shift, optionally with Right, Double or Pan.
+The next left click or drag on the plan or a tree uses
+that combination until release. For example, Shift + Right picks an area,
+Ctrl joins a node and Double opens a sketch row. Esc clears an armed choice
+first, then acts like keyboard Escape. Hosts should forward ordinary pointer
+events and avoid arming a second set of modifiers at the same time.
+
 The standalone project still runs `res://editor/Main.tscn`. This inherited
 scene handles window file drops, command-line arguments and reopening the
 last drawing. Neither launcher files nor host autoloads are needed to embed

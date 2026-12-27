@@ -207,7 +207,13 @@ func _ready() -> void:
 	%SaveFile.file_selected.connect(_save_copy)
 	%Back.pressed.connect(_back)
 	%BackAlt.pressed.connect(_redo)
+	$Menus.visibility_changed.connect(func():
+		%ClickTools.visible = $Menus.visible and %View.get_popup().is_item_checked(2))
 	%View.get_popup().id_pressed.connect(func(id):
+		if id == 4:
+			%View.get_popup().toggle_item_checked(2)
+			%ClickTools.visible = %View.get_popup().is_item_checked(2)
+			return
 		if id not in [0, 1]:
 			return
 		_detail_preview(false)

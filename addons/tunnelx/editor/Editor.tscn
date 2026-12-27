@@ -46,6 +46,12 @@
 
 [ext_resource type="PackedScene" path="res://addons/tunnelx-filesystem/inspector.tscn" id="20"]
 
+[ext_resource type="Script" path="res://addons/tunnelx/editor/click_tools.gd" id="click_tools"]
+
+[sub_resource type="ButtonGroup" id="ClickActions"]
+resource_local_to_scene = true
+allow_unpress = true
+
 [sub_resource type="QuadMesh" id="Page"]
 
 [sub_resource type="ShaderMaterial" id="ScanMaterial"]
@@ -160,11 +166,14 @@ popup/item_4/id = 2
 unique_name_in_owner = true
 layout_mode = 2
 text = "View"
-item_count = 2
+item_count = 3
 popup/item_0/text = "Fit all"
 popup/item_0/id = 0
 popup/item_1/text = "Plan"
 popup/item_1/id = 1
+popup/item_2/text = "Click Tools"
+popup/item_2/id = 4
+popup/item_2/checkable = 1
 
 [node name="Display" type="MenuButton" parent="Menus" unique_id=416581193]
 unique_name_in_owner = true
@@ -377,6 +386,94 @@ size_flags_horizontal = 3
 text = "TunnelX  "
 horizontal_alignment = 2
 text_overrun_behavior = 3
+
+[node name="ClickTools" type="HBoxContainer" parent="."]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+script = ExtResource("click_tools")
+
+[node name="Ctrl" type="Button" parent="ClickTools"]
+custom_minimum_size = Vector2(62, 38)
+layout_mode = 2
+size_flags_horizontal = 3
+focus_mode = 0
+tooltip_text = "Ctrl for the next click. Join a node or combine with Right to toggle a path."
+toggle_mode = true
+text = "Ctrl"
+
+[node name="Shift" type="Button" parent="ClickTools"]
+custom_minimum_size = Vector2(62, 38)
+layout_mode = 2
+size_flags_horizontal = 3
+focus_mode = 0
+tooltip_text = "Shift for the next click. Finish a path or combine with Right to pick an area."
+toggle_mode = true
+text = "Shift"
+
+[node name="Right" type="Button" parent="ClickTools"]
+custom_minimum_size = Vector2(62, 38)
+layout_mode = 2
+size_flags_horizontal = 3
+focus_mode = 0
+tooltip_text = "Right-click to select a path"
+toggle_mode = true
+button_group = SubResource("ClickActions")
+text = "Right"
+
+[node name="Double" type="Button" parent="ClickTools"]
+custom_minimum_size = Vector2(62, 38)
+layout_mode = 2
+size_flags_horizontal = 3
+focus_mode = 0
+tooltip_text = "Double-click to finish a path or open a list item"
+toggle_mode = true
+button_group = SubResource("ClickActions")
+text = "Double"
+
+[node name="Pan" type="Button" parent="ClickTools"]
+custom_minimum_size = Vector2(62, 38)
+layout_mode = 2
+size_flags_horizontal = 3
+focus_mode = 0
+tooltip_text = "Drag once with the middle button"
+toggle_mode = true
+button_group = SubResource("ClickActions")
+text = "Pan"
+
+[node name="ZoomDrag" type="Button" parent="ClickTools"]
+custom_minimum_size = Vector2(80, 38)
+layout_mode = 2
+size_flags_horizontal = 3
+focus_mode = 0
+tooltip_text = "Drag up to zoom in or down to zoom out at the starting point (Shift + middle drag)"
+toggle_mode = true
+button_group = SubResource("ClickActions")
+text = "Zoom drag"
+
+[node name="ZoomIn" type="Button" parent="ClickTools"]
+custom_minimum_size = Vector2(62, 38)
+layout_mode = 2
+size_flags_horizontal = 3
+focus_mode = 0
+tooltip_text = "Zoom in at the centre of the drawing"
+text = "Zoom +"
+
+[node name="ZoomOut" type="Button" parent="ClickTools"]
+custom_minimum_size = Vector2(62, 38)
+layout_mode = 2
+size_flags_horizontal = 3
+focus_mode = 0
+tooltip_text = "Zoom out at the centre of the drawing"
+text = "Zoom −"
+
+[node name="Esc" type="Button" parent="ClickTools"]
+custom_minimum_size = Vector2(62, 38)
+layout_mode = 2
+size_flags_horizontal = 3
+focus_mode = 0
+tooltip_text = "Clear armed tools, otherwise Escape"
+text = "Esc"
 
 [node name="Workspace" type="HSplitContainer" parent="." unique_id=1605554384]
 layout_mode = 2
