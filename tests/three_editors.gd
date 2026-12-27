@@ -99,7 +99,8 @@ func _tick() -> void:
 		while link.queue and link.queue.front().due <= _tick_number:
 			var packet: Dictionary = link.queue.pop_front()
 			if link.receiver == _joining:
-				if packet.has("snapshot"):
+				# The first reliable message from the host is the snapshot.
+				if link.sender == _host and not _endpoint(_joining)._preparing:
 					_install_snapshot(link.receiver, packet.bytes)
 				else:
 					_buffer.append([_endpoint(link.sender)._slot, packet.bytes])
@@ -227,9 +228,6 @@ func _join_room(i: int) -> void:
 	if host._last_author >= 255:
 		_editors[i].get_node("%Status").text = "No unused author slots remain."
 		return
-	# The snapshot covers what the host has already received. Preserve
-	# delayed guest packets too, without accelerating the host's queues.
-	host._process(0)
 	var author: int = host._last_author + 1
 	var snapshot: PackedByteArray = host._snapshot(author)
 	if snapshot.is_empty():
@@ -237,20 +235,19 @@ func _join_room(i: int) -> void:
 		return
 	for j in _online:
 		_endpoint(j)._last_author = author
-	for link in _links:
-		if link.receiver == _host:
-			for packet in link.queue:
-				_buffer.append([_endpoint(link.sender)._slot, packet.bytes])
 	_joining = i
 	_assigned = author
 	_editors[i].hide()
 	get_child(i).get_node("Progress").indeterminate = true
 	get_child(i).get_node("Progress").show()
+	# The host covers absent authors. Each other live author supplies its
+	# own released edits, including any still on their way to the host.
+	# Lamport IDs deduplicate the overlap. Later edits use the same links.
+	host._connected[author] = true
+	host.send_message.emit(author, snapshot)
 	for j in _online:
-		_endpoint(j)._connected[author] = true
-	for link in _links:
-		if link.sender == _host and link.receiver == i:
-			link.queue.append({"snapshot":true, "bytes":snapshot, "due":_tick_number + 1 + link.delay.selected})
+		if j != _host:
+			_endpoint(j).peer_connected(author)
 	_controls()
 
 func _install_snapshot(i: int, bytes: PackedByteArray) -> void:
