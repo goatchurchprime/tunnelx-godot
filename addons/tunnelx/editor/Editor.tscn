@@ -47,6 +47,7 @@
 [ext_resource type="PackedScene" path="res://addons/tunnelx-filesystem/inspector.tscn" id="20"]
 
 [ext_resource type="Script" path="res://addons/tunnelx/editor/click_tools.gd" id="click_tools"]
+[ext_resource type="Script" path="res://addons/tunnelx/editor/print_panel.gd" id="print"]
 
 [sub_resource type="ButtonGroup" id="ClickActions"]
 resource_local_to_scene = true
@@ -179,7 +180,7 @@ popup/item_2/checkable = 1
 unique_name_in_owner = true
 layout_mode = 2
 text = "Display"
-item_count = 12
+item_count = 13
 popup/item_0/text = "Centreline"
 popup/item_0/checkable = 1
 popup/item_0/id = 0
@@ -220,6 +221,8 @@ popup/item_10/checkable = 1
 popup/item_11/text = "Station Names"
 popup/item_11/id = 11
 popup/item_11/checkable = 1
+popup/item_12/text = "Black and White Preview…"
+popup/item_12/id = 12
 
 [node name="Action" type="MenuButton" parent="Menus" unique_id=864053838]
 unique_name_in_owner = true
@@ -972,13 +975,50 @@ text = "Right-click a path to inspect it."
 autowrap_mode = 2
 
 [node name="print" type="VBoxContainer" parent="Workspace/SidePanel/SidebarTabs/Panels" unique_id=141169028]
+unique_name_in_owner = true
 visible = false
 layout_mode = 2
+script = ExtResource("print")
 metadata/_tab_index = 3
 
-[node name="Unavailable" type="Label" parent="Workspace/SidePanel/SidebarTabs/Panels/print" unique_id=10912085]
+[node name="Heading" type="Label" parent="Workspace/SidePanel/SidebarTabs/Panels/print"]
 layout_mode = 2
-text = "Unavailable in the viewer"
+text = "Current plan · Black and white"
+
+[node name="Detail" type="CheckBox" parent="Workspace/SidePanel/SidebarTabs/Panels/print"]
+layout_mode = 2
+button_pressed = true
+text = "Detail, labels and symbols"
+
+[node name="Centreline" type="CheckBox" parent="Workspace/SidePanel/SidebarTabs/Panels/print"]
+layout_mode = 2
+button_pressed = true
+text = "Centreline"
+
+[node name="Names" type="CheckBox" parent="Workspace/SidePanel/SidebarTabs/Panels/print"]
+layout_mode = 2
+button_pressed = true
+text = "Station Names"
+
+[node name="Resolution" type="OptionButton" parent="Workspace/SidePanel/SidebarTabs/Panels/print"]
+layout_mode = 2
+selected = 1
+item_count = 4
+popup/item_0/text = "1× · Screen resolution"
+popup/item_0/id = 1
+popup/item_1/text = "2× · Double resolution"
+popup/item_1/id = 2
+popup/item_2/text = "3× · Triple resolution"
+popup/item_2/id = 3
+popup/item_3/text = "4× · Quadruple resolution"
+popup/item_3/id = 4
+
+[node name="Dimensions" type="Label" parent="Workspace/SidePanel/SidebarTabs/Panels/print"]
+layout_mode = 2
+
+[node name="Preview" type="Button" parent="Workspace/SidePanel/SidebarTabs/Panels/print"]
+layout_mode = 2
+text = "Preview and save PNG…"
 
 [node name="view" type="VBoxContainer" parent="Workspace/SidePanel/SidebarTabs/Panels" unique_id=656221976]
 visible = false
@@ -1222,3 +1262,20 @@ title = "Save Sketch As"
 file_mode = 4
 access = 2
 filters = PackedStringArray("*.xml ; TunnelX drawings")
+
+[node name="PrintPreview" type="ConfirmationDialog" parent="."]
+unique_name_in_owner = true
+title = "Black and White Preview"
+ok_button_text = "Save PNG…"
+cancel_button_text = "Close"
+
+[node name="Page" type="TextureRect" parent="PrintPreview"]
+expand_mode = 1
+stretch_mode = 5
+
+[node name="SavePNG" type="FileDialog" parent="."]
+unique_name_in_owner = true
+title = "Save Plan PNG"
+file_mode = 4
+access = 2
+filters = PackedStringArray("*.png ; PNG image")

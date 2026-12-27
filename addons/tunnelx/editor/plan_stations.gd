@@ -44,13 +44,15 @@ func _repair(nodes: Dictionary) -> void:
 # OnePathNode.ShortStationLabel strips only complete dotted prefixes
 # shared by every adjacent station. Survey junctions retain context.
 func _short(id: int) -> String:
-	var doc: Sketch = owner.document
-	var full: String = _names[id]
+	return _short_name(owner.document, _names, id)
+
+static func _short_name(doc: Sketch, names: Dictionary, id: int) -> String:
+	var full: String = names[id]
 	var end := full.rfind(".")
 	var found := false
 	for index in doc._nodes[id]._indices():
 		var path := doc.paths[index]
-		var other: String = _names.get(path.finish if path.start == id else path.start, "")
+		var other: String = names.get(path.finish if path.start == id else path.start, "")
 		if not other:
 			continue
 		found = true

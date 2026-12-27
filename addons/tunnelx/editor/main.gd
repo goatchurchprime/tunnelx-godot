@@ -238,6 +238,10 @@ func _ready() -> void:
 	%Thicker.pressed.connect(_stroke.bind(1))
 	%Thinner.pressed.connect(_stroke.bind(-1))
 	%Display.get_popup().id_pressed.connect(func(id):
+		if id == 12:
+			%Panels.current_tab = %print.get_index()
+			%print._preview()
+			return
 		_detail_preview(false)
 		if id == 11:
 			%Display.get_popup().toggle_item_checked(id)
@@ -575,13 +579,13 @@ func _edit_controls(enabled: bool) -> void:
 	%TabsOnly.visible = enabled
 	for menu in [%Action, %Import, %Subset, %Colour]:
 		menu.disabled = not enabled
-	for index in [3, 4, 5, 6, 7, 8, 9, 11]:
+	for index in [3, 4, 5, 6, 7, 8, 9, 11, 12]:
 		%Display.get_popup().set_item_disabled(index, not enabled)
 	for index in [3, 4]:
 		%File.get_popup().set_item_disabled(index, not enabled)
 	for index in [0, 1, 2, 3, 4]:
 		%Update.get_popup().set_item_disabled(index, not enabled)
-	for index in [0, 1, 2, 4]:
+	for index in [0, 1, 2, 3, 4]:
 		%Panels.set_tab_disabled(index, not enabled)
 	for item in [world, %PlanNodes, %PlanLabels, %DrawingPreview, %RemoteCursors]:
 		item.visible = enabled
@@ -1434,7 +1438,7 @@ func _inspect(event: InputEvent) -> void:
 
 func _node_info() -> void:
 	var id: int = %PlanNodes._active
-	if %Panels.current_tab in [3, 4]:
+	if %Panels.current_tab == 4:
 		%Panels.current_tab = 2
 	if id < 0:
 		%PathInfo.text = "Off node. Release and Ctrl-click again to cycle."
@@ -1462,7 +1466,7 @@ func _pick_area(pixel: Vector2) -> void:
 			hits.append(i)
 	if hits:
 		_selected_area = hits[(hits.find(previous) + 1) % hits.size()]
-		if %Panels.current_tab in [1, 3, 4]:
+		if %Panels.current_tab in [1, 4]:
 			%Panels.current_tab = 2
 		_publish_selection()
 
@@ -1493,7 +1497,7 @@ func _pick_path(pixel: Vector2, toggle: bool) -> void:
 			if point.distance_squared_to(nearest) <= (tolerance + radius) ** 2:
 				candidates.append(id)
 				break
-	if %Panels.current_tab in [3, 4]:
+	if %Panels.current_tab == 4:
 		%Panels.current_tab = 2
 	%PlanNodes._reset()
 	var previous := _last_toggle if toggle else _last_path

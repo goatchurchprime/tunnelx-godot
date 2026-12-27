@@ -1,0 +1,30 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://addons/tunnelx/editor/SketchViewport.tscn" id="plan"]
+[ext_resource type="Script" path="res://addons/tunnelx/rendering/plan_labels.gd" id="labels"]
+[ext_resource type="Script" path="res://addons/tunnelx/rendering/plan_symbols.gd" id="symbols"]
+[ext_resource type="Script" path="res://addons/tunnelx/editor/print_ink.gd" id="ink"]
+[ext_resource type="Script" path="res://addons/tunnelx/editor/scale.gd" id="scale"]
+
+[node name="PrintPlan" type="SubViewport"]
+own_world_3d = true
+disable_input = true
+msaa_3d = 2
+render_target_update_mode = 0
+
+[node name="Plan" parent="." instance=ExtResource("plan")]
+
+[node name="Labels" type="Node2D" parent="."]
+texture_filter = 4
+script = ExtResource("labels")
+
+[node name="Symbols" type="Node2D" parent="Labels"]
+show_behind_parent = true
+script = ExtResource("symbols")
+
+[node name="Ink" type="Node2D" parent="."]
+script = ExtResource("ink")
+
+[node name="Scale" type="Control" parent="."]
+mouse_filter = 2
+script = ExtResource("scale")
