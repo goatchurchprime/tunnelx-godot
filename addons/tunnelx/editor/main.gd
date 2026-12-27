@@ -228,7 +228,10 @@ func _ready() -> void:
 	%Plan.get_parent().gui_input.connect(_inspect)
 	dialog.file_selected.connect(_request_file)
 	%OpenSurvex.file_selected.connect(_request_file)
-	_startup()
+	if $SketchLink.enabled:
+		$SketchLink._start_local()
+	else:
+		_startup()
 
 func _startup() -> void:
 	_new_sketch()

@@ -5,11 +5,17 @@ var _editors := []
 var _online := []
 var _fixed_slots := false
 var _host := -1
-var _joining := -1
-var _assigned := 0
-var _buffer := []
+var _ids := [17, 42, 93]
 var _links := []
 var _tick_number := 0
+
+func _enter_tree() -> void:
+	if not _fixed_slots:
+		for i in 3:
+			var link = _endpoint(i)
+			link.enabled = true
+			link.checkout_root = OS.get_environment("HOME").path_join("data/cuccexpo/drawings")
+			link.fixture_root = "res://tests/"
 
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -19,11 +25,10 @@ func _ready() -> void:
 		var pane := get_child(i)
 		var editor = pane.get_node("Container/View/Editor")
 		_editors.append(editor)
-		var endpoint = editor.get_node("Collaboration")
+		var endpoint = _endpoint(i)
 		endpoint.send_message.connect(_enqueue.bind(i))
 		pane.get_node("Connect").visible = not _fixed_slots or i != 0
 		pane.get_node("Connect").pressed.connect(_connect_player.bind(i) if _fixed_slots else _action.bind(i))
-		pane.get_node("Discard").confirmed.connect(_join_room.bind(i))
 		pane.get_node("Prepare").pressed.connect(_join_progressive.bind(i))
 		# Keep the active menus accessible even at three panes in 1280 px.
 		editor.get_node("Menus/Elevation").hide()
@@ -38,12 +43,8 @@ func _ready() -> void:
 		pane.get_node("Links/Focus").pressed.connect(_focus_claw.bind(editor))
 		if _fixed_slots:
 			endpoint.start(i + 1, source if i == 0 else "")
-		else:
-			endpoint.start(1, source if i == 0 else "")
-			if i != 0:
-				endpoint._waiting(false)
-				endpoint._replace_project({}, 1, [])
-				editor.get_node("%Status").text = "Open a local XML or join another pane."
+		elif i == 0:
+			editor._load_file(source)
 	if _fixed_slots:
 		_connect_player(0)
 	else:
@@ -55,7 +56,7 @@ func _join_progressive(i: int) -> void:
 	var button: Button = pane.get_node("Prepare")
 	var bar: ProgressBar = pane.get_node("Progress")
 	var editor = _editors[i]
-	var endpoint = editor.get_node("Collaboration")
+	var endpoint = _endpoint(i)
 	if button.disabled or endpoint._button.disabled:
 		return
 	button.disabled = true
@@ -87,7 +88,7 @@ func _connect_player(i: int) -> void:
 func _enqueue(recipient: int, bytes: PackedByteArray, sender: int) -> void:
 	var destination := recipient - 1
 	if not _fixed_slots:
-		destination = _joining if recipient == _assigned else _pane_for(recipient)
+		destination = _ids.find(recipient)
 	for link in _links:
 		if link.sender == sender and link.receiver == destination:
 			link.queue.append({"due": _tick_number + 1 + link.delay.selected, "bytes": bytes.duplicate()})
@@ -98,14 +99,8 @@ func _tick() -> void:
 	for link in _links:
 		while link.queue and link.queue.front().due <= _tick_number:
 			var packet: Dictionary = link.queue.pop_front()
-			if link.receiver == _joining:
-				# The first reliable message from the host is the snapshot.
-				if link.sender == _host and not _endpoint(_joining)._preparing:
-					_install_snapshot(link.receiver, packet.bytes)
-				else:
-					_buffer.append([_endpoint(link.sender)._slot, packet.bytes])
-			else:
-				_endpoint(link.receiver).receive_message(_endpoint(link.sender)._slot, packet.bytes)
+			var sender: int = link.sender + 1 if _fixed_slots else _ids[link.sender]
+			_endpoint(link.receiver).receive_message(sender, packet.bytes)
 
 func _size_menus(editor) -> void:
 	var narrow: bool = editor.get_viewport().size.x < 470
@@ -170,7 +165,9 @@ func _process(_delta: float) -> void:
 	for i in _online:
 		var pane := get_child(i)
 		var button: Button = pane.get_node("Prepare")
-		if button.disabled:
+		if not _fixed_slots:
+			button.hide()
+		elif button.disabled:
 			var build = _editors[i]._plan_build
 			if build:
 				var bar: ProgressBar = pane.get_node("Progress")
@@ -187,116 +184,56 @@ func _process(_delta: float) -> void:
 		if $Observer.visible and i != _observer:
 			$Observer.get_node("%SpatialView").set_remote_cursor(i + 1, sample)
 
-func _endpoint(i: int):
-	return _editors[i].get_node("Collaboration")
 
-func _pane_for(author: int) -> int:
-	for i in _online:
-		if _endpoint(i)._slot == author:
-			return i
-	return -1
+func _endpoint(i: int):
+	var editor = get_child(i).get_node("Container/View/Editor")
+	return editor.get_node("Collaboration" if _fixed_slots else "SketchLink")
 
 func _controls() -> void:
 	for i in 3:
 		var button: Button = get_child(i).get_node("Connect")
-		var role := "Host this project" if _host < 0 else "Join " + str(get_child(_host).name)
 		if i == _host:
-			role = "Stop hosting"
+			button.text = "Stop hosting"
 		elif i in _online:
-			role = "Disconnect"
-		elif i == _joining:
-			role = "Cancel join"
-		button.text = role + "   ·   Author " + str(_endpoint(i)._slot)
-		button.disabled = _joining >= 0 and i != _joining and i not in _online
+			button.text = "Disconnect"
+		else:
+			button.text = "Host this project" if _host < 0 else "Join " + str(get_child(_host).name)
 
 func _action(i: int) -> void:
-	if i == _joining or i in _online:
+	if i in _online:
 		_leave(i)
 	elif _host < 0:
 		_host = i
 		_online.append(i)
-		_controls()
-	elif _endpoint(i)._needs_discard():
-		get_child(i).get_node("Discard").popup_centered()
+		_endpoint(i).host(_ids[i])
 	else:
-		_join_room(i)
-
-func _join_room(i: int) -> void:
-	if _host < 0 or _joining >= 0 or i in _online or _endpoint(i)._preparing:
-		return
-	var host = _endpoint(_host)
-	if host._last_author >= 255:
-		_editors[i].get_node("%Status").text = "No unused author slots remain."
-		return
-	var author: int = host._last_author + 1
-	var snapshot: PackedByteArray = host._snapshot(author)
-	if snapshot.is_empty():
-		_editors[i].get_node("%Status").text = "Host is still applying edits or loading. Retry when ready."
-		return
-	for j in _online:
-		_endpoint(j)._last_author = author
-	_joining = i
-	_assigned = author
-	_editors[i].hide()
-	get_child(i).get_node("Progress").indeterminate = true
-	get_child(i).get_node("Progress").show()
-	# The host covers absent authors. Each other live author supplies its
-	# own released edits, including any still on their way to the host.
-	# Lamport IDs deduplicate the overlap. Later edits use the same links.
-	host._connected[author] = true
-	host.send_message.emit(author, snapshot)
-	for j in _online:
-		if j != _host:
-			_endpoint(j).peer_connected(author)
-	_controls()
-
-func _install_snapshot(i: int, bytes: PackedByteArray) -> void:
-	var endpoint = _endpoint(i)
-	var ticket: int = endpoint._join_generation
-	var ok: bool = await endpoint._accept_project(bytes, _assigned)
-	if ticket != endpoint._join_generation:
-		return
-	if not ok:
-		_leave(i)
-		return
-	for j in _online:
-		endpoint._connected[_endpoint(j)._slot] = true
-	_online.append(i)
-	_joining = -1
-	_assigned = 0
-	for packet in _buffer:
-		endpoint.receive_message(packet[0], packet[1])
-	_buffer.clear()
-	get_child(i).get_node("Progress").hide()
-	_editors[i].show()
-	if _observer == i:
-		$Observer._refresh()
+		if _observer == i:
+			$Observer.hide()
+			_observer = -1
+		_endpoint(i).join(_ids[i], _ids[_host])
+		for j in _online:
+			_endpoint(j).peer_connected(_ids[i])
+			_endpoint(i).peer_connected(_ids[j])
+		_online.append(i)
 	_controls()
 
 func _leave(i: int) -> void:
-	if _joining >= 0 and i != _joining:
-		_leave(_joining)
-	var slot: int = _assigned if i == _joining else _endpoint(i)._slot
-	for link in _links:
-		if i == _host or i == link.sender or i == link.receiver:
-			link.queue.clear()
-	for j in _online:
-		if i == _host or j == i:
-			_endpoint(j)._connected.clear()
-		else:
-			_endpoint(j).peer_disconnected(slot)
-		for k in 3:
-			_editors[j].clear_remote_cursor(k + 1)
-	if i == _joining:
-		_endpoint(i)._join_generation += 1
-		_buffer.clear()
-		_joining = -1
-		_assigned = 0
-		get_child(i).get_node("Progress").hide()
-		_editors[i].show()
-	elif i == _host:
+	_endpoint(i).leave_session()
+	if i == _host:
+		for j in _online:
+			if j != i:
+				_endpoint(j).peer_disconnected(_ids[i])
 		_host = -1
 		_online.clear()
 	else:
 		_online.erase(i)
+		for j in _online:
+			_endpoint(j).peer_disconnected(_ids[i])
+	for link in _links:
+		if link.sender not in _online or link.receiver not in _online:
+			link.queue.clear()
+	for j in 3:
+		for k in 3:
+			if j not in _online or k not in _online:
+				_editors[j].clear_remote_cursor(k + 1)
 	_controls()

@@ -112,7 +112,7 @@ func peer_disconnected(slot: int) -> void:
 
 func _broadcast(message: Dictionary) -> void:
 	var packet := var_to_bytes(message)
-	for recipient in _connected:
+	for recipient in _connected.keys():
 		send_message.emit(recipient, packet)
 
 ## Supply the sender slot from the connection and deliver on the main thread.
@@ -148,31 +148,39 @@ func _publish_setting(source: Node, field: String, value) -> void:
 	_setting(message)
 	_broadcast(message)
 
-func _setting(message: Dictionary) -> void:
+func _valid_setting(message: Dictionary) -> bool:
 	var field = message.get("field")
 	var key = message.get("key")
 	var id = message.get("id")
 	var value = message.get("value")
 	if not key is int or key < 0 or not id is int or id <= 0 or not (id & 255):
-		return
+		return false
 	match field:
 		"style":
 			if not key or not value is String:
-				return
+				return false
 		"frame":
 			if not key or not value is int or value < -1:
-				return
+				return false
 		"shown":
 			if not key or not value is bool:
-				return
+				return false
 		"area_colour":
 			if key or not value is String or value not in ["altitude", "subset"]:
-				return
+				return false
 		"master":
 			if not value is bool or not value:
-				return
+				return false
 		_:
-			return
+			return false
+	return true
+
+func _setting(message: Dictionary) -> void:
+	if not _valid_setting(message):
+		return
+	var field = message.field
+	var key = message.key
+	var id = message.id
 	var register: String = field if field in ["master", "area_colour"] else "%d/%s" % [key, field]
 	_setting_clock = maxi(_setting_clock, id >> 8)
 	if _settings.has(register) and _settings[register].id >= id:
@@ -253,7 +261,10 @@ func _load_peer(drawing: Drawing) -> Peer:
 	return await _load_as(drawing, _slot)
 
 func _load_as(drawing: Drawing, author: int) -> Peer:
-	var file: Dictionary = await %TunnelXFilesystem.fetch(drawing.path)
+	var path := drawing.path
+	if $"../SketchLink".enabled:
+		path = $"../SketchLink"._sources._resolve(path)
+	var file: Dictionary = await %TunnelXFilesystem.fetch(path)
 	if file.error != OK:
 		return null
 	# Only the path crosses into the worker. The scene and inbox remain
@@ -282,7 +293,13 @@ func _mirror(drawing: Drawing) -> void:
 		return
 	while _mirrors:
 		var next := _mirrors[0]
+		var generation := _join_generation
 		var peer := await _load_peer(next)
+		if generation != _join_generation:
+			for pending in _mirrors:
+				_routes.erase(pending.key)
+			_mirrors.clear()
+			return
 		if not peer:
 			%Status.text = "Missing or different XML: " + next.source
 		else:
@@ -432,7 +449,7 @@ func _fit_pane(editor) -> void:
 	if is_instance_valid(editor) and editor.document == doc and %sketches._editing:
 		editor._fit()
 
-# ThreeEditors project transitions. Transport identity is independent of author.
+# SketchLink project transitions. Transport identity is independent of author.
 var _last_author := 1
 var _join_generation := 0
 var _preparing := false
@@ -448,11 +465,11 @@ func _needs_discard() -> bool:
 			return true
 	return false
 
-func _snapshot(author: int) -> PackedByteArray:
+func _snapshot(author: int) -> Dictionary:
 	var offers := []
 	for drawing: Drawing in _routes.values():
 		if not drawing.peer or drawing.peer._error or drawing.inbox:
-			return PackedByteArray()
+			return {}
 		var offer := drawing._offer()
 		var events: Array[PackedByteArray] = []
 		# The timeline also includes reversals and skipped edits. Held edits
@@ -462,12 +479,11 @@ func _snapshot(author: int) -> PackedByteArray:
 				events.append(event.packet)
 		offer.events = events
 		offers.append(offer)
-	return var_to_bytes({"author": author, "offers": offers, "settings": _settings.values()})
+	return {"kind":"snapshot", "author": author, "offers": offers, "settings": _settings.values()}
 
-# Only the simulator's current host link can enter here. Stage the documents
+# Only the current host link can enter here. Stage the documents
 # without view meshes. No editor state is replaced until every base verifies.
-func _accept_project(bytes: PackedByteArray, author: int) -> bool:
-	var snapshot: Dictionary = bytes_to_var(bytes)
+func _accept_project(snapshot: Dictionary, author: int) -> bool:
 	if snapshot.author != author or author < 2 or author > 255 or _preparing or _mirrors:
 		return false
 	var ticket := _join_generation

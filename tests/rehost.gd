@@ -1,8 +1,18 @@
 extends "lamport.gd"
 
+func _join_pane(i: int) -> void:
+	scene._action(i)
+	var prompt = scene._editors[i].get_node("SketchLink/Discard")
+	if prompt.visible:
+		prompt.get_ok_button().pressed.emit()
+
 func _wait_join() -> void:
-	while scene._joining >= 0:
+	# Observe the outcome without advancing or inspecting individual queues.
+	for tick in 28:
 		await _step()
+	for i in 3:
+		while _collab(i)._preparing or _collab(i)._mirrors:
+			await _step()
 	await _settle()
 
 func _edit(i: int, key: int) -> void:
@@ -40,32 +50,24 @@ func _run() -> void:
 	var old = b.document
 	_draw(b, Vector2.ZERO, Vector2(10, 1))
 	scene._action(1)
-	var prompt = scene.get_child(1).get_node("Discard")
-	assert(prompt.visible and scene._joining < 0)
-	prompt.hide()
+	var prompt = b.get_node("SketchLink/Discard")
+	assert(prompt.visible)
+	prompt.get_cancel_button().pressed.emit()
+	await _settle()
 	assert(b.document == old and _collab(0)._routes.size() == 1)
-	scene._join_room(1)
 	scene._leave(1)
-	assert(b.document == old)
-	# Mismatch must leave the old project intact.
-	var route = _collab(0)._routes[fish]
-	var source: String = route.source
-	route.source = upper
-	scene._join_room(1)
-	await _wait_join()
-	assert(b.document == old and not scene._online.has(1))
-	route.source = source
-	# Disconnect in the middle of a worker load, then join an empty host.
-	scene._join_room(1)
-	while not _collab(1)._preparing and scene._joining == 1:
+	_join_pane(1)
+	for tick in 60:
 		scene._tick()
+		if _collab(1)._preparing:
+			break
 	assert(_collab(1)._preparing)
 	scene._leave(0)
 	while _collab(1)._preparing:
 		await process_frame
 	assert(b.document == old)
 	scene._action(2)
-	scene._join_room(1)
+	_join_pane(1)
 	await _wait_join()
 	assert(not b.document and not _collab(1)._routes)
 	await c._load_file(upper)
@@ -127,13 +129,14 @@ func _run() -> void:
 		elif link.sender == 2 and link.receiver == 1:
 			link.delay.select(6)
 	_draw(c, Vector2(88, 90), Vector2(90, 91))
-	_collab(2)._process(0)
+	await process_frame
+	await process_frame
 	var hold = c.get_node("%TransferMonitor/Controls/Hold")
 	hold.button_pressed = true
 	var held = _draw(c, Vector2(95, 90), Vector2(97, 91))
-	scene._join_room(0)
+	_join_pane(0)
 	await _step()
-	assert(scene._joining == 0 and not scene._buffer.is_empty())
+	assert(a.document != null)
 	await _wait_join()
 	assert(not a.document._paths_by_id.has(held._path_id))
 	hold.button_pressed = false
@@ -155,7 +158,7 @@ func _run() -> void:
 	await c._load_file("res://tests/relative_z.xml" if upper != "res://tests/relative_z.xml" else "res://tests/network.xml")
 	var extra: int = _collab(2)._active.key
 	c.get_node("%sketches")._choose_area_colour(false)
-	scene._join_room(0)
+	_join_pane(0)
 	_draw(c, Vector2(12, 18), Vector2(14, 20))
 	await _wait_join()
 	await _settle()

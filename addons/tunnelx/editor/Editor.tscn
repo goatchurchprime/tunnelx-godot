@@ -1,5 +1,6 @@
 [gd_scene format=3]
 
+[ext_resource type="Script" path="res://addons/tunnelx/editor/sketch_link.gd" id="link"]
 [ext_resource type="Script" path="res://addons/tunnelx/editor/collaboration.gd" id="collab"]
 
 [ext_resource type="PackedScene" path="res://addons/tunnelx/editor/HistoryMonitor.tscn" id="monitor"]
@@ -78,6 +79,14 @@ unique_name_in_owner = true
 [node name="RecentFiles" type="PopupMenu" parent="."]
 unique_name_in_owner = true
 script = ExtResource("19")
+
+[node name="SketchLink" type="Node" parent="."]
+script = ExtResource("link")
+
+[node name="Discard" type="ConfirmationDialog" parent="SketchLink"]
+title = "Replace local project?"
+dialog_text = "Unsaved edits or unfinished input will be lost.\nCancel to save your work first."
+ok_button_text = "Discard and join"
 
 [node name="Collaboration" type="MarginContainer" parent="."]
 visible = false
