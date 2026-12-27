@@ -72,7 +72,7 @@ func _read(point: Vector2) -> void:
 		x += offset[0]
 		y += offset[1]
 		z0 = offset[2]
-	var sample := _sample(doc, point)
+	var sample := _sample(doc, point) if %sketches._editing else ["", null]
 	_height = sample[1]
 	var altitude := "—" if sample[1] == null else "%.2f m" % (z0 + sample[1] * 0.1)
 	text = "X %.2f   Y %.2f   Z %s   %s" % [x, y, altitude, sample[0]]

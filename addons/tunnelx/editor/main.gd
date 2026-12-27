@@ -303,6 +303,8 @@ func _save_current() -> void:
 	_save_copy(_current_file, true)
 
 func _can_save() -> bool:
+	if not %sketches._editing:
+		return false
 	if not document or document.paths.is_empty() or _draft:
 		%Status.text = "Finish or cancel the current path before saving." if _draft else "Draw a path before saving."
 		return false
@@ -441,6 +443,7 @@ func _store_sketch(state: Dictionary) -> void:
 	state.yaw = camera.yaw
 	state.tilt = camera.tilt
 	state.draft = _draft
+	state.joined = _draft != null and document.positions.has(_draft._start)
 	state.line = %LineStyle.selected
 	state.draw_splined = _draw_splined
 	state.flatness = world._tolerance
@@ -460,7 +463,86 @@ func _store_sketch(state: Dictionary) -> void:
 			"trimmed": symbols._trimmed.duplicate(), "counts": symbols._laid_out.duplicate(),
 			"dependencies": symbols._dependencies.duplicate()}
 
+# Keep document as the coordinate reference for panning and aligned underlays.
+# The editing row alone authorises input and owns the coloured plan.
+func _stop_editing() -> void:
+	var row: TreeItem = %sketches._editing
+	if not row:
+		return
+	var state: Dictionary = row.get_metadata(0)
+	_cancel_plan()
+	_open_generation += 1
+	_close_menus()
+	_keep_input(state)
+	_store_sketch(state)
+	if document.geometry_committed.is_connected(_settled):
+		document.geometry_committed.disconnect(_settled)
+	_plan_pending = false
+	_panels_pending = false
+	_appearance_pending = false
+	_draft = null
+	_selected.clear()
+	_selected_area = -1
+	_reset_groups()
+	_cancel_split()
+	%PlanNodes._reset()
+	%Coordinates._reset()
+	%Coordinates.text = ""
+	%Downsketch._clear()
+	%sketches._mark(null)
+	$Collaboration._activate({})
+	_edit_controls(false)
+	%Title.text = "Viewing only"
+	%Status.text = "Viewing only. Select a shown sketch and press Edit."
+	%Panels.current_tab = %sketches.get_index()
+
+func _keep_input(state: Dictionary) -> void:
+	var panel := %WriteTextDialog
+	var text := ""
+	if panel.visible and (panel._pending or panel._previous != panel._text.text):
+		text = "Label #%d: %s" % [panel._path._path_id, panel._text.text]
+	if %AreaPanel.visible:
+		var path: Sketch.OnePath = %AreaPanel._path
+		var old := str(path._z_relative) if path._area_signal == "zsetrelative" else path._frame_xml
+		if old != %SignalText.text:
+			text = "Area signal #%d: %s" % [path._path_id, %SignalText.text]
+	if text:
+		state.recovery = state.get("recovery", "") + text + "\n"
+	panel.hide()
+	%AreaPanel.hide()
+	%SymbolPanel.hide()
+
+func _edit_controls(enabled: bool) -> void:
+	$Workspace/SidePanel/SketchLineStyle.visible = enabled
+	for menu in [%Motion, %Action, %Import, %Subset, %Colour]:
+		menu.disabled = not enabled
+	for index in [3, 4, 5, 6, 7, 8, 9]:
+		%Display.get_popup().set_item_disabled(index, not enabled)
+	for index in [3, 4]:
+		%File.get_popup().set_item_disabled(index, not enabled)
+	for index in [0, 1, 2, 3, 4]:
+		%Update.get_popup().set_item_disabled(index, not enabled)
+	for index in [0, 1, 2, 4]:
+		%Panels.set_tab_disabled(index, not enabled)
+	for item in [world, %PlanNodes, %PlanLabels, %DrawingPreview, %RemoteCursors]:
+		item.visible = enabled
+	if not enabled:
+		%img._reset("")
+		%AreaKey.hide()
+		_update_history_buttons()
+
 func _switch_sketch(row: TreeItem) -> void:
+	if not row or not row.is_checked(2):
+		%Status.text = "Check Show before editing."
+		return
+	if not %sketches._editing and document:
+		_edit_controls(true)
+		if row.get_metadata(0).doc == document:
+			var state: Dictionary = row.get_metadata(0)
+			state.focus = camera.focus
+			state.size = camera.size
+			state.yaw = camera.yaw
+			state.tilt = camera.tilt
 	_open_generation += 1
 	if row == %sketches._editing:
 		row.select(0)
@@ -496,10 +578,18 @@ func _switch_sketch(row: TreeItem) -> void:
 			Areas._derive(document)
 		state.history = History.new(document)
 	_history = state.history
+	_clear_panel_changes()
 	$Collaboration._activate(state)
 	_update_title()
 	%Coordinates._pixel = Vector2.INF
 	_draft = state.get("draft")
+	var detached := false
+	if _draft and state.get("joined", false):
+		if document.positions.has(_draft._start):
+			_draft._points[0] = document.positions[_draft._start]
+		else:
+			_draft._start = document._reserve_nodes(1)
+			detached = true
 	if _draft:
 		_stroke_number += 1
 	_draw_splined = state.get("draw_splined", _style_spline(%LineStyle.selected) if %Motion.get_popup().is_item_checked(1) else _draw_splined)
@@ -527,6 +617,8 @@ func _switch_sketch(row: TreeItem) -> void:
 		if _current_file:
 			_remember(_current_file)
 		_edit_status()
+	if detached:
+		%Status.text = "The draft start node was deleted. Resuming with an unjoined start."
 
 func _cancel_plan() -> void:
 	if _plan_build:
@@ -760,6 +852,15 @@ func _settled(ids: PackedInt64Array, removed: PackedInt64Array, _faces: PackedIn
 					break
 
 func _fit() -> void:
+	if not %sketches._editing:
+		var bounds := AABB()
+		for layer in %Underlays._layers.values():
+			if layer.mesh and layer.mesh.get_surface_count():
+				var box: AABB = layer.transform * layer.get_aabb()
+				bounds = bounds.merge(box) if bounds.size != Vector3.ZERO else box
+		if bounds.size != Vector3.ZERO:
+			camera.frame(bounds)
+		return
 	if document and not document.paths.is_empty():
 		if _plan_pending:
 			# A host may explicitly position the camera before first display.
@@ -769,7 +870,7 @@ func _fit() -> void:
 		camera.frame(world.bounds)
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if $Collaboration.visible:
+	if $Collaboration.visible or (not %sketches._editing and event.keycode not in [KEY_O, KEY_F, KEY_P]):
 		return
 	if is_visible_in_tree() and event.pressed and not event.echo:
 		if event.ctrl_pressed and event.keycode == KEY_S:
@@ -844,6 +945,10 @@ func _layers() -> Array[CheckBox]:
 	return [%CentrelineVisible, %ConnectiveVisible, %InvisibleVisible, %ShowNodes]
 
 func _sync_layers(budget = null) -> void:
+	if document and not %sketches._editing:
+		for i in [0, 1]:
+			%Display.get_popup().set_item_checked(i, _layers()[i].button_pressed)
+		return
 	_detail_preview(false)
 	%InvisibleVisible.set_pressed_no_signal(true)
 	_reset_groups()
@@ -954,7 +1059,7 @@ func _process(_delta: float) -> void:
 	if world._detail and _image_view() != _detail_view:
 		_detail_preview(false)
 
-	if not document or world._detail or world._tolerance == 0.0 or not is_visible_in_tree():
+	if not %sketches._editing or not document or world._detail or world._tolerance == 0.0 or not is_visible_in_tree():
 		return
 	# A third of a pixel or a tenth of the base stroke. Only rebuild at
 	# discrete scales after zoom settles. Never change the document or Z.
@@ -977,6 +1082,8 @@ func _process(_delta: float) -> void:
 func _set_curve_tolerance(tolerance: float) -> void:
 	_refine_delay = 0.0
 	world._tolerance = tolerance
+	if not %sketches._editing:
+		return
 	_cancel_split()
 	world._resample()
 	_refresh_fills(true)
@@ -1202,7 +1309,7 @@ func _publish_selection() -> void:
 		selected.points.size(), selected.tail + "  " + selected.head, "\n".join(selected._subsets)]
 
 func _inspect(event: InputEvent) -> void:
-	if not document:
+	if not document or not %sketches._editing:
 		return
 	if event is InputEventMouseMotion and not event.relative.is_zero_approx():
 		if event.button_mask & MOUSE_BUTTON_MASK_MIDDLE:
@@ -1344,7 +1451,7 @@ func cursor_sample() -> Dictionary:
 # local document to the network. Key zero stays inside that window.
 func _plan_cursor(key: int) -> Dictionary:
 	var coords = %Coordinates
-	if not document or not is_visible_in_tree() or $Collaboration.visible or coords._pixel == Vector2.INF:
+	if not %sketches._editing or not document or not is_visible_in_tree() or $Collaboration.visible or coords._pixel == Vector2.INF:
 		return {}
 	var point := _cursor_point(coords._pixel)
 	var height = coords._height_at(point)
@@ -1391,6 +1498,8 @@ func _refresh_preview() -> void:
 	%DrawingPreview._render(_draft._points if _draft else PackedVector2Array(), STYLES[%LineStyle.selected])
 
 func _draw_click(point: Vector2, node: int, finish: bool, continuing: bool) -> void:
+	if not %sketches._editing:
+		return
 	if not _draft:
 		_clear_selection()
 		_stroke_number += 1
@@ -1467,7 +1576,7 @@ func _history_changed() -> void:
 		_verify(true, true, _action_name())
 
 func _update_history_buttons() -> void:
-	var ready := _history != null and not _history._error
+	var ready := %sketches._editing != null and _history != null and not _history._error
 	%Back.disabled = not (_draft or (ready and _history._target(false) >= 0))
 	%BackAlt.disabled = _draft != null or not ready or _history._target(true) < 0
 
@@ -1557,6 +1666,8 @@ func _present_history(view: Dictionary) -> void:
 	_edit_status()
 
 func _reverse(redo: bool) -> void:
+	if not %sketches._editing:
+		return
 	_detail_preview(false)
 	_commit_subtype()
 	if _history._error or _history._target(redo) < 0:
@@ -1899,6 +2010,8 @@ func _release_split(node: int) -> void:
 	_draw_click(document.positions[node], node, false, false)
 
 func _commit_topology(label: String, edit: Topology, origin = null) -> void:
+	if not %sketches._editing:
+		return
 	var view := _begin_edit()
 	if origin != null:
 		document.offset = origin
@@ -2050,6 +2163,8 @@ func _browse_image() -> void:
 		%OpenScan.popup_centered_ratio(0.75)
 
 func _add_image(filename: String) -> void:
+	if not %sketches._editing:
+		return
 	if %AddImage.disabled or not %img._load_image(filename):
 		%Status.text = "Cannot open image " + filename
 		return

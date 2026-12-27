@@ -908,7 +908,29 @@ metadata/_tab_index = 5
 [node name="Hint" type="Label" parent="Workspace/SidePanel/Panels/sketches"]
 layout_mode = 2
 theme_override_font_sizes/font_size = 12
-text = "Click to select a source. Double-click to edit."
+text = "Viewing only"
+clip_text = true
+
+[node name="Targets" type="HBoxContainer" parent="Workspace/SidePanel/Panels/sketches"]
+layout_mode = 2
+
+[node name="Edit" type="Button" parent="Workspace/SidePanel/Panels/sketches/Targets"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Edit"
+
+[node name="Stop" type="Button" parent="Workspace/SidePanel/Panels/sketches/Targets"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Stop editing"
+
+[node name="Recovery" type="TextEdit" parent="Workspace/SidePanel/Panels/sketches"]
+visible = false
+custom_minimum_size = Vector2(0, 70)
+layout_mode = 2
+editable = false
+wrap_mode = 1
+tooltip_text = "Unfinished input kept locally for review. Select and copy to reuse."
 autowrap_mode = 2
 
 [node name="List" type="Tree" parent="Workspace/SidePanel/Panels/sketches"]

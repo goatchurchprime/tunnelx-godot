@@ -153,8 +153,10 @@ func _run() -> void:
 	second._choose_shown(layer._source, false)
 	await _settle()
 	assert(not layer.visible and not state.shown and not _fish(third).is_checked(2))
-	assert(b.document == layer._doc and b.world.visible)
+	assert(b.document == layer._doc and not b.world.visible and not second._editing)
 	second._choose_shown(layer._source, true)
+	assert(not second._editing)
+	b._switch_sketch(other)
 	var styles = b.get_node("%PlanSymbols")._styles
 	b.get_node("%SubsetStyle").item_selected.emit(styles._choices.find("base500"))
 	await _settle()

@@ -93,7 +93,7 @@ func _exercise(first: int) -> void:
 	for tick in 8:
 		await _step()
 	assert(_peer(last, original)._doc._paths_by_id.has(private_edit._path_id))
-	assert(_peer(0, original)._timeline.size() == 4)
+	assert(_peer(0, original)._timeline.size() == 5)
 	_select(0, original)
 	_select(first, original)
 	await process_frame

@@ -34,7 +34,7 @@ func _command(id: int) -> void:
 				%Downsketch._command(id)
 
 func _available() -> bool:
-	if not _editor.document or _editor._draft:
+	if not %sketches._editing or not _editor.document or _editor._draft:
 		%Status.text = "Open a sketch and finish the current path before importing."
 		return false
 	_editor._commit_subtype()

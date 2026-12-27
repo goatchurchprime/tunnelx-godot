@@ -14,6 +14,7 @@ func _run() -> void:
 	var host = scene._editors[0]
 	var first = panels[0]._editing.get_metadata(0).source_node
 	var key: int = first._state.collaboration.key
+	var originals := panels.map(func(panel): return panel._editing)
 	var before := Writer._encode(host.document)
 	panels[0]._choose_master(first)
 	await _settle()
@@ -31,11 +32,16 @@ func _run() -> void:
 	await _settle()
 	for i in 3:
 		assert(_collab(i)._setting_clock == clock + 2)
-		assert(panels[i]._master and panels[i]._by_subset and not panels[i]._editing.is_checked(2))
+		assert(panels[i]._master and panels[i]._by_subset and not panels[i]._editing and not originals[i].is_checked(2))
 		assert(scene._editors[i]._history._timeline.is_empty())
 	for link in scene._links:
 		assert(link.queue.is_empty())
 	assert(Writer._encode(host.document) == before)
+	panels[0]._choose_shown(first, true)
+	await _settle()
+	for i in 3:
+		assert(not panels[i]._editing)
+		scene._editors[i]._switch_sketch(originals[i])
 	# A mode change during a draft must leave it intact. Undo targets the stroke.
 	host._change_style(1)
 	host._draw_click(Vector2(150, 110), -1, false, false)
@@ -52,8 +58,10 @@ func _run() -> void:
 	await _drain()
 	assert(Writer._encode(host.document) == before)
 	for panel in panels:
-		assert(panel._by_subset and not panel._master and not panel._editing.is_checked(2))
+		assert(panel._by_subset and not panel._master and panel._editing.is_checked(2))
 	# Publish a second drawing and hide it before either mirror finishes.
+	panels[0]._choose_shown(first, false)
+	await _settle()
 	await host._load_file("res://tests/relative_z.xml")
 	var next = panels[0]._editing.get_metadata(0).source_node
 	panels[0]._choose_shown(next, false)
@@ -62,8 +70,9 @@ func _run() -> void:
 	assert(_collab(1)._mirrors and _collab(2)._mirrors)
 	await _settle()
 	for panel in panels:
-		assert(panel._editing.get_metadata(0).title == "relative_z.xml")
-		assert(not panel._editing.is_checked(2) and panel._by_subset)
+		assert(not panel._editing and panel._by_subset)
+		var last = panel._list.get_root().get_children()[-1]
+		assert(last.get_metadata(0).title == "relative_z.xml" and not last.is_checked(2))
 	scene._observe(2)
 	var window = scene.get_node("Observer")
 	var view = window.get_node("%SpatialView")

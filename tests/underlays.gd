@@ -59,12 +59,14 @@ func _run() -> void:
 	var hidden := await _image(editor)
 	assert(not shown or shown != hidden)
 	await _toggle(panel, upper)
-	assert(editor.document == active and editor.world.is_visible_in_tree())
-	assert(await _image(editor) == hidden)
+	assert(editor.document == active and not editor.world.visible and not panel._editing)
+	var empty := await _image(editor)
+	assert(not hidden or empty != hidden)
 	await _toggle(panel, fish)
 	while plans._pending:
 		await process_frame
-	assert(plans._layers.has(source) and await _image(editor) == shown)
+	assert(plans._layers.has(source) and not panel._editing)
+	assert(not empty or await _image(editor) != empty)
 	editor._switch_sketch(fish)
 	await process_frame
 	await process_frame

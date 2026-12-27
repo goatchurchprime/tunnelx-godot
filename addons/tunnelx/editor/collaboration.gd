@@ -323,6 +323,12 @@ func _join() -> void:
 		var drawing: Drawing = _list.get_item_metadata(k)
 		drawing.inbox.clear()
 		_install(drawing, candidates[k], k == _list.selected)
+	if not _active:
+		# A hidden start row supplies coordinates only. Never edit a fallback.
+		_editor._stop_editing()
+		_editor.document = candidates[_list.selected]._doc
+		_editor._history = candidates[_list.selected]
+		%Underlays._dirty = true
 	_waiting(false)
 
 func _install(drawing: Drawing, peer: Peer, active: bool) -> void:
@@ -333,7 +339,7 @@ func _install(drawing: Drawing, peer: Peer, active: bool) -> void:
 	row.set_text(0, state.title)
 	row.set_tooltip_text(0, drawing.path)
 	_bind(drawing, peer, state)
-	if active:
+	if active and state.shown and (visible or %sketches._editing):
 		_editor._switch_sketch(row)
 		_editor.camera.plan()
 		_fit_pane(_editor)
@@ -384,6 +390,22 @@ func _process(_delta: float) -> void:
 				drawing.peer._outbox.clear()
 				if drawing == _active and _panel.is_visible_in_tree():
 					_panel._clock(drawing.peer)
+	# A peer owns its document even when no plan is attached to it.
+	for drawing: Drawing in _routes.values():
+		if not drawing.peer or not drawing.inbox or drawing == _active:
+			continue
+		drawing.peer._receive(drawing.inbox)
+		drawing.inbox.clear()
+		for row in %sketches._list.get_root().get_children():
+			var state: Dictionary = row.get_metadata(0)
+			if state.get("collaboration") == drawing:
+				state.erase("layout")
+				if state.get("scan"):
+					state.scan = state.doc._paths_by_id.get(state.scan._path_id)
+				row.set_text(0, ("" if drawing.peer._unsaved.is_empty() else "* ") + state.title)
+				break
+		if drawing.peer._error:
+			%Status.text = drawing.peer._error
 	if not _active or _editor._draft:
 		return
 	var peer := _active.peer
@@ -400,5 +422,5 @@ func _fit_pane(editor) -> void:
 	var doc = editor.document
 	await get_tree().process_frame
 	await get_tree().process_frame
-	if is_instance_valid(editor) and editor.document == doc:
+	if is_instance_valid(editor) and editor.document == doc and %sketches._editing:
 		editor._fit()

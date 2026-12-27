@@ -245,7 +245,7 @@ func _construct(sources: Array, master: Node, hidden: Dictionary) -> void:
 					return
 			else:
 				styles._load_directory(library_path)
-		var active: bool = plan != null and source._state.doc == editor.document
+		var active: bool = plan != null and editor.get_node("%sketches")._editing != null and source._state.doc == editor.document
 		styles._active = plan._styles._active if active else source._state.get("style", "base250")
 		styles._mapping = source._state.get("mapping", plan._styles._mapping if active else {})
 		var doc: Sketch = source._state.doc

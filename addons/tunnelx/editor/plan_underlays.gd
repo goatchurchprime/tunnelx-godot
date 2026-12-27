@@ -1,6 +1,6 @@
 extends Node3D
 
-# Only the editing sketch participates in input, snapping and area generation.
+# Only the editing sketch participates in input and snapping.
 # Keep each neighbour in its own coordinates so a new origin just moves it.
 const Sketch = preload("../document/sketch.gd")
 const Ink = preload("underlay.gdshader")
@@ -13,6 +13,7 @@ var _layers := {}
 var _pending := {}
 var _dirty := true
 var _splines := true
+var _lines := 3
 
 func _ready() -> void:
 	_material.shader = Ink
@@ -28,7 +29,7 @@ func _sync() -> void:
 	for source in %OpenSketches.get_children():
 		var state: Dictionary = source._state
 		var doc: Sketch = state.doc
-		if doc == active or not state.shown or doc.paths.is_empty():
+		if (doc == active and %sketches._editing) or not state.shown or doc.paths.is_empty():
 			if _layers.has(source):
 				_layers[source].free()
 				_layers.erase(source)
@@ -55,8 +56,10 @@ func _process(_delta: float) -> void:
 		return
 	if _dirty:
 		_sync()
-	if _splines != (owner.world._tolerance != 0.0):
-		_splines = not _splines
+	var lines := int(%CentrelineVisible.button_pressed) + 2 * int(%ConnectiveVisible.button_pressed)
+	if _lines != lines or _splines != (owner.world._tolerance != 0.0):
+		_lines = lines
+		_splines = owner.world._tolerance != 0.0
 		for source in _layers:
 			_pending[source] = _Work.new()
 	if _pending.is_empty():
@@ -68,13 +71,17 @@ func _process(_delta: float) -> void:
 	var work: _Work = _pending[source]
 	while work.index < doc.paths.size():
 		var path := doc.paths[work.index]
+		work.index += 1
+		if (path.style == "centreline" and not (_lines & 1)) or (path.style == "connective" and not (_lines & 2)):
+			if Time.get_ticks_usec() >= deadline:
+				return
+			continue
 		var points := path._curve() if _splines else path.points
 		for i in range(1, points.size()):
 			var a := points[i-1]
 			var b := points[i]
 			work.vertices.append(Vector3(a.x, 0, a.y) * 0.1)
 			work.vertices.append(Vector3(b.x, 0, b.y) * 0.1)
-		work.index += 1
 		if Time.get_ticks_usec() >= deadline:
 			return
 	var mesh := ArrayMesh.new()

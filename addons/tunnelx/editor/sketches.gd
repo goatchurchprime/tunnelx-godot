@@ -13,6 +13,8 @@ var _chosen := false
 var _by_subset := false
 
 func _ready() -> void:
+	$Targets/Edit.pressed.connect(func(): owner._switch_sketch(_list.get_selected()))
+	$Targets/Stop.pressed.connect(owner._stop_editing)
 	_list.create_item()
 	_list.set_column_expand(1, false)
 	_list.set_column_custom_minimum_width(1, 60)
@@ -56,6 +58,9 @@ func _show_source(source: Node, shown: bool) -> void:
 	if source._state.shown == shown:
 		return
 	source._state.shown = shown
+	if not shown and _editing and _editing.get_metadata(0).source_node == source:
+		owner._stop_editing()
+	_options()
 	%Underlays._dirty = true
 	for row in _list.get_root().get_children():
 		if row.get_metadata(0).source_node == source:
@@ -111,7 +116,7 @@ func _index_frames(state: Dictionary) -> void:
 		_resolve(state)
 
 func _changed(ids: PackedInt64Array, _removed, _faces, origin, sketch: Node) -> void:
-	if origin or (ids and sketch._state.doc != owner.document):
+	if origin or (ids and (not _editing or sketch._state.doc != owner.document)):
 		%Underlays._changed(sketch, not ids.is_empty())
 	var state: Dictionary = sketch._state
 	for id in ids:
@@ -125,6 +130,12 @@ func _options() -> void:
 	if not row:
 		return
 	var state: Dictionary = row.get_metadata(0)
+	$Hint.text = "Editing  " + str(_editing.get_metadata(0).title) if _editing else "Viewing only"
+	$Targets/Stop.disabled = not _editing
+	$Targets/Edit.disabled = row == _editing or not state.shown
+	$Targets/Edit.tooltip_text = "" if state.shown else "Check Show before editing"
+	$Recovery.text = state.get("recovery", "")
+	$Recovery.visible = not $Recovery.text.is_empty()
 	var styles = %PlanSymbols._styles
 	$Style.clear()
 	for style in styles._choices:
@@ -167,7 +178,7 @@ func _add(doc, title: String) -> TreeItem:
 		row.set_cell_mode(col, TreeItem.CELL_MODE_CHECK)
 		row.set_editable(col, true)
 	row.set_checked(2, true)
-	row.set_tooltip_text(2, "Show for everyone in 3D and as a grey 2D underlay. Each editing sketch stays visible in plan.")
+	row.set_tooltip_text(2, "Show for everyone in 3D and as a grey 2D underlay. Hiding ends editing for everyone.")
 	row.set_tooltip_text(3, "Shared master centreline")
 	if not _chosen and title == "1623-sketch.xml":
 		_set_master(sketch, false)
@@ -180,6 +191,9 @@ func _mark(row: TreeItem) -> void:
 		_editing.set_text(1, "")
 	_editing = row
 	%Underlays._dirty = true
+	if not row:
+		_options()
+		return
 	row.set_text(1, "Editing")
 	row.select(0)
 	_options()
