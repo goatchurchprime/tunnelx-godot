@@ -172,7 +172,7 @@ func _test_component() -> void:
 	_path(1,4,[a,a+v],"detail")
 	_path(5,6,[a,Vector2(20,30)])
 	scene._start_document(doc, "Move")
-	scene.get_node("%ConnectiveVisible").button_pressed = false
+	scene.get_node("%Display").get_popup().id_pressed.emit(1)
 	_select([3])
 	_press("Component")
 	assert(scene._selected.size() == 4 and scene._selected.has(1))

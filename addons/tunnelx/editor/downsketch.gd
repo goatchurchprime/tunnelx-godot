@@ -50,7 +50,7 @@ func _command(id: int) -> void:
 			if op._error:
 				%Status.text = op._error
 				return
-			%CentrelineVisible.button_pressed = true
+			owner._show_layer(0)
 			owner._clear_selection()
 			owner._selected.assign(outside)
 			owner._publish_selection()

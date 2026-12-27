@@ -48,6 +48,7 @@ var _last_path := -1
 var _last_toggle := -1
 var _mask: Image
 var _selection_texture: ImageTexture
+@onready var _display: PopupMenu = %Display.get_popup()
 @onready var world := %SketchViewport/SketchWorld
 @onready var camera := %SketchViewport/Camera3D
 @onready var dialog: FileDialog = %OpenFile
@@ -147,7 +148,7 @@ func _ready() -> void:
 			_list_images())
 	%ShowBackground.toggled.connect(func(enabled):
 		_detail_preview(false)
-		%Display.get_popup().set_item_checked(7, enabled)
+		_display.set_item_checked(7, enabled)
 		%img._visibility())
 	%AddImage.pressed.connect(_browse_image)
 	%OpenScan.file_selected.connect(_add_image)
@@ -237,15 +238,15 @@ func _ready() -> void:
 	%Symbols.pressed.connect(_update_symbols)
 	%Thicker.pressed.connect(_stroke.bind(1))
 	%Thinner.pressed.connect(_stroke.bind(-1))
-	%Display.get_popup().id_pressed.connect(func(id):
+	_display.id_pressed.connect(func(id):
+		_detail_preview(false)
 		if id == 12:
 			%Panels.current_tab = %print.get_index()
 			%print._preview()
 			return
-		_detail_preview(false)
 		if id == 11:
-			%Display.get_popup().toggle_item_checked(id)
-			%PlanStations.visible = %Display.get_popup().is_item_checked(id)
+			_display.toggle_item_checked(id)
+			%PlanStations.visible = _display.is_item_checked(id)
 			if %PlanStations.visible and document:
 				_collect_visible_nodes()
 			else:
@@ -253,11 +254,11 @@ func _ready() -> void:
 			%PlanNodes.queue_redraw()
 			return
 		if id == 10:
-			%Display.get_popup().toggle_item_checked(id)
-			_set_curve_tolerance(0.0 if %Display.get_popup().is_item_checked(id) else Sketch.OnePath._FLATNESS)
+			_display.toggle_item_checked(id)
+			_set_curve_tolerance(0.0 if _display.is_item_checked(id) else Sketch.OnePath._FLATNESS)
 			return
 		if id in [8, 9]:
-			%Display.get_popup().toggle_item_checked(id)
+			_display.toggle_item_checked(id)
 			_subset_selection()
 			return
 		if id == 7:
@@ -270,14 +271,11 @@ func _ready() -> void:
 			_show_areas(not world.get_node("AreaFill").visible)
 			return
 		if id == 4:
-			_set_not_dotted(not %Display.get_popup().is_item_checked(4))
+			_set_not_dotted(not _display.is_item_checked(4))
 			return
-		if id == 2:
-			return
-		var box := _layers()[id]
-		box.button_pressed = not box.button_pressed)
-	for box in _layers():
-		box.toggled.connect(_sync_layers.unbind(1))
+		if id in [0, 1, 3]:
+			_display.toggle_item_checked(id)
+			_sync_layers())
 	_sync_layers()
 	_set_not_dotted(false)
 	%LineStyle.item_selected.connect(_change_style)
@@ -329,7 +327,7 @@ func _open_entry() -> void:
 
 func _set_not_dotted(enabled: bool) -> void:
 	_detail_preview(false)
-	%Display.get_popup().set_item_checked(4, enabled)
+	_display.set_item_checked(4, enabled)
 	world.get_node("Paths").material_override.set_shader_parameter("not_dotted", enabled and not world._detail)
 
 static func _web(path: String) -> bool:
@@ -580,12 +578,12 @@ func _edit_controls(enabled: bool) -> void:
 	for menu in [%Action, %Import, %Subset, %Colour]:
 		menu.disabled = not enabled
 	for index in [3, 4, 5, 6, 7, 8, 9, 11, 12]:
-		%Display.get_popup().set_item_disabled(index, not enabled)
+		_display.set_item_disabled(index, not enabled)
 	for index in [3, 4]:
 		%File.get_popup().set_item_disabled(index, not enabled)
 	for index in [0, 1, 2, 3, 4]:
 		%Update.get_popup().set_item_disabled(index, not enabled)
-	for index in [0, 1, 2, 3, 4]:
+	for index in [0, 1, 2, 3]:
 		%Panels.set_tab_disabled(index, not enabled)
 	for item in [world, %PlanNodes, %PlanLabels, %DrawingPreview, %RemoteCursors]:
 		item.visible = enabled
@@ -656,7 +654,7 @@ func _switch_sketch(row: TreeItem) -> void:
 	if _draft:
 		_stroke_number += 1
 	world._tolerance = state.get("flatness", Sketch.OnePath._FLATNESS)
-	if %Display.get_popup().is_item_checked(10):
+	if _display.is_item_checked(10):
 		world._tolerance = 0.0
 	elif world._tolerance == 0.0:
 		world._tolerance = Sketch.OnePath._FLATNESS
@@ -738,7 +736,7 @@ func _finish_layout(state: Dictionary) -> void:
 			%PlanNodes._preview_start(_draft._start, _draft._points[0])
 		%PlanNodes._endpoints = {_draft._start: Color("ff80ff")}
 	if document.paths.size() and not world.get_node("Paths").get_child_count() and not world.get_node("Centreline").mesh:
-		%ConnectiveVisible.button_pressed = true
+		_show_layer(1)
 
 func _restore_subsets(state: Dictionary) -> void:
 	_appearance_pending = false
@@ -987,45 +985,39 @@ func _detail_preview(enabled: bool) -> void:
 		%Plan.render_target_update_mode = SubViewport.UPDATE_ALWAYS if is_visible_in_tree() else SubViewport.UPDATE_DISABLED
 	world._detail = enabled
 	var ink: ShaderMaterial = world.get_node("Paths").material_override
-	ink.set_shader_parameter("not_dotted", not enabled and %Display.get_popup().is_item_checked(4))
+	ink.set_shader_parameter("not_dotted", not enabled and _display.is_item_checked(4))
 	ink.set_shader_parameter("width_m", 0.0625 if enabled else %PlanNodes._width * 0.1)
 	if enabled:
 		world._rebuild(document, ["Paths", "Centreline"])
 		world.get_node("AreaFill").mesh = AreaFill._mesh(_areas, true, document.paths, world._tolerance)
-	%InvisibleVisible.set_pressed_no_signal(not enabled)
-	%Display.get_popup().set_item_checked(2, not enabled)
+	_display.set_item_checked(2, not enabled)
 	world.get_node("Invisible").visible = not enabled
-	world.get_node("Connective").visible = %ConnectiveVisible.button_pressed and not enabled
-	%PlanNodes.visible = %ShowNodes.button_pressed and not enabled
+	world.get_node("Connective").visible = _display.is_item_checked(1) and not enabled
+	%PlanNodes.visible = _display.is_item_checked(3) and not enabled
 	%img._visibility()
 	%DrawingPreview.visible = not enabled
 	%PlanLabels._detail = enabled
-	%PlanStations.visible = not enabled and %Display.get_popup().is_item_checked(11)
+	%PlanStations.visible = not enabled and _display.is_item_checked(11)
 	_recolour()
 	_publish_selection()
 	%PlanLabels.queue_redraw()
 	%PlanSymbols.queue_redraw()
 
-func _layers() -> Array[CheckBox]:
-	return [%CentrelineVisible, %ConnectiveVisible, %InvisibleVisible, %ShowNodes]
+func _show_layer(index: int) -> void:
+	if not _display.is_item_checked(index):
+		_display.set_item_checked(index, true)
+		_sync_layers()
 
 func _sync_layers(budget = null) -> void:
 	if document and not %sketches._editing:
-		for i in [0, 1]:
-			%Display.get_popup().set_item_checked(i, _layers()[i].button_pressed)
 		return
 	_detail_preview(false)
-	%InvisibleVisible.set_pressed_no_signal(true)
 	_reset_groups()
 	_cancel_split()
-	var layers := _layers()
-	for i in layers.size():
-		var box := layers[i]
-		if box == %ShowNodes:
-			%PlanNodes.visible = box.button_pressed
-		else:
-			world.get_node(box.text).visible = box.button_pressed
-		%Display.get_popup().set_item_checked(i, box.button_pressed)
+	world.get_node("Centreline").visible = _display.is_item_checked(0)
+	world.get_node("Connective").visible = _display.is_item_checked(1)
+	world.get_node("Invisible").visible = true
+	%PlanNodes.visible = _display.is_item_checked(3)
 	if not document:
 		return
 	%PlanNodes._reset()
@@ -1060,8 +1052,8 @@ func _collect_visible_nodes(budget = null) -> void:
 
 func _visible_path(path: Sketch.OnePath) -> bool:
 	match path.style:
-		"centreline": return %CentrelineVisible.button_pressed
-		"connective": return %ConnectiveVisible.button_pressed
+		"centreline": return _display.is_item_checked(0)
+		"connective": return _display.is_item_checked(1)
 		"invisible": return not world._detail
 	return true
 
@@ -1201,7 +1193,7 @@ func _end_stripes() -> void:
 		world._show_faces(true)
 
 func _show_areas(enabled: bool) -> void:
-	%Display.get_popup().set_item_checked(5, enabled)
+	_display.set_item_checked(5, enabled)
 	world.get_node("AreaFill").visible = enabled
 	%AreaKey.visible = enabled and _area_colour == 1 and not _areas.is_empty()
 	if not enabled and _selected_area >= 0:
@@ -1438,8 +1430,6 @@ func _inspect(event: InputEvent) -> void:
 
 func _node_info() -> void:
 	var id: int = %PlanNodes._active
-	if %Panels.current_tab == 4:
-		%Panels.current_tab = 2
 	if id < 0:
 		%PathInfo.text = "Off node. Release and Ctrl-click again to cycle."
 		return
@@ -1466,7 +1456,7 @@ func _pick_area(pixel: Vector2) -> void:
 			hits.append(i)
 	if hits:
 		_selected_area = hits[(hits.find(previous) + 1) % hits.size()]
-		if %Panels.current_tab in [1, 4]:
+		if %Panels.current_tab == 1:
 			%Panels.current_tab = 2
 		_publish_selection()
 
@@ -1497,8 +1487,6 @@ func _pick_path(pixel: Vector2, toggle: bool) -> void:
 			if point.distance_squared_to(nearest) <= (tolerance + radius) ** 2:
 				candidates.append(id)
 				break
-	if %Panels.current_tab == 4:
-		%Panels.current_tab = 2
 	%PlanNodes._reset()
 	var previous := _last_toggle if toggle else _last_path
 	var next := -1 if candidates.is_empty() else candidates[(candidates.find(previous) + 1) % candidates.size()]
@@ -1610,9 +1598,9 @@ func _draw_click(point: Vector2, node: int, finish: bool, continuing: bool) -> v
 		for id in created:
 			document.positions[id] = path.points[0] if id == path.start else path.points[-1]
 		if path.style == "connective":
-			%ConnectiveVisible.button_pressed = true
+			_show_layer(1)
 		elif path.style == "centreline":
-			%CentrelineVisible.button_pressed = true
+			_show_layer(0)
 		_refresh_document(path)
 		_selected.append(document.paths.size() - 1)
 		_publish_selection()
@@ -1939,9 +1927,9 @@ func _apply_styles(styles: Dictionary, ids: Array[int]) -> void:
 		%img._index(document)
 	_repair_geometry()
 	_selected.assign(ids)
-	for box in [%CentrelineVisible, %ConnectiveVisible]:
-		if layers.has(box.text) and styles.values().has(box.text.to_lower()):
-			box.set_pressed_no_signal(true)
+	for style in styles.values():
+		if style in ["centreline", "connective"]:
+			_display.set_item_checked(0 if style == "centreline" else 1, true)
 	_sync_layers()
 	_edit_status()
 

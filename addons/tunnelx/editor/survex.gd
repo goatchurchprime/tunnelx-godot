@@ -56,7 +56,7 @@ func _load_survey(filename: String) -> void:
 		if path._label.get("style") == "survey":
 			corner.x = maxf(corner.x, path.points[0].x + 150)
 	var edit := Centreline._survey(doc, text, corner)
-	%ConnectiveVisible.button_pressed = true
+	owner._show_layer(1)
 	_editor._commit_topology("Import Survex File", edit)
 	%Status.text = "%d file(s) in survey Connective. Choose Import → Import Centreline." % source._files
 
@@ -132,11 +132,11 @@ func _process_survey(doc: Sketch, text: String, filename: String) -> void:
 		_editor._history._unsaved[0] = true # Even after undoing the legs the S is unsaved.
 		_editor.camera.plan()
 		_editor._select_style(5)
-		%ConnectiveVisible.button_pressed = true
+		owner._show_layer(1)
 		%OpenSurvex.current_path = filename
 		%SaveFile.current_dir = ProjectSettings.globalize_path(filename).get_base_dir()
 	var first := doc.surveyed.is_empty()
-	%CentrelineVisible.button_pressed = true
+	owner._show_layer(0)
 	_editor._commit_topology("Import Centreline", edit, merge._origin)
 	if filename:
 		_editor._fit()

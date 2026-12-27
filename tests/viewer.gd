@@ -20,10 +20,13 @@ func _run() -> void:
 	assert(not doc.heights.has(4))
 	assert(_vertices(scene.world) > 6)
 	assert(scene.world.get_node("Centreline").get_aabb().size.y == 10)
-	assert(scene.get_node("%ConnectiveVisible").button_pressed)
+	var display: PopupMenu = scene.get_node("%Display").get_popup()
+	var panels: TabContainer = scene.get_node("%Panels")
+	assert(not panels.has_node("view") and display.is_item_checked(1))
+	panels.current_tab = scene.get_node("%sketches").get_index()
 	assert(scene.world.get_node("Connective").visible)
 	assert(not scene.world.get_node("Paths").material_override.get_shader_parameter("not_dotted"))
-	scene.get_node("%ConnectiveVisible").button_pressed = false
+	display.id_pressed.emit(1)
 	var camera = scene.camera
 	var viewport = scene.get_node("%Plan")
 	var coords = scene.get_node("%Coordinates")
@@ -47,6 +50,7 @@ func _run() -> void:
 	click.global_position = click.position
 	root.push_input(click)
 	assert(scene.get_node("%PathInfo").text.contains("test wall"))
+	assert(panels.current_tab == scene.get_node("%sketches").get_index())
 	assert(scene.get_node("%LineStyle").text == "Wall")
 	assert(scene.get_node("%Spline").button_pressed)
 	assert(doc.paths[2].splined)
@@ -83,18 +87,18 @@ func _run() -> void:
 	assert(scene._draft._start == 1 and nodes._held == -1)
 	assert(scene._selected.is_empty())
 	scene._back()
-	scene.get_node("%ShowNodes").button_pressed = false
+	display.id_pressed.emit(3)
 	assert(not nodes.visible and nodes._active == -1)
-	scene.get_node("%ShowNodes").button_pressed = true
+	display.id_pressed.emit(3)
 	var escape := InputEventKey.new()
 	escape.keycode = KEY_ESCAPE
 	escape.pressed = true
 	scene._unhandled_key_input(escape)
 	assert(ink.get_shader_parameter("selected_path") == -1)
-	scene.get_node("%ConnectiveVisible").button_pressed = true
+	display.id_pressed.emit(1)
 	assert(scene.world.get_node("Connective").visible)
 	assert(scene.world.get_node("Invisible").visible)
-	assert(scene.get_node("%InvisibleVisible").disabled)
+	assert(display.is_item_checked(2))
 	assert(scene.get_node("%Display").get_popup().is_item_disabled(2))
 	scene.get_node("%Display").get_popup().id_pressed.emit(4)
 	assert(ink.get_shader_parameter("not_dotted"))
@@ -136,7 +140,7 @@ func _run() -> void:
 	assert(camera.basis.z.y < 0.9)
 	camera.plan()
 	assert(camera.basis.z.is_equal_approx(Vector3.UP))
-	scene.get_node("%CentrelineVisible").button_pressed = false
+	display.id_pressed.emit(0)
 	assert(not scene.world.get_node("Centreline").visible)
 	scene._clear_selection()
 	scene._selected.append(2)
@@ -150,6 +154,9 @@ func _run() -> void:
 	scene._back()
 	assert(doc.paths[2].splined and spline.button_pressed)
 	assert(scene.Writer._encode(doc) == doc._source)
+	scene._stop_editing()
+	assert(panels.current_tab == scene.get_node("%sketches").get_index())
+	assert(not panels.is_tab_disabled(panels.current_tab))
 	print("Viewer tests passed")
 	quit()
 

@@ -57,7 +57,8 @@ func _process(_delta: float) -> void:
 		return
 	if _dirty:
 		_sync()
-	var lines := int(%CentrelineVisible.button_pressed) + 2 * int(%ConnectiveVisible.button_pressed)
+	var menu: PopupMenu = %Display.get_popup()
+	var lines := int(menu.is_item_checked(0)) + 2 * int(menu.is_item_checked(1))
 	if _lines != lines or _splines != (owner.world._tolerance != 0.0):
 		_lines = lines
 		_splines = owner.world._tolerance != 0.0
