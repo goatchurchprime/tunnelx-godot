@@ -59,7 +59,44 @@ func _close_menus(opening: MenuButton = null) -> void:
 		if button is MenuButton and button != opening and button.get_popup().visible:
 			button.get_popup().hide()
 
+# A transient exclusive dialog locks its nearest Window. Inside a tablet
+# that would block the very host that forwards events to this SubViewport.
+var _embedded_modal: AcceptDialog
+
+func _setup_dialogs() -> void:
+	set_process_input(false)
+	var viewport := get_viewport()
+	var home := OS.get_environment("USERPROFILE" if OS.get_name() == "Windows" else "HOME")
+	for popup: AcceptDialog in find_children("*", "AcceptDialog", true, false):
+		# Leave nested dialogs (such as overwrite confirmation) to their owner.
+		if popup.get_parent().get_viewport() != viewport:
+			continue
+		# Paper styles editor controls, but not the dark window and file list.
+		popup.theme = ThemeDB.get_default_theme()
+		if popup is FileDialog and popup.access == FileDialog.ACCESS_FILESYSTEM:
+			if home.is_absolute_path() and DirAccess.dir_exists_absolute(home):
+				popup.current_dir = home
+		if viewport is SubViewport and viewport.gui_embed_subwindows:
+			popup.exclusive = false
+			popup.visibility_changed.connect(_modal_changed.bind(popup))
+
+func _modal_changed(popup: AcceptDialog) -> void:
+	if popup.visible:
+		_embedded_modal = popup
+	elif _embedded_modal == popup:
+		_embedded_modal = null
+	set_process_input(_embedded_modal != null)
+
+func _input(event: InputEvent) -> void:
+	# Godot routes events inside subwindows first. Swallow outside clicks
+	# before they can start a path, and keep Escape routed to the dialog.
+	if _embedded_modal:
+		get_viewport().set_input_as_handled()
+		if event is InputEventMouseButton and event.pressed:
+			_embedded_modal.grab_focus()
+
 func _ready() -> void:
+	_setup_dialogs()
 	visibility_changed.connect(func():
 		%Coordinates._pixel = Vector2.INF
 		if _plan_pending and is_visible_in_tree():

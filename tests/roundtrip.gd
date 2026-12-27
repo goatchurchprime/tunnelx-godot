@@ -14,7 +14,7 @@ func _run() -> void:
 	var target := args[1] if args.size() > 1 else "user://roundtrip.xml"
 	scene.get_node("%File").get_popup().id_pressed.emit(2)
 	var dialog = scene.get_node("%SaveFile")
-	assert(dialog.visible and dialog.file_mode == FileDialog.FILE_MODE_SAVE_FILE)
+	assert(dialog.visible and dialog.exclusive and dialog.file_mode == FileDialog.FILE_MODE_SAVE_FILE)
 	assert(dialog.current_file.ends_with("-copy.xml"))
 	dialog.hide()
 	var count: int = doc.paths.size()
