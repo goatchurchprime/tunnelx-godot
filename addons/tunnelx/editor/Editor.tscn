@@ -743,7 +743,6 @@ unique_name_in_owner = true
 layout_mode = 2
 size_flags_vertical = 3
 custom_minimum_size = Vector2(0, 90)
-wrap_mode = 1
 
 [node name="NonConnective" type="GridContainer" parent="Workspace/SidePanel/SketchLineStyle" unique_id=801269710]
 unique_name_in_owner = true
