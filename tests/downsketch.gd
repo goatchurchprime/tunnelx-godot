@@ -129,5 +129,51 @@ func _run() -> void:
 	var avg := missing._average()
 	assert((avg * detail.positions[0]).is_equal_approx(master.positions[0]))
 	assert((avg * detail.positions[1]).is_equal_approx(master.positions[1]))
-	print("Downsketch cut selection, preview, warp, subset copy, undo and reload passed")
+	_check_joins(scene, menu)
+	print("Downsketch joins, cut selection, preview, warp, subset copy, undo and reload passed")
 	quit()
+
+func _check_joins(scene, menu: PopupMenu) -> void:
+	var upper := Sketch.new()
+	var lower := Sketch.new()
+	for i in 7:
+		upper.positions[i] = Vector2(i * 10, 0)
+		lower.positions[i] = Vector2(i * 10, 5)
+	_stroke(upper, 1, 0)
+	_stroke(upper, 1, 2)
+	_stroke(upper, 2, 3)
+	_stroke(upper, 1, 4) # Both legs touching station 1 should be selected.
+	_stroke(upper, 3, 5, "wall")
+	_stroke(upper, 3, 6)._elevation_centreline = true
+	_stroke(lower, 3, 5, "wall") # Lower path indices differ from the master.
+	_stroke(lower, 0, 1)._subsets = PackedStringArray(["_CentrelineCut_"])
+	_stroke(lower, 1, 2)
+	_stroke(lower, 2, 3)
+	scene._start_document(upper, "Upper")
+	var row: TreeItem = scene.get_node("%sketches")._editing
+	scene._start_document(lower, "Lower")
+	row.select(0)
+	var preview = scene.get_node("%Downsketch")
+	var before := Writer._encode(lower)
+	assert(menu.get_item_text(menu.get_item_index(12)) == "Find Centreline Joins")
+	for order in [[7, 12], [12, 7]]:
+		preview._clear()
+		scene._clear_selection()
+		for id in order:
+			menu.id_pressed.emit(id)
+		assert(scene.document == lower and scene._selected == [1, 2])
+		assert(preview._lines.size() == 12)
+		assert(Writer._encode(lower) == before)
+	# Old sketches often omit the master's survey prefix. Preview still
+	# draws the upper sketch, transformed back into the lower sketch's view.
+	for p in upper.paths:
+		if p.style == "centreline":
+			p.tail = "1623." + p.tail
+			p.head = "1623." + p.head
+	menu.id_pressed.emit(12)
+	menu.id_pressed.emit(7)
+	assert(scene._selected == [1, 2] and preview._lines.size() == 12)
+	var pixels: Vector2 = preview.get_viewport_rect().size / preview._view.size
+	var expected: Vector2 = (lower.positions[1] - preview._view.position) * pixels
+	assert(preview._lines[0].is_equal_approx(expected))
+	assert(Writer._encode(lower) == before)

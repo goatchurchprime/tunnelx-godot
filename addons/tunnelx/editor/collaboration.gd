@@ -389,6 +389,7 @@ func _opened(source: String) -> void:
 	drawing.source = source
 	drawing.path = source
 	_bind(drawing, peer, state)
+	%sketches._options()
 	_activate(state)
 	var offer := drawing._offer()
 	offer.kind = "open"

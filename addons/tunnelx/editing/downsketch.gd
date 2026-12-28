@@ -26,6 +26,25 @@ func _match(base: Sketch, detail: Sketch) -> bool:
 		return false
 	return true
 
+# Return editable detail paths. Connectivity is determined on the master,
+# where equated stations can have several labels but share one node.
+func _joins() -> Array[int]:
+	var matched := {}
+	for id in _matches.values():
+		matched[id] = true
+	var nodes := {}
+	for i in _base.paths.size():
+		var p := _base.paths[i]
+		if i not in matched and p.style == "centreline" and not p._elevation_centreline:
+			nodes[p.start] = true
+			nodes[p.finish] = true
+	var joins: Array[int] = []
+	for i in _matches:
+		var p := _base.paths[_matches[i]]
+		if p.start in nodes or p.finish in nodes:
+			joins.append(i)
+	return joins
+
 # Java SelectCentrelineDownsketch selects the surplus for deletion. Keep
 # the cut legs themselves, but stop the traversal at them. Only centreline
 # paths participate, so the survey S and unrelated artwork are safe.

@@ -1,5 +1,6 @@
 extends VBoxContainer
 
+const Sketch = preload("../document/sketch.gd")
 const Scan = preload("../editing/scan.gd")
 const Subsets = preload("subsets.gd")
 const OpenSketch = preload("open_sketch.gd")
@@ -8,6 +9,7 @@ const OpenSketch = preload("open_sketch.gd")
 # row holds the source drawing even when it has unsaved changes.
 @onready var _list: Tree = $List
 var _editing: TreeItem
+var _unload_target: TreeItem
 var _master: Node
 var _chosen := false
 var _by_subset := false
@@ -15,6 +17,9 @@ var _by_subset := false
 func _ready() -> void:
 	$Targets/Edit.pressed.connect(func(): owner._switch_sketch(_list.get_selected()))
 	$Targets/Stop.pressed.connect(owner._stop_editing)
+	$Targets/Unload.pressed.connect(_request_unload)
+	$ConfirmUnload.confirmed.connect(_unload)
+	$ConfirmUnload.canceled.connect(func(): _unload_target = null)
 	_list.create_item()
 	_list.set_column_expand(1, false)
 	_list.set_column_custom_minimum_width(1, 60)
@@ -128,8 +133,20 @@ func _changed(ids: PackedInt64Array, _removed, _faces, origin, sketch: Node) -> 
 func _options() -> void:
 	var row := _list.get_selected()
 	if not row:
+		$Targets/Unload.disabled = true
+		$Targets/Edit.disabled = true
+		$Targets/Stop.disabled = not _editing
+		$Recovery.hide()
+		$Recovery.clear()
+		$Style.clear()
+		$Mapping.clear()
+		$Style.disabled = true
+		$Mapping.disabled = true
 		return
 	var state: Dictionary = row.get_metadata(0)
+	# Shared drawings still receive edits through the session catalogue.
+	$Targets/Unload.disabled = state.has("collaboration")
+	$Targets/Unload.tooltip_text = "Shared sketch. Uncheck Show to hide it." if state.has("collaboration") else "Unload this sketch without deleting its file"
 	$Hint.text = "Editing  " + str(_editing.get_metadata(0).title) if _editing else "Viewing only"
 	$Targets/Stop.disabled = not _editing
 	$Targets/Edit.disabled = row == _editing or not state.shown
@@ -160,6 +177,72 @@ func _options() -> void:
 	for i in $Mapping.item_count:
 		if $Mapping.get_item_metadata(i) == state.frame:
 			$Mapping.select(i)
+
+func _request_unload() -> void:
+	var row := _list.get_selected()
+	if not row:
+		return
+	var state: Dictionary = row.get_metadata(0)
+	if state.has("collaboration"):
+		return
+	_unload_target = row
+	var draft = owner._draft if row == _editing else state.get("draft")
+	var pending: bool = row == _editing and not owner._unfinished_input().is_empty()
+	if draft or pending or state.get("recovery") or (state.has("history") and state.history._unsaved):
+		$ConfirmUnload.dialog_text = "Unload “%s”? Unsaved changes and unfinished input will be lost.\nCancel to save your work first." % state.title
+		$ConfirmUnload.popup_centered()
+		return
+	_unload()
+
+func _unload() -> void:
+	var row := _unload_target
+	_unload_target = null
+	if not is_instance_valid(row) or row.get_tree() != _list:
+		return
+	var state: Dictionary = row.get_metadata(0)
+	if state.has("collaboration"):
+		return
+	var source: Node = state.source_node
+	var editing := row == _editing
+	if editing:
+		owner._stop_editing()
+	if source == _master:
+		_set_master(null, false)
+	%Downsketch._clear()
+	state.doc.geometry_committed.disconnect(_changed.bind(source))
+	# Remove queued underlay work before the source leaves OpenSketches.
+	var plans := %Underlays
+	plans._pending.erase(source)
+	if plans._layers.has(source):
+		plans._layers[source].free()
+		plans._layers.erase(source)
+	plans._dirty = true
+	%OpenSketches.remove_child(source)
+	source.queue_free()
+	row.free()
+
+	var next := _editing
+	if not next:
+		for other in _list.get_root().get_children():
+			if not next:
+				next = other
+			if other.is_checked(2):
+				next = other
+				break
+	if editing and next and next.is_checked(2):
+		owner._switch_sketch(next)
+	else:
+		if owner.document == state.doc:
+			# Viewing only also keeps a document as the coordinate reference.
+			owner.document = next.get_metadata(0).doc if next else null
+			owner._history = next.get_metadata(0).get("history") if next else null
+			owner._areas = []
+			%PlanStations._clear()
+			owner.world._open_plan(Sketch.new())
+		if next:
+			next.select(0)
+	_options()
+	%Status.text = "Unloaded " + state.title
 
 func _activate_selected() -> void:
 	var row := _list.get_selected()

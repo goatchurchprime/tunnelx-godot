@@ -556,7 +556,7 @@ func _stop_editing() -> void:
 	%Status.text = "Viewing only. Select a shown sketch and press Edit."
 	%Panels.current_tab = %sketches.get_index()
 
-func _keep_input(state: Dictionary) -> void:
+func _unfinished_input() -> String:
 	var panel := %WriteTextDialog
 	var text := ""
 	if panel.visible and (panel._pending or panel._previous != panel._text.text):
@@ -566,9 +566,13 @@ func _keep_input(state: Dictionary) -> void:
 		var old := str(path._z_relative) if path._area_signal == "zsetrelative" else path._frame_xml
 		if old != %SignalText.text:
 			text = "Area signal #%d: %s" % [path._path_id, %SignalText.text]
+	return text
+
+func _keep_input(state: Dictionary) -> void:
+	var text := _unfinished_input()
 	if text:
 		state.recovery = state.get("recovery", "") + text + "\n"
-	panel.hide()
+	%WriteTextDialog.hide()
 	%AreaPanel.hide()
 	%SymbolPanel.hide()
 

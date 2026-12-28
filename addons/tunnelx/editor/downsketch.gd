@@ -22,11 +22,15 @@ func _draw() -> void:
 
 func _preview(op: Downsketch) -> void:
 	var avg := op._average()
+	var source := op._detail
+	if op._detail == owner.document:
+		# The reverse match maps the editable sketch into the selected one.
+		# Draw the selected sketch back in the editor's coordinates.
+		source = op._base
+		avg = avg.affine_inverse()
 	_view = owner._image_view()
 	var pixels := get_viewport_rect().size / _view.size
-	for p in op._detail.paths:
-		if p.style == "centreline":
-			continue
+	for p in source.paths:
 		var previous: Vector2 = (avg * p.points[0] - _view.position) * pixels
 		for i in range(1, p.points.size()):
 			var point: Vector2 = (avg * p.points[i] - _view.position) * pixels
@@ -36,25 +40,36 @@ func _preview(op: Downsketch) -> void:
 	queue_redraw()
 
 func _command(id: int) -> void:
-	if id != 6:
+	if id not in [6, 12]:
 		_clear()
 	var row: TreeItem = %sketches._list.get_selected()
 	var op := Downsketch.new()
-	if not op._match(owner.document, row.get_metadata(0).doc if row else null):
+	var source = row.get_metadata(0).doc if row else null
+	# Find joins selects paths on the lower sketch with the master selected.
+	if id == 12 and source:
+		op._match(source, owner.document)
+	elif not op._match(owner.document, source) and id == 7 and source and source != owner.document:
+		# Only the master side of the matcher indexes abbreviated survey names.
+		op = Downsketch.new()
+		op._match(source, owner.document)
+	if op._error:
 		%Status.text = op._error
 		return
 	var matches := "%d matched legs" % op._matches.size()
 	match id:
-		6:
-			var outside := op._outside()
+		6, 12:
+			var selection := op._joins() if id == 12 else op._outside()
 			if op._error:
 				%Status.text = op._error
 				return
 			owner._show_layer(0)
 			owner._clear_selection()
-			owner._selected.assign(outside)
+			owner._selected.assign(selection)
 			owner._publish_selection()
-			%Status.text = "%s · %d cuts · %d outside legs selected" % [matches, op._cuts, outside.size()]
+			if id == 12:
+				%Status.text = "%s · %d centreline joins selected" % [matches, selection.size()]
+			else:
+				%Status.text = "%s · %d cuts · %d outside legs selected" % [matches, op._cuts, selection.size()]
 		7:
 			_preview(op)
 			%Status.text = "Preview Down Sketch · %s · %s" % [row.get_metadata(0).title, matches]

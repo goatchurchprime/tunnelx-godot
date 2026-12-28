@@ -104,5 +104,61 @@ func _run() -> void:
 	# Close while editing the first row, before the second history is freed.
 	_scene._request_file(start)
 	assert(_scene.document == doc)
-	print("Sketch selection, activation, undo, views, Save As and draft restoration passed")
+	await _check_unload(sketches, first, second)
+	print("Sketch selection, activation, undo, views, Save As, draft restoration and unload passed")
 	quit()
+
+func _check_unload(panel, first: TreeItem, second: TreeItem) -> void:
+	var unload: Button = panel.get_node("Targets/Unload")
+	var confirm: ConfirmationDialog = panel.get_node("ConfirmUnload")
+	var active = _scene.document
+	var other = second.get_metadata(0).source_node
+	panel._set_master(other)
+	second.select(0)
+	unload.pressed.emit()
+	assert(confirm.visible and confirm.dialog_text.contains(second.get_metadata(0).title))
+	confirm.get_cancel_button().pressed.emit()
+	await process_frame
+	assert(not confirm.visible and _list.get_root().get_child_count() == 2)
+	assert(_scene.document == active and panel._master == other)
+	unload.pressed.emit()
+	confirm.get_ok_button().pressed.emit()
+	await process_frame
+	await process_frame
+	assert(not is_instance_valid(other) and not panel._master)
+	assert(_scene.document == active and panel._editing == first and _list.get_selected() == first)
+	assert(_scene.get_node("%Underlays")._layers.is_empty())
+	# An unfinished path is unsaved even when the undo history is clean.
+	_scene._new_sketch()
+	_scene._draw_click(Vector2(1, 2), -1, false, false)
+	unload.pressed.emit()
+	assert(confirm.visible and _scene._draft)
+	confirm.get_cancel_button().pressed.emit()
+	assert(_scene._draft)
+	unload.pressed.emit()
+	confirm.get_ok_button().pressed.emit()
+	assert(_scene.document == active and not _scene._draft)
+	# Save adds a local receipt after writing the file. Respect its dirty flag.
+	var copy := "user://unload-test.xml"
+	_scene._save_copy(copy)
+	assert(_scene._history._unsaved)
+	unload.pressed.emit()
+	assert(confirm.visible)
+	confirm.get_ok_button().pressed.emit()
+	await process_frame
+	assert(not confirm.visible and not _scene.document and not panel._editing)
+	assert(_list.get_root().get_child_count() == 0 and unload.disabled)
+	assert(FileAccess.file_exists(copy))
+	_scene._request_file(copy)
+	assert(panel._editing and not unload.disabled and _scene.document)
+	var loaded: WeakRef = weakref(_scene.document)
+	var spatial = _scene.get_node("SpatialWindow")
+	spatial._open(_scene.get_node("%OpenSketches"), [_scene.document])
+	assert(spatial.get_node("%Master").item_count == 2)
+	_scene._stop_editing()
+	unload.pressed.emit()
+	await process_frame
+	await process_frame
+	assert(spatial.get_node("%Master").item_count == 1)
+	spatial.hide()
+	assert(not confirm.visible and not _scene.document and not loaded.get_ref())

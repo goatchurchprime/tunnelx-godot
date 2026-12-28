@@ -29,7 +29,7 @@ func _command(id: int) -> void:
 		1: _import_centreline()
 		2, 3, 4, 8, 9, 10: get_popup().toggle_item_checked(id)
 		5: $Executable.popup_centered_ratio(0.75)
-		6, 7, 11:
+		6, 7, 11, 12:
 			if _available():
 				%Downsketch._command(id)
 

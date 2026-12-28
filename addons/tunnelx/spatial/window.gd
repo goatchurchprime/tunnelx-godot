@@ -41,9 +41,15 @@ func _plan_pointer() -> void:
 
 func _process(_delta: float) -> void:
 	if visible and is_instance_valid(_sources):
+		# The plan can unload a source while this window is open.
+		for i in range(1, %Master.item_count):
+			var source = %Master.get_item_metadata(i)
+			if not is_instance_valid(source) or not source.is_inside_tree():
+				_refresh()
+				break
 		_plan_pointer()
 		var master: Node = _sketches._master
-		if master and (master._state.doc.paths.is_empty() or (_preset and master._state.doc not in _preset)):
+		if master and (master._state.doc.paths.is_empty() or (_preset and master._state.doc.get_instance_id() not in _preset)):
 			master = null
 		if master != _master:
 			_refresh()
@@ -117,7 +123,8 @@ func _ready() -> void:
 		_refresh())
 
 func _open(sources: Node, preset: Array) -> void:
-	_preset = preset
+	# A preset must not keep unloaded drawings alive.
+	_preset = preset.map(func(doc): return doc.get_instance_id())
 	_sketches = sources.get_parent().get_node("%sketches")
 	%BySubset.set_pressed_no_signal(_sketches._by_subset)
 	_sources = sources
@@ -133,7 +140,7 @@ func _refresh() -> void:
 	%Master.add_item("None")
 	%Master.set_item_metadata(0, null)
 	for source in _sources.get_children():
-		if _preset and source._state.doc not in _preset:
+		if _preset and source._state.doc.get_instance_id() not in _preset:
 			continue
 		if source._state.doc.paths.is_empty():
 			continue

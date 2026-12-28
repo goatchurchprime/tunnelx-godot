@@ -283,7 +283,7 @@ unique_name_in_owner = true
 layout_mode = 2
 text = "Import"
 script = ExtResource("15")
-item_count = 12
+item_count = 13
 popup/item_0/text = "Import Survex File"
 popup/item_0/id = 0
 popup/item_1/text = "Import Centreline"
@@ -319,6 +319,8 @@ popup/item_10/checkable = 1
 popup/item_10/checked = true
 popup/item_11/text = "Import Down Sketch"
 popup/item_11/id = 11
+popup/item_12/text = "Find Centreline Joins"
+popup/item_12/id = 12
 
 [node name="Open" type="FileDialog" parent="Menus/Import"]
 title = "Import Survex File"
@@ -1049,6 +1051,16 @@ text = "Edit"
 layout_mode = 2
 size_flags_horizontal = 3
 text = "Stop editing"
+
+[node name="Unload" type="Button" parent="Workspace/SidePanel/SidebarTabs/Panels/sketches/Targets"]
+layout_mode = 2
+size_flags_horizontal = 3
+disabled = true
+text = "Unload"
+
+[node name="ConfirmUnload" type="ConfirmationDialog" parent="Workspace/SidePanel/SidebarTabs/Panels/sketches"]
+title = "Discard unsaved changes?"
+ok_button_text = "Discard and unload"
 
 [node name="Recovery" type="TextEdit" parent="Workspace/SidePanel/SidebarTabs/Panels/sketches"]
 visible = false
