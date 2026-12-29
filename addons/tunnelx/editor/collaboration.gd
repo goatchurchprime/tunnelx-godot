@@ -7,6 +7,10 @@ extends MarginContainer
 # participate, since an open announcement can trigger a local or HTTP read.
 signal send_message(recipient: int, bytes: PackedByteArray)
 
+signal _display_3d_received(sender: int, flags: Dictionary)
+
+const _DISPLAY_3D := ["centrelines", "areas", "depth", "labels", "symbols", "stations", "nearby_scans"]
+
 const Peer = preload("../editing/lamport_peer.gd")
 const Reader = preload("../xml/reader.gd")
 
@@ -135,6 +139,14 @@ func receive_message(sender: int, bytes: PackedByteArray) -> void:
 			_setting(message)
 		"display":
 			_receive_display(sender, message)
+		"display_3d":
+			var flags = message.get("flags")
+			if not flags is Dictionary or flags.size() != _DISPLAY_3D.size():
+				return
+			for field in _DISPLAY_3D:
+				if not flags.get(field) is bool:
+					return
+			_display_3d_received.emit(sender, flags)
 		"edit":
 			_queue(_route(message.key), sender, message.event)
 

@@ -58,6 +58,13 @@ unique_name_in_owner = true
 layout_mode = 2
 text = "Plan"
 
+[node name="ShareDisplay" type="Button" parent="Layout/Bar"]
+unique_name_in_owner = true
+layout_mode = 2
+disabled = true
+text = "Share display"
+tooltip_text = "Copy these 3D switches once to other open observers. Cameras and loaded scans stay local."
+
 [node name="Display" type="HFlowContainer" parent="Layout"]
 layout_mode = 2
 

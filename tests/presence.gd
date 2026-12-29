@@ -60,7 +60,7 @@ func _run() -> void:
 	for editor in [a,b,c]:
 		scene._focus_claw(editor)
 	scene._observe(2)
-	window = scene.get_node("Observer")
+	window = scene._observers[2]
 	view = window.get_node("%SpatialView")
 	layer = view._layers[0]
 	gold = layer.get_node("Gold")

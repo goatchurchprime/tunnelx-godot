@@ -1,5 +1,9 @@
 extends Window
 
+var _session
+@onready var _switches := {"centrelines": %Lines, "areas": %Areas, "depth": %Depth,
+		"labels": %Labels, "symbols": %Symbols, "stations": %Stations, "nearby_scans": %Nearby}
+
 var _centre := Vector3.ZERO
 var _yaw := 0.0
 var _pitch := 0.75
@@ -41,6 +45,7 @@ func _plan_pointer() -> void:
 
 func _process(_delta: float) -> void:
 	if visible and is_instance_valid(_sources):
+		%ShareDisplay.disabled = _session._connected.is_empty()
 		# The plan can unload a source while this window is open.
 		for i in range(1, %Master.item_count):
 			var source = %Master.get_item_metadata(i)
@@ -85,6 +90,7 @@ func _process(_delta: float) -> void:
 
 func _ready() -> void:
 	close_requested.connect(hide)
+	%ShareDisplay.pressed.connect(_share_display)
 	%Refresh.pressed.connect(_refresh)
 	%Fit.pressed.connect(func(): _fit(%SpatialView._bounds()))
 	%Plan.pressed.connect(func():
@@ -129,7 +135,33 @@ func _ready() -> void:
 		_sketches._choose_master(%Master.get_item_metadata(index))
 		_refresh())
 
+func _share_display() -> void:
+	if not visible or _session._connected.is_empty():
+		return
+	var flags := {}
+	for field in _switches:
+		flags[field] = _switches[field].button_pressed
+	_session._broadcast({"kind": "display_3d", "flags": flags})
+	%Status.text = "Sent 3D display settings to peers."
+
+func _apply_display(sender: int, flags: Dictionary) -> void:
+	if not visible or not is_instance_valid(_sources) or %Measure.button_pressed:
+		return
+	# Apply once. In particular, toggling Stations by hand also turns Lines on.
+	for field in _switches:
+		_switches[field].set_pressed_no_signal(flags[field])
+	_show_layers()
+	_update_nearby()
+	%Status.text = "Applied 3D display settings from P%d." % sender
+
 func _open(sources: Node, preset: Array) -> void:
+	var session = sources.get_parent().get_node("Collaboration")
+	if _session != session:
+		if is_instance_valid(_session):
+			_session._display_3d_received.disconnect(_apply_display)
+		_session = session
+		_session._display_3d_received.connect(_apply_display)
+	%ShareDisplay.disabled = _session._connected.is_empty()
 	# A preset must not keep unloaded drawings alive.
 	_preset = preset.map(func(doc): return doc.get_instance_id())
 	_sketches = sources.get_parent().get_node("%sketches")

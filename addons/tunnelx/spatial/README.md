@@ -200,6 +200,22 @@ The progressive test separates editor command time from two synchronous
 SpatialView processing passes. A separate live frame includes scheduling.
 These headless times exclude GPU rendering and headset presentation.
 
+## Share display
+
+In ThreeEditors, press **3D** on each connected pane to open independent
+observers. Press **Share display** in one observer to copy Centrelines, Areas,
+Depth, Labels, Symbols, Stations and Nearby scans once. This works while
+viewing without editing a sketch. Each observer keeps its camera and finds
+nearby scans around its own focus. Sharing does not load images or change
+plan settings. **By Subset**, **Master** and sketch visibility already apply
+to everyone.
+
+SketchLink sends `display_3d` with Boolean `flags` named `centrelines`,
+`areas`, `depth`, `labels`, `symbols`, `stations` and `nearby_scans`.
+The message has no drawing key. Hidden observers and observers in Measure
+mode skip it. There is no replay on reopening or joining. Older peers ignore
+it. This command currently controls the desktop observer only.
+
 ## Drawing presence
 
 Run `godot --resolution 1920x900 res://tests/ThreeEditors.tscn -- /path/to/fishfacerazor3.xml`.

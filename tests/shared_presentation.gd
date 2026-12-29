@@ -75,7 +75,7 @@ func _run() -> void:
 		var last = panel._list.get_root().get_children()[-1]
 		assert(last.get_metadata(0).title == "relative_z.xml" and not last.is_checked(2))
 	scene._observe(2)
-	var window = scene.get_node("Observer")
+	var window = scene._observers[2]
 	var view = window.get_node("%SpatialView")
 	for layer in view._layers:
 		assert(not layer.visible and not layer.get_node("Areas").material_override.get_shader_parameter("by_depth"))

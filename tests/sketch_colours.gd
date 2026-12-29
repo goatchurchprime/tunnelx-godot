@@ -71,7 +71,7 @@ func _run() -> void:
 	assert(third._master._state.title == upper.get_file())
 	assert(_fish(third).get_metadata(0).frame == -1)
 	scene._observe(1)
-	var window = scene.get_node("Observer")
+	var window = scene._observers[1]
 	var view = window.get_node("%SpatialView")
 	assert(view._layers.size() == 2)
 	var layer = view._layers[0]

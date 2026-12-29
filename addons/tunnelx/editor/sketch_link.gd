@@ -227,7 +227,7 @@ func _receive(id: int, msg: Dictionary, bytes: PackedByteArray) -> void:
 		"depart":
 			if id == _server and msg.get("peer") is int:
 				_drop(msg.peer)
-		"display":
+		"display", "display_3d":
 			# A live demonstration never belongs in the join backlog.
 			if not _joining and _authors.has(id):
 				_deliver(id, msg, bytes)
@@ -348,7 +348,7 @@ func _drawing(author: int, bytes: PackedByteArray) -> void:
 				_fail("Cannot share local XML catalogue")
 				return
 		_:
-			if _private.has(msg.key):
+			if msg.kind != "display_3d" and _private.has(msg.key):
 				return
 	_send(id, msg)
 

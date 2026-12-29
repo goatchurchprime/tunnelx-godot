@@ -129,7 +129,8 @@ func _setup_links(pane, i: int) -> void:
 		_links.append({"sender": i, "receiver": j, "delay": delay, "queue": []})
 		first = false
 
-var _observer := -1
+const Observer = preload("res://addons/tunnelx/spatial/SpatialWindow.tscn")
+var _observers := {}
 const STATION := "1623.290.claw_crane.3"
 
 func _focus_claw(editor) -> void:
@@ -147,18 +148,23 @@ func _observe(i: int) -> void:
 	var editor = _editors[i]
 	if not editor.document or _editors[i].get_node("Collaboration").visible:
 		return
-	var view = $Observer.get_node("%SpatialView")
-	for player in 3:
-		view.clear_remote_cursor(player + 1)
-	_observer = i
-	$Observer.title = "P%d  ·  Spatial observer" % (i + 1)
-	$Observer._open(editor.get_node("%OpenSketches"), [])
+	if not _observers.has(i):
+		var window = Observer.instantiate()
+		window.title = "P%d  ·  Spatial observer" % (i + 1)
+		add_child(window)
+		_observers[i] = window
+	var observer = _observers[i]
+	if observer.visible:
+		observer.grab_focus()
+		return
+	var view = observer.get_node("%SpatialView")
+	observer._open(editor.get_node("%OpenSketches"), [])
 	view.highlight_changes = true
 	for layer in view._layers:
 		if layer._doc == editor.document and layer._stations.has(STATION):
-			$Observer._centre = layer.position + layer._stations[STATION]
-			$Observer.get_node("%Camera").size = 38.0
-			$Observer._pose()
+			observer._centre = layer.position + layer._stations[STATION]
+			observer.get_node("%Camera").size = 38.0
+			observer._pose()
 
 # Pose playback is deliberately independent of the six reliable edit queues.
 func _process(_delta: float) -> void:
@@ -181,8 +187,8 @@ func _process(_delta: float) -> void:
 		for j in _online:
 			if i != j:
 				_editors[j].set_remote_cursor(i + 1, sample)
-		if $Observer.visible and i != _observer:
-			$Observer.get_node("%SpatialView").set_remote_cursor(i + 1, sample)
+				if _observers.has(j) and _observers[j].visible:
+					_observers[j].get_node("%SpatialView").set_remote_cursor(i + 1, sample)
 
 
 func _endpoint(i: int):
@@ -207,9 +213,8 @@ func _action(i: int) -> void:
 		_online.append(i)
 		_endpoint(i).host(_ids[i])
 	else:
-		if _observer == i:
-			$Observer.hide()
-			_observer = -1
+		if _observers.has(i):
+			_observers[i].hide()
 		_endpoint(i).join(_ids[i], _ids[_host])
 		for j in _online:
 			_endpoint(j).peer_connected(_ids[i])
@@ -236,4 +241,6 @@ func _leave(i: int) -> void:
 		for k in 3:
 			if j not in _online or k not in _online:
 				_editors[j].clear_remote_cursor(k + 1)
+				if _observers.has(j):
+					_observers[j].get_node("%SpatialView").clear_remote_cursor(k + 1)
 	_controls()
