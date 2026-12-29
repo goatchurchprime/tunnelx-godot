@@ -61,6 +61,19 @@ func _close_menus(opening: MenuButton = null) -> void:
 		if button is MenuButton and button != opening and button.get_popup().visible:
 			button.get_popup().hide()
 
+# Godot dismisses embedded menus on outside left clicks. Other buttons
+# reach the popup in its own coordinates, even over the drawing.
+func _dismiss_menu(event: InputEvent, popup: PopupMenu) -> void:
+	if not event is InputEventMouseButton or not event.pressed:
+		return
+	if event.button_index not in [MOUSE_BUTTON_MIDDLE, MOUSE_BUTTON_RIGHT]:
+		return
+	if Rect2(Vector2.ZERO, popup.size).has_point(event.position):
+		return
+	while popup.get_parent() is PopupMenu:
+		popup = popup.get_parent()
+	popup.hide()
+
 # A transient exclusive dialog locks its nearest Window. Inside a tablet
 # that would block the very host that forwards events to this SubViewport.
 var _embedded_modal: AcceptDialog
@@ -193,6 +206,10 @@ func _ready() -> void:
 	panel._style.item_selected.connect(_label_option.unbind(1))
 	_setup_files()
 	%RecentFiles._setup()
+	for popup: PopupMenu in find_children("*", "PopupMenu", true, false):
+		var parent := popup.get_parent()
+		if parent is MenuButton or parent is OptionButton or parent is Tree or parent is PopupMenu:
+			popup.window_input.connect(_dismiss_menu.bind(popup))
 	%Open.pressed.connect(_browse)
 	%File.get_popup().id_pressed.connect(func(id):
 		if id == 0:

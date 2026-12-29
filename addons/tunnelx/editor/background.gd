@@ -17,6 +17,10 @@ var _frames := {}
 @onready var _page: MeshInstance3D = %Scan
 @onready var _images: OptionButton = %Images
 
+func _ready() -> void:
+	$GreyTracing.toggled.connect(func(enabled):
+		_page.material_override.set_shader_parameter("grey_tracing", enabled))
+
 func _reset(directory: String) -> void:
 	_request_id += 1
 	_loaded = false

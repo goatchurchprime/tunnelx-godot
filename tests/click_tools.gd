@@ -15,14 +15,14 @@ func _move(at: Vector2, delta := Vector2.ZERO) -> void:
 	m.button_mask = 0 if delta == Vector2.ZERO else MOUSE_BUTTON_MASK_LEFT
 	viewport.push_input(m, true)
 
-func _click(at: Vector2, drag := Vector2.ZERO, hover := true) -> void:
+func _click(at: Vector2, drag := Vector2.ZERO, hover := true, button := MOUSE_BUTTON_LEFT) -> void:
 	if hover:
 		_move(at)
 	for down in [true, false]:
 		var b := InputEventMouseButton.new()
-		b.button_index = MOUSE_BUTTON_LEFT
+		b.button_index = button
 		b.pressed = down
-		b.button_mask = MOUSE_BUTTON_MASK_LEFT if down else 0
+		b.button_mask = (1 << (button - 1)) if down else 0
 		b.position = at if down else at + drag
 		b.global_position = b.position
 		viewport.push_input(b, true)
@@ -54,6 +54,17 @@ func _run() -> void:
 	var p := paper.get_global_rect().get_center()
 	var size: float = editor.camera.size
 	var focus: Vector3 = editor.camera.focus
+	for path in ["%Display", "%LineStyle"]:
+		var control = editor.get_node(path)
+		for button in [MOUSE_BUTTON_MIDDLE, MOUSE_BUTTON_RIGHT]:
+			_click(control.get_global_rect().get_center())
+			await process_frame
+			assert(control.get_popup().visible)
+			_click(p, Vector2.ZERO, true, button)
+			await process_frame
+			assert(not control.get_popup().visible and not editor._draft)
+			assert(editor.camera.focus == focus and editor._selected.is_empty())
+	print("Middle and right clicks dismiss menus and dropdowns outside")
 	_tap("Pan")
 	_click(p, Vector2(42, 22))
 	assert(editor.camera.focus != focus and not editor._draft)

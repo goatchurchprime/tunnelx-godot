@@ -929,6 +929,11 @@ layout_mode = 2
 button_pressed = true
 text = "Show Background"
 
+[node name="GreyTracing" type="CheckBox" parent="Workspace/SidePanel/SidebarTabs/Panels/img"]
+layout_mode = 2
+tooltip_text = "Show scans as grey ink on light grey paper. Drawing colours stay unchanged."
+text = "Grey tracing"
+
 [node name="Commands" type="HBoxContainer" parent="Workspace/SidePanel/SidebarTabs/Panels/img"]
 layout_mode = 2
 

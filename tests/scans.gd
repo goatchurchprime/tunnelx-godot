@@ -61,6 +61,14 @@ func _run() -> void:
 	scene.get_node("%ShowBackground").button_pressed = true
 	assert(panel._page.visible)
 	var before := Writer._encode(doc)
+	var texture = panel._texture
+	var grey = panel.get_node("GreyTracing")
+	assert(not grey.button_pressed)
+	for enabled in [true, false]:
+		grey.button_pressed = enabled
+		assert(panel._page.material_override.get_shader_parameter("grey_tracing") == enabled)
+		assert(panel._texture == texture and panel._page.visible)
+		assert(Writer._encode(doc) == before)
 	var count: int = doc.paths.size()
 	var positions: Dictionary = doc.positions.duplicate()
 	var original_scan: Scan = panel._frames[panel._active]
