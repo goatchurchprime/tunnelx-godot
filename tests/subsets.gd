@@ -129,8 +129,8 @@ func _run() -> void:
 		scene._clear_selection()
 		var images = scene.get_node("%Images")
 		scene._list_images()
-		for i in images.item_count:
-			assert(not images.get_item_text(i).begins_with("Subset colours"))
+		for row in images.get_root().get_children():
+			assert(not row.get_text(1).begins_with("Subset colours"))
 		var mapping = scene.get_node("%sketches/Mapping")
 		assert(mapping.selected == 0 and panel._mapping.size() == 67)
 		mapping.item_selected.emit(1)

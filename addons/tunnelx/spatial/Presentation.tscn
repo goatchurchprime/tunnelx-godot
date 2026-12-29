@@ -17,6 +17,7 @@ shader_parameter/centreline = true
 resource_local_to_scene = true
 shader = ExtResource("2")
 shader_parameter/ramp = ExtResource("3")
+shader_parameter/by_depth = false
 
 [sub_resource type="StandardMaterial3D" id="Ink"]
 shading_mode = 0
@@ -24,6 +25,10 @@ vertex_color_use_as_albedo = true
 
 [node name="Presentation" type="Node3D"]
 script = ExtResource("1")
+
+[node name="ScanOutlines" type="Node3D" parent="."]
+
+[node name="Scans" type="Node3D" parent="."]
 
 [node name="Areas" type="MeshInstance3D" parent="."]
 material_override = SubResource("Surface")

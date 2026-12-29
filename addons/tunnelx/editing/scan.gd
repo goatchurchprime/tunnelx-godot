@@ -70,10 +70,99 @@ func _resolve(directory: String) -> String:
 		directory = directory.get_base_dir()
 	return ""
 
+# Plan and spatial views share the same pixel registration in sketch metres.
+func _plane(height: float) -> Transform3D:
+	var centre := _origin + (_pixels * 0.5 / _down).rotated(_angle)
+	var x := Vector3(cos(_angle), 0, sin(_angle))
+	var y := Vector3(-x.z, 0, x.x)
+	return Transform3D(Basis(x * _pixels.x, -y * _pixels.y, Vector3.UP).scaled(Vector3.ONE * (0.1 / _down)),
+			Vector3(centre.x * 0.1, height, centre.y * 0.1))
+
 func _corners() -> PackedVector2Array:
 	var x := Vector2(_pixels.x / _down, 0).rotated(_angle)
 	var y := Vector2(0, _pixels.y / _down).rotated(_angle)
 	return PackedVector2Array([_origin, _origin + x, _origin + x + y, _origin + y, _origin])
+
+func _uv(point: Vector2) -> Vector2:
+	return (point - _origin).rotated(-_angle) * _down / _pixels
+
+func _point_at(uv: Vector2) -> Vector2:
+	return _origin + (uv * _pixels / _down).rotated(_angle)
+
+# In sheet coordinates the same mesh fits both views, even after rotation.
+# Duplicate triangle vertices so each channel can mark one exterior edge.
+func _trim_mesh(frame: Sketch.OnePath) -> ArrayMesh:
+	if frame.start != frame.finish or frame.points.size() < 4:
+		return null
+	var outline := PackedVector2Array()
+	for i in frame.points.size() - 1:
+		outline.append(_uv(frame.points[i]))
+	var indices := Geometry2D.triangulate_polygon(outline)
+	if indices.is_empty():
+		return null
+	var positions := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	var edges := PackedColorArray()
+	for i in range(0, indices.size(), 3):
+		var border := Color.WHITE
+		for j in 3:
+			var gap := absi(indices[i + (j + 1) % 3] - indices[i + (j + 2) % 3])
+			if gap == 1 or gap == outline.size() - 1:
+				border[j] = 0.0
+		for j in 3:
+			var uv := outline[indices[i + j]]
+			positions.append(Vector3(uv.x - 0.5, 0.5 - uv.y, 0))
+			uvs.append(uv)
+			var weight := border
+			weight[j] = 1.0
+			edges.append(weight)
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = positions
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_COLOR] = edges
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+# Only offer edge nudges for four-sided frames in the usual corner order.
+# Old drawings can have slightly skewed sides from a downsketch warp.
+func _rectangle(frame: Sketch.OnePath) -> PackedVector2Array:
+	if frame.points.size() != 5 or frame.start != frame.finish:
+		return []
+	var uv := PackedVector2Array()
+	for i in 4:
+		uv.append(_uv(frame.points[i]))
+	for i in 4:
+		var side := uv[(i + 1) % 4] - uv[i]
+		if absf(side[1 - i % 2]) > 0.02 or side[i % 2] * (1 if i < 2 else -1) <= 0:
+			return []
+	return uv
+
+func _move_edge(frame: Sketch.OnePath, edge: int, inward: bool) -> PackedVector2Array:
+	var uv := _rectangle(frame)
+	if uv.is_empty():
+		return []
+	var axis := edge >> 1
+	var low := edge % 2 == 0
+	# Left, right, top, bottom in clockwise corner numbering.
+	var sides := [[0, 3], [1, 2], [0, 1], [3, 2]]
+	var a: int = sides[edge][0]
+	var b: int = sides[edge][1]
+	var c: int = sides[edge ^ 1][0]
+	var d: int = sides[edge ^ 1][1]
+	var limit := minf(uv[c][axis], uv[d][axis]) - 0.01 if low else maxf(uv[c][axis], uv[d][axis]) + 0.01
+	if (low and limit < 0) or (not low and limit > 1):
+		return []
+	var value := (uv[a][axis] + uv[b][axis]) * 0.5
+	value += 0.02 if inward == low else -0.02
+	value = clampf(value, 0, limit) if low else clampf(value, limit, 1)
+	var points := frame.points.duplicate()
+	for i in [a, b]:
+		uv[i][axis] = value
+		points[i] = _point_at(uv[i])
+	points[4] = points[0]
+	return points
 
 func _centre(view: Rect2, maximize: bool) -> void:
 	if maximize:
@@ -127,11 +216,29 @@ func _position(doc: Sketch, edit: Topology, id: int, guide: int, shear: bool) ->
 		for node in [doc.paths[guide].start, doc.paths[guide].finish]:
 			if doc._nodes[node]._indices().all(func(i): return i == guide):
 				edit._node(node, null)
-	# Only a closed image frame owns a rectangular outline. Leave other
-	# attached cave geometry in place if it cannot follow the frame.
 	if frame.start != frame.finish:
 		return
-	moved.points = _corners()
+	# Carry the existing outline through the change of registration.
+	var old = new()
+	old._read(doc, frame)
+	old._pixels = _pixels
+	for i in frame.points.size():
+		moved.points[i] = _point_at(old._uv(frame.points[i]))
+	_attach_outline(doc, edit, frame, moved, guide, shear)
+
+func _outline_edit(doc: Sketch, frame: Sketch.OnePath, points: PackedVector2Array) -> Topology:
+	var edit := Topology.new()
+	var moved := Topology._copy(doc, frame)
+	moved.points = points
+	edit._replace(doc, frame._index, moved)
+	_attach_outline(doc, edit, frame, moved, -1, false)
+	return edit
+
+func _attach_outline(doc: Sketch, edit: Topology, frame: Sketch.OnePath, moved: Sketch.OnePath, guide: int, shear: bool) -> void:
+	var id := frame._index
+	var anchor := moved.points[0]
+	if anchor == frame.points[0]:
+		return
 	var node := frame.start
 	var attached := []
 	var detach := doc.surveyed.has(node)
@@ -150,8 +257,8 @@ func _position(doc: Sketch, edit: Topology, id: int, guide: int, shear: bool) ->
 		var axis := Sketch.OnePath.new()
 		axis.start = node
 		axis.finish = node
-		axis.points = PackedVector2Array([frame.points[0], _origin])
+		axis.points = PackedVector2Array([frame.points[0], anchor])
 		for other in attached:
 			edit._replace(doc, other, Topology._warp(doc, doc.paths[other], axis, shear))
 		axis.free()
-	edit._node(node, _origin, doc.heights.get(frame.start))
+	edit._node(node, anchor, doc.heights.get(frame.start))

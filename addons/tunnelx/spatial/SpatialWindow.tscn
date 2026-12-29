@@ -76,8 +76,9 @@ text = "Areas"
 [node name="BySubset" type="CheckButton" parent="Layout/Display"]
 unique_name_in_owner = true
 layout_mode = 2
+button_pressed = true
 text = "By Subset"
-tooltip_text = "Colour 3D areas for everyone using each sketch’s subset style"
+tooltip_text = "Colour areas and labels by subset for everyone. Turn off to colour both by altitude."
 
 [node name="Depth" type="CheckButton" parent="Layout/Display"]
 unique_name_in_owner = true
@@ -111,6 +112,40 @@ layout_mode = 2
 toggle_mode = true
 text = "Measure"
 tooltip_text = "Click two survey stations. Click a third to start again."
+
+[node name="Nearby" type="CheckBox" parent="Layout/Display"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Nearby scans"
+tooltip_text = "Double-click a passage or pick a station. Blue outlines show connected sheets within 30 m of that focus, brighter within 15 m."
+
+[node name="ScanBar" type="HBoxContainer" parent="Layout"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+
+[node name="Count" type="Label" parent="Layout/ScanBar"]
+layout_mode = 2
+
+[node name="Sheet" type="OptionButton" parent="Layout/ScanBar"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+fit_to_longest_item = false
+clip_text = true
+
+[node name="ShowScan" type="Button" parent="Layout/ScanBar"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Show scan"
+disabled = true
+
+[node name="HideAllScans" type="Button" parent="Layout/ScanBar"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Hide all scans"
+tooltip_text = "Uncheck all scans in this spatial view and their plans for this player."
+disabled = true
 
 [node name="Canvas" type="SubViewportContainer" parent="Layout"]
 clip_contents = true

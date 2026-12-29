@@ -153,8 +153,6 @@ func _ready() -> void:
 			2: _clear_subset_selection()
 			3: %Subset.get_popup().toggle_item_checked(3)
 	)
-	%Images.button_down.connect(_list_images)
-	%Images.item_selected.connect(func(i): _select_image(%Images.get_item_metadata(i)))
 	%Panels.tab_changed.connect(func(tab):
 		%Update.get_popup().set_item_checked(6, tab == %TransferMonitor.get_index())
 		if tab == 1:
@@ -654,6 +652,7 @@ func _switch_sketch(row: TreeItem) -> void:
 	%SymbolPanel.hide()
 	%AreaPanel._copied = ""
 	%img._reset(state.get("directory", ""))
+	%img._state = state
 	%img._active = state.get("scan")
 	_selected.clear()
 	if document and document.geometry_committed.is_connected(_settled):
@@ -2241,9 +2240,10 @@ func _image_view() -> Rect2:
 
 func _list_images() -> void:
 	if document and %Plan.size.x > 0:
-		%img._list(_image_view())
+		%img._list()
 
 func _image_commands() -> void:
+	%img._crop_controls()
 	var path := document.paths[_selected[0]] if _selected.size() == 1 and not _draft else null
 	var frame: bool = path != null and %img._frames.has(path)
 	%SelectImage.disabled = not frame or not %AreaPanel.visible
@@ -2263,7 +2263,6 @@ func _select_image(path: Sketch.OnePath) -> void:
 	if not %img._loaded:
 		%Status.text = "Image unavailable. Check the frame’s sfsketch path."
 	_image_commands()
-	_list_images()
 
 func _browse_image() -> void:
 	if not %AddImage.disabled:

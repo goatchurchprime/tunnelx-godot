@@ -381,6 +381,7 @@ func _process(_delta: float) -> void:
 		for layer in _layers:
 			layer._set_floor((_low - 1.0 - layer.position.y) * 10.0)
 	for layer in _layers:
+		layer._sync_scans(range_changed or not layer._pending.is_empty())
 		if layer._pending:
 			for id in layer._pending:
 				var path: Sketch.OnePath = layer._doc._paths_by_id.get(id)

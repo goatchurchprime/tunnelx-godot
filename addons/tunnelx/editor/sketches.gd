@@ -12,7 +12,7 @@ var _editing: TreeItem
 var _unload_target: TreeItem
 var _master: Node
 var _chosen := false
-var _by_subset := false
+var _by_subset := true
 
 func _ready() -> void:
 	$Targets/Edit.pressed.connect(func(): owner._switch_sketch(_list.get_selected()))

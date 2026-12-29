@@ -933,6 +933,11 @@ layout_mode = 2
 button_pressed = true
 text = "Show Background"
 
+[node name="InView" type="CheckBox" parent="Workspace/SidePanel/SidebarTabs/Panels/img"]
+layout_mode = 2
+text = "In view"
+tooltip_text = "Only list sheets overlapping the plan. Checked sheets stay listed."
+
 [node name="GreyTracing" type="CheckBox" parent="Workspace/SidePanel/SidebarTabs/Panels/img"]
 layout_mode = 2
 tooltip_text = "Show scans as grey ink on light grey paper. Drawing colours stay unchanged."
@@ -960,11 +965,52 @@ layout_mode = 2
 size_flags_horizontal = 3
 text = "Select Image"
 
-[node name="Images" type="OptionButton" parent="Workspace/SidePanel/SidebarTabs/Panels/img"]
+[node name="Crop" type="HBoxContainer" parent="Workspace/SidePanel/SidebarTabs/Panels/img"]
+layout_mode = 2
+
+[node name="Trim" type="CheckBox" parent="Workspace/SidePanel/SidebarTabs/Panels/img/Crop"]
+layout_mode = 2
+size_flags_horizontal = 3
+disabled = true
+tooltip_text = "Clip this scan to the saved frame outline in plan and 3D."
+text = "Trim"
+
+[node name="Edge" type="OptionButton" parent="Workspace/SidePanel/SidebarTabs/Panels/img/Crop"]
+layout_mode = 2
+size_flags_horizontal = 3
+disabled = true
+tooltip_text = "Choose a side of the original sheet."
+
+[node name="In" type="Button" parent="Workspace/SidePanel/SidebarTabs/Panels/img/Crop"]
+layout_mode = 2
+size_flags_horizontal = 3
+disabled = true
+tooltip_text = "Move this edge inward by 2% of the sheet."
+text = "In"
+
+[node name="Out" type="Button" parent="Workspace/SidePanel/SidebarTabs/Panels/img/Crop"]
+layout_mode = 2
+size_flags_horizontal = 3
+disabled = true
+tooltip_text = "Move this edge outward by 2% of the sheet."
+text = "Out"
+
+[node name="Reset" type="Button" parent="Workspace/SidePanel/SidebarTabs/Panels/img/Crop"]
+layout_mode = 2
+size_flags_horizontal = 3
+disabled = true
+tooltip_text = "Restore all four edges to the full sheet."
+text = "Reset outline"
+
+[node name="Images" type="Tree" parent="Workspace/SidePanel/SidebarTabs/Panels/img"]
 unique_name_in_owner = true
 layout_mode = 2
-fit_to_longest_item = false
-clip_text = true
+size_flags_vertical = 3
+columns = 4
+column_titles_visible = true
+hide_root = true
+select_mode = 1
+tooltip_text = "Check scans to show them in plan and 3D. Click an image name to bring it forward for Shift Ground."
 
 [node name="Filename" type="Label" parent="Workspace/SidePanel/SidebarTabs/Panels/img"]
 layout_mode = 2
@@ -1090,9 +1136,9 @@ select_mode = 1
 layout_mode = 2
 fit_to_longest_item = false
 clip_text = true
-tooltip_text = "Colour all 3D areas for everyone. Each drawing uses its own subset style and mapping."
+tooltip_text = "Colour 3D areas and labels for everyone. Each drawing uses its own subset style and mapping."
 item_count = 2
-selected = 0
+selected = 1
 popup/item_0/text = "3D area colour: Altitude"
 popup/item_0/id = 0
 popup/item_1/text = "3D area colour: Subset"

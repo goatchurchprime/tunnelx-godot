@@ -15,22 +15,128 @@ var _texture: ImageTexture
 var _size := Vector2.ZERO
 var _frames := {}
 @onready var _page: MeshInstance3D = %Scan
-@onready var _images: OptionButton = %Images
+@onready var _sheet: QuadMesh = %Scan.mesh
+@onready var _images: Tree = %Images
+var _state := {}
+var _requests := {}
+var _rows := {}
+var _others: Array[MeshInstance3D] = []
+
+var _last_view := Rect2()
+
+func _process(_delta: float) -> void:
+	if $InView.button_pressed and is_visible_in_tree() and _rows and %Plan.size.y > 0:
+		var view: Rect2 = owner._image_view()
+		if view != _last_view:
+			_filter(view)
+
+func _filter(view: Rect2) -> void:
+	_last_view = view
+	for row in _rows.values():
+		row.visible = not $InView.button_pressed or row.is_checked(0) or view.intersects(row.get_metadata(1), true)
 
 func _ready() -> void:
+	$InView.toggled.connect(func(_on): _filter(owner._image_view()))
+	for edge in ["Left", "Right", "Top", "Bottom"]:
+		$Crop/Edge.add_item(edge)
+	$Crop/Trim.toggled.connect(_trim)
+	$Crop/In.pressed.connect(_reshape.bind(false, true))
+	$Crop/Out.pressed.connect(_reshape.bind(false, false))
+	$Crop/Reset.pressed.connect(_reshape.bind(true, false))
+	for i in 4:
+		_images.set_column_title(i, ["Show", "Image", "Z (m)", "Station"][i])
+		_images.set_column_expand(i, i == 1)
+		_images.set_column_custom_minimum_width(i, [44, 64, 56, 80][i])
+	_images.item_edited.connect(_checked)
+	_images.gui_input.connect(_clicked)
 	$GreyTracing.toggled.connect(func(enabled):
-		_page.material_override.set_shader_parameter("grey_tracing", enabled))
+		_state.scan_grey = enabled
+		for page in [_page] + _others:
+			page.material_override.set_shader_parameter("grey_tracing", enabled))
 
-func _reset(directory: String) -> void:
-	_request_id += 1
+func _crop_controls() -> void:
+	var closed := _loaded and _active != null and _active.start == _active.finish
+	var enabled: bool = closed and owner._draft == null
+	$Crop/Trim.disabled = not closed
+	$Crop/Trim.set_pressed_no_signal(closed and _state.get("trimmed", {}).has(_active._path_id))
+	$Crop/Reset.disabled = not enabled
+	var rectangle: bool = enabled and not _frames[_active]._rectangle(_active).is_empty()
+	for button in [$Crop/Edge, $Crop/In, $Crop/Out]:
+		button.disabled = not rectangle
+
+func _trim(enabled: bool) -> void:
+	if not _loaded:
+		return
+	var trimmed: Dictionary = _state.get_or_add("trimmed", {})
+	if enabled:
+		trimmed[_active._path_id] = true
+	else:
+		trimmed.erase(_active._path_id)
+	_refresh()
+
+func _reshape(reset: bool, inward: bool) -> void:
+	if not _loaded or owner._draft or _active.start != _active.finish:
+		return
+	var scan: Scan = _frames[_active]
+	var points := scan._corners() if reset else scan._move_edge(_active, $Crop/Edge.selected, inward)
+	if points.is_empty() or points == _active.points:
+		return
+	_state.get_or_add("trimmed", {})[_active._path_id] = true
+	var edit := scan._outline_edit(owner.document, _active, points)
+	owner._commit_topology("Reset outline" if reset else "Trim image", edit)
+	owner._list_images()
+
+func _clicked(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		var row := _images.get_item_at_position(event.position)
+		if row and _images.get_column_at_position(event.position) > 0:
+			owner._select_image(row.get_metadata(0))
+
+func _checked() -> void:
+	var row := _images.get_edited()
+	var path: Sketch.OnePath = row.get_metadata(0)
+	if row.is_checked(0):
+		owner._select_image(path)
+	else:
+		_hide_scans(_state, [path._path_id])
+
+# The observer can also hide scans belonging to a parked plan. Clear its
+# remembered active frame so returning to it cannot start another download.
+func _hide_scans(state: Dictionary, ids: Array) -> void:
+	var scans: Dictionary = state.get("scans", {})
+	var current := is_same(state, _state)
+	for id in ids:
+		scans.erase(id)
+		if state.get("scan") and state.scan._path_id == id:
+			state.scan = null
+		if current:
+			_requests.erase(id)
+			if _active and _active._path_id == id:
+				_active = null
+	if current:
+		_refresh()
+		owner._image_commands()
+	else:
+		state.scan_revision = state.get("scan_revision", 0) + 1
+
+func _clear_pages() -> void:
+	for page in _others:
+		page.free()
+	_others.clear()
+	_page.hide()
+	_page.material_override.set_shader_parameter("scan", null)
 	_loaded = false
-	_active = null
-	_directory = directory
 	_file = ""
 	_texture = null
-	_page.material_override.set_shader_parameter("scan", null)
-	_page.hide()
+
+func _reset(directory: String) -> void:
+	_requests.clear()
+	_state = {}
+	_active = null
+	_directory = directory
+	_clear_pages()
 	_frames.clear()
+	_rows.clear()
 	_images.clear()
 	$Filename.text = ""
 
@@ -41,33 +147,117 @@ func _index(doc: Sketch) -> void:
 			var scan := Scan.new()
 			if scan._read(doc, path):
 				_frames[path] = scan
+	var scans: Dictionary = _state.get("scans", {})
 	if _active:
+		_active = doc._paths_by_id.get(_active._path_id, _active)
+	for id in scans.keys():
+		var path = doc._paths_by_id.get(id)
+		if not _frames.has(path) or _frames[path]._name != scans[id].name:
+			scans.erase(id)
+	if _frames.has(_active) and not scans.has(_active._path_id) and not _requests.has(_active._path_id):
 		_display(_active)
+	else:
+		_refresh()
 
-func _list(view: Rect2) -> void:
+func _list() -> void:
+	_rows.clear()
 	_images.clear()
-	var selected := -1
-	var names := {}
+	var root := _images.create_item()
+	var doc: Sketch = owner.document
+	var datum: float = doc.offset[2] if doc.offset.size() == 3 else 0.0
 	for path in _frames:
 		var scan: Scan = _frames[path]
+		var row := _images.create_item(root)
+		_rows[path._path_id] = row
+		row.set_metadata(0, path)
 		var bounds := Rect2(path.points[0], Vector2.ZERO)
-		for p in path.points:
-			bounds = bounds.expand(p)
-		if path != _active and not view.intersects(bounds, true):
+		for point in path.points:
+			bounds = bounds.expand(point)
+		row.set_metadata(1, bounds)
+		row.set_cell_mode(0, TreeItem.CELL_MODE_CHECK)
+		row.set_editable(0, true)
+		var folder := scan._name.get_base_dir().get_file()
+		var label := scan._name.get_file()
+		if "#" in folder:
+			label = folder + "/" + label
+		row.set_text(1, label)
+		row.set_tooltip_text(1, scan._name)
+		row.set_text(2, "%.1f" % (datum + doc.heights[path.start] * 0.1) if doc.heights.has(path.start) else "—")
+		var stations := _stations(doc, path)
+		if stations:
+			var parts := stations[0].split(".")
+			var short := ".".join(parts.slice(-2))
+			row.set_text(3, short if short.length() <= 9 else "…" + short.right(8))
+		row.set_tooltip_text(3, ", ".join(stations))
+	_update_rows()
+	if _images.get_selected():
+		_images.scroll_to_item(_images.get_selected())
+
+# Frame corners usually have a single Connective to the surveyed station.
+func _stations(doc: Sketch, frame: Sketch.OnePath) -> PackedStringArray:
+	var nodes := [frame.start]
+	for index in doc._nodes[frame.start]._indices():
+		var link := doc.paths[index]
+		if link != frame and link.style == "connective":
+			nodes.append(link.finish if link.start == frame.start else link.start)
+	var stations := PackedStringArray()
+	for node in nodes:
+		for index in doc._nodes[node]._indices():
+			var leg := doc.paths[index]
+			if leg.style == "centreline":
+				var station := leg.tail if leg.start == node else leg.head
+				if station and station not in stations:
+					stations.append(station)
+	return stations
+
+func _update_rows() -> void:
+	var scans: Dictionary = _state.get("scans", {})
+	for id in _rows:
+		_rows[id].set_checked(0, scans.has(id) or _requests.has(id))
+		if _active and id == _active._path_id:
+			_rows[id].select(1)
+	if $InView.button_pressed and _rows:
+		_filter(owner._image_view())
+
+func _refresh() -> void:
+	_clear_pages()
+	$Filename.text = ""
+	var scans: Dictionary = _state.get("scans", {})
+	var rank := 0
+	for id in scans:
+		var path = owner.document._paths_by_id.get(id)
+		if not _frames.has(path):
 			continue
-		var label := scan._name.right(35)
-		names[label] = names.get(label, 0) + 1
-		if names[label] > 1:
-			label += " (%d)" % names[label]
-		var index := _images.item_count
-		_images.add_item(label)
-		_images.set_item_metadata(index, path)
-		_images.get_popup().set_item_tooltip(index, scan._name)
+		var scan: Scan = _frames[path]
+		var data: Dictionary = scans[id]
+		scan._pixels = data.texture.get_size()
+		var page := _page
 		if path == _active:
-			selected = index
-	_images.select(selected)
-	if selected == -1:
-		_images.text = "Select Image" if _images.item_count else "No images in view"
+			_loaded = true
+			_texture = data.texture
+			_file = data.file
+			_size = scan._pixels
+			$Filename.text = scan._name
+		else:
+			page = MeshInstance3D.new()
+			page.material_override = _page.material_override.duplicate()
+			_page.get_parent().add_child(page)
+			_others.append(page)
+		var cut := scan._trim_mesh(path) if _state.get("trimmed", {}).has(id) else null
+		page.mesh = cut if cut else _sheet
+		if path == _active and not cut and _state.get("trimmed", {}).has(id):
+			$Filename.text = "Cannot trim this outline. Showing full image."
+		page.transform = scan._plane(0.0)
+		page.material_override.set_shader_parameter("scan", data.texture)
+		page.material_override.set_shader_parameter("plan_depth", 0.001 + 0.003 * rank / scans.size())
+		rank += 1
+	if _active and _requests.has(_active._path_id) and _frames.has(_active):
+		$Filename.text = "Loading " + _frames[_active]._name.get_file() + "…"
+	_state.scan_grey = $GreyTracing.button_pressed
+	_state.scan_revision = _state.get("scan_revision", 0) + 1
+	_visibility()
+	_crop_controls()
+	_update_rows()
 
 func _load_image(filename: String, source := "") -> bool:
 	if filename and filename == _file and _texture:
@@ -83,7 +273,6 @@ func _load_image(filename: String, source := "") -> bool:
 	_size = image.get_size()
 	image.generate_mipmaps()
 	_texture = ImageTexture.create_from_image(image)
-	_page.material_override.set_shader_parameter("scan", _texture)
 	_file = filename
 	return true
 
@@ -146,49 +335,61 @@ func _scan_urls(name: String) -> Array[String]:
 	return urls
 
 func _display(path: Sketch.OnePath) -> bool:
-	_request_id += 1
-	var ticket := _request_id
-	_loaded = false
-	_active = path
-	_page.hide()
-	$Filename.text = ""
 	if not _frames.has(path):
 		return false
+	_request_id += 1
+	var ticket := _request_id
+	var id := path._path_id
+	_requests[id] = ticket
+	_active = path
+	_loaded = false
+	_update_rows()
 	var scan: Scan = _frames[path]
 	var filename := "" if owner._web(_directory) else scan._resolve(_directory)
 	var url := ""
+	var error := "Image unavailable"
 	if not filename:
-		var urls := _scan_urls(scan._name)
-		if urls:
-			$Filename.text = "Loading " + scan._name.get_file() + "…"
-			owner._image_commands()
-			# Only consult the cache for the current candidate. A cached
-			# ancestor must never shadow a closer file.
-			for candidate in urls:
-				var result: Dictionary = await %TunnelXFilesystem.fetch(candidate)
-				if ticket != _request_id or path != _active or not _frames.has(path):
-					return false
-				if result.error == OK:
-					filename = result.path
-					url = candidate
-					break
-				if result.error != ERR_FILE_NOT_FOUND or candidate == urls.back():
-					$Filename.text = result.message + "\n" + scan._name
-					return false
-	if not _load_image(filename, url):
-		$Filename.text = "Image unavailable\n" + scan._name
+		$Filename.text = "Loading " + scan._name.get_file() + "…"
+		owner._image_commands()
+		for candidate in _scan_urls(scan._name):
+			var result: Dictionary = await %TunnelXFilesystem.fetch(candidate)
+			if _requests.get(id) != ticket:
+				return false
+			if result.error == OK:
+				filename = result.path
+				url = candidate
+				break
+			error = result.message
+			if result.error != ERR_FILE_NOT_FOUND:
+				break
+	_requests.erase(id)
+	var current = owner.document._paths_by_id.get(id)
+	if not _frames.has(current) or _frames[current]._name != scan._name:
+		_update_rows()
 		return false
-	_loaded = true
-	$Filename.text = scan._name
-	scan._pixels = _size
-	var centre := scan._origin + (_size * 0.5 / scan._down).rotated(scan._angle)
-	var x := Vector3(cos(scan._angle), 0, sin(scan._angle))
-	var y := Vector3(-x.z, 0, x.x)
-	_page.transform = Transform3D(Basis(x * _size.x, -y * _size.y, Vector3.UP).scaled(Vector3.ONE * (0.1 / scan._down)),
-			Vector3(centre.x, 0, centre.y) * 0.1)
-	_visibility()
-	return true
+	var scans: Dictionary = _state.get_or_add("scans", {})
+	var cached: Dictionary = scans.get(id, {})
+	var reuse: bool = cached.get("file") == filename and cached.get("name") == scan._name
+	var success: bool = reuse or _load_image(filename, url)
+	scans.erase(id)
+	if success:
+		scans[id] = cached if reuse else {"name": scan._name, "file": filename, "texture": _texture}
+		# A slower download must not cover the last selected sheet.
+		if _active and current != _active and scans.has(_active._path_id):
+			var top = scans[_active._path_id]
+			scans.erase(_active._path_id)
+			scans[_active._path_id] = top
+	_refresh()
+	if not success and current == _active:
+		_active = null
+		owner._image_commands()
+		$Filename.text = error + "\n" + scan._name
+	return success
 
 func _visibility() -> void:
-	_page.visible = _loaded \
-			and %ShowBackground.button_pressed and not %SketchViewport/SketchWorld._detail
+	var enabled: bool = %ShowBackground.button_pressed
+	_state.scan_visible = enabled
+	var show_plan: bool = enabled and not %SketchViewport/SketchWorld._detail
+	_page.visible = _loaded and show_plan
+	for page in _others:
+		page.visible = show_plan

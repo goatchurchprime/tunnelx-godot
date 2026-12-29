@@ -53,8 +53,8 @@ func _run() -> void:
 		scene._redo()
 		assert(panel._loaded and panel._page.visible)
 	scene._list_images()
-	assert(menu.selected >= 0)
-	menu.item_selected.emit(menu.selected)
+	assert(menu.get_selected().is_checked(0))
+	assert(menu.get_selected().get_metadata(0) == panel._active)
 	assert(panel._page.visible)
 	scene.get_node("%Display").get_popup().id_pressed.emit(7)
 	assert(not panel._page.visible)
@@ -73,6 +73,7 @@ func _run() -> void:
 	var positions: Dictionary = doc.positions.duplicate()
 	var original_scan: Scan = panel._frames[panel._active]
 	var start := original_scan._origin
+	var outline: PackedVector2Array = panel._active.points.duplicate()
 	scene._select_style(5)
 	scene._draw_click(Vector2.ZERO, -1, false, false)
 	scene._draw_click(Vector2(20, -10), -1, true, false)
@@ -81,7 +82,8 @@ func _run() -> void:
 	assert(doc.paths.size() == count and doc.positions.size() == positions.size())
 	var shifted: Scan = panel._frames[panel._active]
 	assert(shifted._origin.distance_to(start + Vector2(20, -10)) < 0.001)
-	assert(shifted._corners()[2].distance_to(panel._active.points[2]) < 0.001)
+	for i in outline.size():
+		assert((outline[i] + Vector2(20, -10)).distance_to(panel._active.points[i]) < 0.002)
 	scene._back()
 	assert(doc.paths.size() == count + 1 and panel._page.visible)
 	scene._back()
@@ -96,6 +98,9 @@ func _run() -> void:
 	assert(turned._origin.distance_to(pivot + Vector2(20, -50)) < 0.001)
 	assert(is_equal_approx(turned._down * 2.0, original_scan._down))
 	assert(is_equal_approx(turned._angle, original_scan._angle + PI / 2))
+	for i in outline.size():
+		var expected := pivot + (outline[i] - pivot).rotated(PI / 2) * 2.0
+		assert(expected.distance_to(panel._active.points[i]) < 0.003)
 	var file := "user://scan-copy.xml"
 	scene._save_copy(file)
 	var copy = Reader.new().read(file)

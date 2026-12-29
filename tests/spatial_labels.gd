@@ -54,6 +54,7 @@ func _run() -> void:
 	assert(peak > 5)
 	camera.position = focus + Vector3.UP * 50
 	pool._sync()
+	_check_palette(layer, pool, view)
 	var first: Dictionary = pool._active.duplicate()
 	var start := Time.get_ticks_usec()
 	for i in 120:
@@ -106,6 +107,7 @@ func _test_stations(view, layer, pool, camera: Camera3D, focus: Vector3) -> void
 	var label: Label3D = pool._active[id]
 	assert(label.text == name and label.global_position.is_equal_approx(point))
 	assert(label.modulate == layer._station_colours[name])
+	_check_palette(layer, pool, view)
 	var start := Time.get_ticks_usec()
 	for i in 120:
 		camera.position.x += 0.001
@@ -204,3 +206,29 @@ func _fields(note: Dictionary) -> Dictionary:
 	var font: SystemFont = note.font
 	fields.font = [font.font_names, font.font_weight, font.font_italic]
 	return fields
+
+# A stationary camera must recolour already assigned slots without losing
+# the style colour or confusing the host's transform with survey altitude.
+func _check_palette(layer, pool, view) -> void:
+	var surface: ShaderMaterial = layer.get_node("Areas").material_override
+	assert(not surface.get_shader_parameter("by_depth") and not pool._active.is_empty())
+	var original := {}
+	for id in pool._active:
+		original[id] = pool._active[id].modulate
+	surface.set_shader_parameter("by_depth", true)
+	pool._sync()
+	var changed := 0
+	for id in pool._active:
+		var label: Label3D = pool._active[id]
+		var level: float = (view.to_local(label.global_position).y - view._low) / view._span
+		var expected: Color = preload("../addons/tunnelx/spatial/depth.tres").gradient.sample(clampf(level, 0, 1))
+		assert(label.modulate.is_equal_approx(expected))
+		if original.has(id) and original[id] != label.modulate:
+			changed += 1
+	assert(changed > 0)
+	surface.set_shader_parameter("by_depth", false)
+	pool._sync()
+	for id in original:
+		if pool._active.has(id):
+			assert(pool._active[id].modulate == original[id])
+	print("Recoloured ", changed, " retained labels by altitude and restored subset colours")

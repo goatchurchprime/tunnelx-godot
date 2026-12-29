@@ -27,6 +27,16 @@ var _source: Node
 var _highlight_ids := {}
 var _highlight := false
 
+# Use the same layer-local elevation and gradient as the passage shader.
+func _label_colour(point: Vector3, subset: Color) -> Color:
+	var material: ShaderMaterial = $Areas.material_override
+	if not material.get_shader_parameter("by_depth"):
+		return subset
+	var ramp: GradientTexture1D = material.get_shader_parameter("ramp")
+	var low: float = material.get_shader_parameter("low")
+	var span: float = material.get_shader_parameter("span")
+	return ramp.gradient.sample(clampf((point.y - low) / span, 0.0, 1.0) if span > 0 else 0.5)
+
 static func _lines(points: PackedVector3Array, colour: Color) -> ArrayMesh:
 	if points.is_empty():
 		return null
@@ -160,6 +170,8 @@ func _queue_changes(paths: PackedInt64Array, removed: PackedInt64Array,
 	for id in paths:
 		_pending[id] = true
 		var path: Sketch.OnePath = _doc._paths_by_id.get(id)
+		if _indexed_scans and (moved or _scan_links.has(id) or (path and path.style == "connective")):
+			_indexed_scans = false
 		if path:
 			for face in [path.kaleft, path.karight]:
 				if face:
@@ -477,6 +489,7 @@ func _annotation(path: Sketch.OnePath, item: Dictionary, parts: Array) -> bool:
 	return true
 
 func _mask(covered: Dictionary) -> void:
+	_indexed_scans = false
 	_stations.clear()
 	_station_colours.clear()
 	_station_cells.clear()
@@ -575,3 +588,160 @@ func _show_links(nodes: Dictionary, leaders: Dictionary) -> void:
 		_link_ids[id] = true
 		_stroke(points, path, _doc.heights.has(path.start) and _doc.heights.has(path.finish))
 	$Connectives.mesh = _lines(points, Color("89c954"))
+
+const Scan = preload("../editing/scan.gd")
+const _SCAN_SHADER = preload("../editor/scan.gdshader")
+var _scan_sheet := QuadMesh.new()
+var _scan_revision := -1
+var _scan_grey := false
+
+func _sync_scans(geometry_changed: bool) -> void:
+	var state: Dictionary = _source._state
+	var revision: int = state.get("scan_revision", 0)
+	$Scans.visible = state.get("scan_visible", true)
+	var grey: bool = state.get("scan_grey", false)
+	if _scan_revision == revision and grey == _scan_grey and not geometry_changed:
+		return
+	_scan_revision = revision
+	_scan_grey = grey
+	var scans: Dictionary = state.get("scans", {})
+	var count := 0
+	for id in scans:
+		var path: Sketch.OnePath = _doc._paths_by_id.get(id)
+		var scan := Scan.new()
+		if not path or not scan._read(_doc, path) or scan._name != scans[id].name:
+			continue
+		var page: MeshInstance3D
+		if count < $Scans.get_child_count():
+			page = $Scans.get_child(count)
+		else:
+			page = MeshInstance3D.new()
+			page.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			page.material_override = ShaderMaterial.new()
+			page.material_override.shader = _SCAN_SHADER
+			page.material_override.set_shader_parameter("plan_depth", 0.0)
+			$Scans.add_child(page)
+		var texture: Texture2D = scans[id].texture
+		page.material_override.set_shader_parameter("scan", texture)
+		page.material_override.set_shader_parameter("grey_tracing", grey)
+		scan._pixels = texture.get_size()
+		var cut := scan._trim_mesh(path) if state.get("trimmed", {}).has(id) else null
+		page.mesh = cut if cut else _scan_sheet
+		# Display paper 2 m below its frame, separating coincident sheets by up to 1 cm.
+		var height: float = _doc.heights.get(path.start, _floor_z) * 0.1
+		page.transform = scan._plane(height - 2.0 + 0.01 * count / scans.size())
+		count += 1
+	while $Scans.get_child_count() > count:
+		$Scans.get_child(-1).free()
+
+# Only build the reverse index when the observer asks for nearby sheets.
+# The XML registration is sufficient. No image lookup or decode here.
+var _coverage := {}
+var _sheets := {}
+var _indexed_scans := false
+var _scan_links := {}
+
+func _index_scans() -> void:
+	_coverage.clear()
+	_sheets.clear()
+	_scan_links.clear()
+	_indexed_scans = true
+	var stations := {}
+	for name in _station_nodes:
+		stations[_station_nodes[name]] = name
+	for frame in _doc.paths:
+		if frame._area_signal != "frame":
+			continue
+		var scan := Scan.new()
+		if not scan._read(_doc, frame) or frame.start != frame.finish:
+			continue
+		var id := frame._path_id
+		_scan_links[id] = true
+		var roots := {}
+		if stations.has(frame.start):
+			roots[frame.start] = null
+		for index in _doc._nodes[frame.start]._indices():
+			var link := _doc.paths[index]
+			if link == frame or link.style != "connective":
+				continue
+			_scan_links[link._path_id] = true
+			var end := link.start if link.finish == frame.start else link.finish
+			if stations.has(end):
+				roots[end] = link
+		if roots.is_empty():
+			continue
+		_sheets[id] = {"name": scan._name, "scan": scan, "roots": roots, "anchor": stations[roots.keys()[0]]}
+		for node in roots:
+			_coverage.get_or_add(node, {})[id] = true
+		if scan._pixels.x <= 0 or scan._pixels.y <= 0:
+			continue
+		# Walk from the anchor, allowing short detours off the paper.
+		# Only stations inside the actual sheet count towards coverage.
+		var sheet := Rect2(Vector2.ZERO, scan._pixels / scan._down)
+		var margin := sheet.grow(50.0) # 5 m in sketch units
+		var queue := roots.keys()
+		var visited := {}
+		while queue:
+			var node: int = queue.pop_back()
+			if visited.has(node):
+				continue
+			visited[node] = true
+			var point: Vector2 = (_doc.positions[node] - scan._origin).rotated(-scan._angle)
+			if not margin.has_point(point):
+				continue
+			if stations.has(node) and sheet.has_point(point):
+				_coverage.get_or_add(node, {})[id] = true
+			for index in _doc._nodes[node]._indices():
+				var leg := _doc.paths[index]
+				if leg.style != "centreline" or leg._elevation_centreline:
+					continue
+				var other := leg.finish if leg.start == node else leg.start
+				if visited.has(other):
+					continue
+				var inside := true
+				for bend in leg.points:
+					if not margin.has_point((bend - scan._origin).rotated(-scan._angle)):
+						inside = false
+						break
+				if inside:
+					queue.append(other)
+
+func _nearby_scans(focus: Vector3) -> Dictionary:
+	if not _indexed_scans:
+		_index_scans()
+	var distances := {}
+	for node in _coverage:
+		var point: Vector2 = _doc.positions[node]
+		var centre := Vector3(point.x, _doc.heights.get(node, _floor_z), point.y) * 0.1
+		var d := centre.distance_to(focus)
+		if d <= 30.0:
+			for id in _coverage[node]:
+				distances[id] = minf(d, distances.get(id, INF))
+	return distances
+
+func _scan_outline(id: int) -> PackedVector3Array:
+	var frame: Sketch.OnePath = _doc._paths_by_id.get(id)
+	var points := PackedVector3Array()
+	if not frame:
+		return points
+	var sheet: Dictionary = _sheets[id]
+	var scan: Scan = sheet.scan
+	var y: float = _doc.heights.get(frame.start, _floor_z) * 0.1 - 2.0
+	var corners := frame.points
+	if not _source._state.get("trimmed", {}).has(id) and scan._pixels.x > 0 and scan._pixels.y > 0:
+		corners = scan._corners()
+	for i in range(1, corners.size()):
+		for p in [corners[i - 1], corners[i]]:
+			points.append(Vector3(p.x * 0.1, y, p.y * 0.1))
+	for node in sheet.roots:
+		var link: Sketch.OnePath = sheet.roots[node]
+		if link:
+			_stroke(points, link, _doc.heights.has(link.start) and _doc.heights.has(link.finish))
+		var anchor: Vector2 = _doc.positions[node]
+		var centre := Vector3(anchor.x, _doc.heights.get(node, _floor_z), anchor.y) * 0.1
+		for axis in [Vector3.RIGHT, Vector3.UP, Vector3.BACK]:
+			points.append(centre - axis * 0.8)
+			points.append(centre + axis * 0.8)
+	points.append(Vector3(frame.points[0].x * 0.1, y + 2.0, frame.points[0].y * 0.1))
+	points.append(points[0])
+	return points

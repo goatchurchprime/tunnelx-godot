@@ -61,7 +61,7 @@ func _project() -> void:
 			if not visible_rect.has_point(pixel):
 				continue
 			var cell := Vector2i((pixel / 20.0).floor())
-			_cells.get_or_add(cell, []).append({"name": station, "pixel": pixel, "colour": layer._station_colours[station],
+			_cells.get_or_add(cell, []).append({"name": station, "pixel": pixel, "colour": layer._label_colour(point, layer._station_colours[station]),
 				"point": point + layer.position, "depth": offset.dot(axes.z), "source": layer._source._state.title})
 
 func _nearest(pixel: Vector2) -> Dictionary:

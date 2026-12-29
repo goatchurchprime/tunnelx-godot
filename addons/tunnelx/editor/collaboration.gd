@@ -523,7 +523,7 @@ func _replace_project(staged: Dictionary, author: int, settings: Array) -> void:
 	_editor._stop_editing()
 	_editor._open_generation += 1
 	%sketches._set_master(null, false)
-	%sketches._set_area_colour(false)
+	%sketches._set_area_colour(true)
 	%sketches._list.clear()
 	%sketches._list.create_item()
 	%sketches.get_node("Recovery").hide()

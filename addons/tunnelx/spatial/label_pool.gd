@@ -49,6 +49,9 @@ func _sync() -> void:
 	for layer in get_parent()._layers:
 		view.append(layer.visible)
 		view.append(layer.get_node("Centreline").visible)
+		view.append(layer.get_node("Areas").material_override.get_shader_parameter("by_depth"))
+	view.append(get_parent()._low)
+	view.append(get_parent()._span)
 	# Billboards follow the camera in the renderer. Only reconsider membership
 	# at intervals during head jitter. Large moves and visibility bypass this.
 	if view == _last_view and not _overlap:
@@ -198,6 +201,9 @@ func _update(camera: Camera3D, viewport: Rect2) -> void:
 		if not label:
 			label = _take(choice.note)
 			_active[id] = label
+		var tint: Color = choice.layer._label_colour(choice.note.point, choice.note.colour)
+		if label.modulate != tint:
+			label.modulate = tint
 		if label.global_position != choice.position:
 			label.global_position = choice.position
 		# Changing pixel_size rebuilds glyph geometry. Ignore tiny changes
@@ -217,7 +223,6 @@ func _take(note: Dictionary) -> Label3D:
 		_slots.append(label)
 	label.font = note.font
 	label.text = note.text
-	label.modulate = note.colour
 	label.offset = Vector2(-note.align.x, note.align.y) * note.extent * _EM
 	label.show()
 	return label

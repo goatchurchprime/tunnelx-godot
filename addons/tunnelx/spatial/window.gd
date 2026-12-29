@@ -48,6 +48,7 @@ func _process(_delta: float) -> void:
 				_refresh()
 				break
 		_plan_pointer()
+		_update_nearby()
 		var master: Node = _sketches._master
 		if master and (master._state.doc.paths.is_empty() or (_preset and master._state.doc.get_instance_id() not in _preset)):
 			master = null
@@ -90,6 +91,12 @@ func _ready() -> void:
 		_yaw = 0.0
 		_pitch = PI / 2
 		_pose())
+	%Nearby.toggled.connect(func(_enabled):
+		_scan_key.clear()
+		_update_nearby())
+	%Sheet.item_selected.connect(_highlight_sheet)
+	%ShowScan.pressed.connect(_toggle_scan)
+	%HideAllScans.pressed.connect(_hide_all_scans)
 	%Areas.toggled.connect(_show_layers.unbind(1))
 	%Lines.toggled.connect(_show_layers.unbind(1))
 	%BySubset.toggled.connect(func(enabled):
@@ -97,11 +104,11 @@ func _ready() -> void:
 		_area_materials())
 	%Depth.toggled.connect(_show_layers.unbind(1))
 	%Labels.toggled.connect(func(enabled):
-		%SpatialView.get_node("Labels").visible = enabled
+		%SpatialView.get_node("Labels").visible = enabled and %Areas.button_pressed
 		%Overlay.queue_redraw())
 	%Symbols.toggled.connect(func(enabled):
 		for layer in %SpatialView._layers:
-			layer.get_node("Symbols").visible = enabled)
+			layer.get_node("Symbols").visible = enabled and %Areas.button_pressed)
 	%Stations.toggled.connect(func(enabled):
 		if enabled:
 			%Lines.button_pressed = true
@@ -205,16 +212,22 @@ func _toggle() -> void:
 func _area_materials() -> void:
 	for layer in %SpatialView._layers:
 		layer.get_node("Areas").material_override.set_shader_parameter("by_depth", not %BySubset.button_pressed)
-	%Overlay.queue_redraw()
+	%Overlay._invalidate()
 
 func _show_layers() -> void:
+	_scan_key.clear()
+	%SpatialView.get_node("Labels").visible = %Areas.button_pressed and %Labels.button_pressed
+	%Labels.disabled = not %Areas.button_pressed
+	%Symbols.disabled = not %Areas.button_pressed
 	_area_materials()
 	%Overlay._reset()
 	for row in %Layers.get_root().get_children():
 		var layer = row.get_metadata(0)
 		layer.get_node("Centreline").visible = %Lines.button_pressed
 		layer.get_node("Centreline").material_override.set_shader_parameter("by_depth", %Depth.button_pressed)
-		layer.get_node("Areas").visible = %Areas.button_pressed
+		for child in ["Areas", "Paths", "Connectives", "Gold"]:
+			layer.get_node(child).visible = %Areas.button_pressed
+		layer.get_node("Symbols").visible = %Areas.button_pressed and %Symbols.button_pressed
 		row.set_text(1, "%d / %d segments" % [layer._drawn, layer._leg_ids.size()] if layer.visible and %Lines.button_pressed else "—")
 
 func _fit(bounds: AABB) -> void:
@@ -264,6 +277,8 @@ func _navigate(event: InputEvent) -> void:
 		else:
 			if %Stations.button_pressed:
 				%Overlay._hover(event.position)
+			if %Nearby.button_pressed:
+				_hover_sheet(event.position)
 			return
 	elif event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 		var delta: Vector2 = event.position - %Canvas.size * 0.5
@@ -322,6 +337,157 @@ func _pick(pixel: Vector2, scale: float) -> void:
 							target = focus + hit
 	if is_finite(nearest):
 		_centre = target
+		if %Nearby.button_pressed and not %Measure.button_pressed:
+			%Overlay._reset()
 		_pose()
 	else:
 		%Status.text = "No visible passage or line here. Double-click closer to the drawing."
+
+var _scan_key := []
+var _candidates := []
+
+func _update_nearby() -> void:
+	var focus := _centre if %Nearby.button_pressed else Vector3.ZERO
+	if %Nearby.button_pressed and %Stations.button_pressed and not %Measure.button_pressed and %Overlay._picks:
+		focus = %Overlay._picks[0].point
+	var key := [focus, %SpatialView._revision, _sketches._editing]
+	for layer in %SpatialView._layers:
+		key.append(layer._source._state.get("scan_revision", 0) if is_instance_valid(layer._source) else -1)
+	if key == _scan_key:
+		return
+	# Panning usually leaves the same sheets in the same distance bands.
+	# Keep their meshes and the open dropdown intact while that is true.
+	var matches := {}
+	for layer in %SpatialView._layers:
+		if %Nearby.button_pressed and layer.visible and is_instance_valid(layer._source):
+			matches[layer] = layer._nearby_scans(focus - layer.position)
+		if is_instance_valid(layer._source):
+			for id in layer._source._state.get("scans", {}):
+				matches.get_or_add(layer, {}).get_or_add(id, INF)
+	var same := _scan_key.slice(1) == key.slice(1)
+	_scan_key = key
+	if same:
+		var count := 0
+		for nearby in matches.values():
+			count += nearby.size()
+		if count == _candidates.size() and _candidates.all(func(item):
+			var distance: float = matches.get(item.layer, {}).get(item.id, INF)
+			return matches.get(item.layer, {}).has(item.id) and is_finite(distance) == is_finite(item.distance) and (distance <= 15.0) == (item.distance <= 15.0)):
+			return
+	var last: Dictionary = _candidates[%Sheet.selected] if %Sheet.selected >= 0 else {}
+	_candidates.clear()
+	%Sheet.clear()
+	for layer in %SpatialView._layers:
+		var outlines = layer.get_node("ScanOutlines")
+		for child in outlines.get_children():
+			child.free()
+		var nearby: Dictionary = matches.get(layer, {})
+		for id in nearby:
+			# A loaded scan can be far away, have no station, or belong to
+			# a hidden sketch. Keep its controls without adding an outline.
+			if not is_finite(nearby[id]):
+				var data: Dictionary = layer._source._state.scans[id]
+				_candidates.append({"layer": layer, "id": id, "distance": INF, "ink": null,
+					"lines": PackedVector3Array(), "label": data.name})
+				continue
+			var sheet: Dictionary = layer._sheets[id]
+			var lines: PackedVector3Array = layer._scan_outline(id)
+			if not lines:
+				continue
+			var ink := MeshInstance3D.new()
+			ink.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			ink.material_override = layer.get_node("Paths").material_override.duplicate()
+			ink.mesh = layer._lines(lines, Color.WHITE)
+			outlines.add_child(ink)
+			_candidates.append({"layer": layer, "id": id, "distance": nearby[id], "ink": ink,
+				"lines": lines, "label": sheet.name + "    ·    " + sheet.anchor})
+	_candidates.sort_custom(func(a, b): return a.distance < b.distance)
+	var selected := 0
+	var loaded := 0
+	var local_count := 0
+	for i in _candidates.size():
+		var item: Dictionary = _candidates[i]
+		var title: String = item.layer._source._state.title
+		var checked: bool = item.layer._source._state.get("scans", {}).has(item.id)
+		if checked:
+			loaded += 1
+		if is_finite(item.distance):
+			local_count += 1
+		%Sheet.add_item(("✓  " if checked else "") + item.label + "    ·    " + title)
+		if last and last.layer == item.layer and last.id == item.id:
+			selected = i
+	%ScanBar.visible = %Nearby.button_pressed or loaded > 0
+	%ScanBar/Count.text = ("%d nearby   ·   " % local_count if %Nearby.button_pressed else "") + "%d loaded" % loaded
+	%HideAllScans.disabled = loaded == 0
+	%Sheet.disabled = _candidates.is_empty()
+	if _candidates.is_empty():
+		%Sheet.text = "Double-click a centreline to set the focus, or pick a station."
+		%ShowScan.text = "Show scan"
+		%ShowScan.disabled = true
+		return
+	%Sheet.select(selected)
+	_highlight_sheet(selected)
+
+func _highlight_sheet(index: int) -> void:
+	for i in _candidates.size():
+		var item: Dictionary = _candidates[i]
+		if not is_instance_valid(item.ink):
+			continue
+		var colour := Color("51a9f5") if item.distance <= 15.0 else Color("39618b")
+		item.ink.material_override.albedo_color = Color("95efff") if index == i else colour
+	var choice: Dictionary = _candidates[index]
+	var active: bool = _sketches._editing and _sketches._editing.get_metadata(0).doc == choice.layer._doc
+	var loaded: bool = choice.layer._source._state.get("scans", {}).has(choice.id)
+	%ShowScan.text = "Hide scan" if loaded else "Show scan"
+	%ShowScan.disabled = not loaded and not active
+	%ShowScan.tooltip_text = "Uncheck this scan in plan and 3D" if loaded else (
+		"Load this sheet in plan and 3D" if active else "Edit this sketch in the plan to load its scans.")
+
+func _hover_sheet(pixel: Vector2) -> void:
+	var best := 6.0
+	var hit := -1
+	for i in _candidates.size():
+		var item: Dictionary = _candidates[i]
+		if not is_instance_valid(item.layer):
+			continue
+		var points: PackedVector3Array = item.lines
+		for j in range(0, points.size(), 2):
+			var a: Vector2 = %Camera.unproject_position(item.layer.position + points[j])
+			var b: Vector2 = %Camera.unproject_position(item.layer.position + points[j + 1])
+			var distance := pixel.distance_to(Geometry2D.get_closest_point_to_segment(pixel, a, b))
+			if distance < best:
+				best = distance
+				hit = i
+	if hit >= 0 and hit != %Sheet.selected:
+		%Sheet.select(hit)
+		_highlight_sheet(hit)
+
+func _toggle_scan() -> void:
+	if %Sheet.selected < 0:
+		return
+	var item: Dictionary = _candidates[%Sheet.selected]
+	if not is_instance_valid(item.layer) or not is_instance_valid(item.layer._source):
+		return
+	var state: Dictionary = item.layer._source._state
+	var editor = _sources.get_parent()
+	if state.get("scans", {}).has(item.id):
+		editor.get_node("%img")._hide_scans(state, [item.id])
+	elif _sketches._editing and editor.document == state.doc:
+		var frame = editor.document._paths_by_id.get(item.id)
+		if frame and editor.get_node("%img")._frames.has(frame):
+			editor.get_node("%ShowBackground").button_pressed = true
+			editor._select_image(frame)
+	_update_nearby()
+
+func _hide_all_scans() -> void:
+	var panel = _sources.get_parent().get_node("%img")
+	for layer in %SpatialView._layers:
+		if not is_instance_valid(layer._source):
+			continue
+		var state: Dictionary = layer._source._state
+		var ids: Array = state.get("scans", {}).keys()
+		if is_same(state, panel._state):
+			ids.append_array(panel._requests.keys())
+		if ids:
+			panel._hide_scans(state, ids)
+	_update_nearby()

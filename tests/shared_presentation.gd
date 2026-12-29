@@ -11,6 +11,7 @@ func _run() -> void:
 	var panels := []
 	for editor in scene._editors:
 		panels.append(editor.get_node("%sketches"))
+		assert(panels.back()._by_subset and panels.back().get_node("AreaColour").selected == 1)
 	var host = scene._editors[0]
 	var first = panels[0]._editing.get_metadata(0).source_node
 	var key: int = first._state.collaboration.key

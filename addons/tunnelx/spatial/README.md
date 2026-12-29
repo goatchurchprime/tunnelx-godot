@@ -39,18 +39,33 @@ The committed stroke uses the drawing's normal node heights. These previews
 are local to the viewing camera and do not change the drawing or the pose.
 
 **By Subset** and **Sketches → 3D area colour** control the same shared
-choice. **Altitude** is the default. **Subset** uses each drawing’s style
-and mapping. The setting applies to drawings opened later as well. **Depth** independently colours
+choice. **Subset** is the default and uses each drawing’s style and mapping.
+**Altitude** colours areas, sketch labels and station names on the same
+elevation ramp. Labels use their anchor elevation, including the sketch offset. The setting applies to drawings opened later as well. **Depth** independently colours
 the centreline by elevation using the height ramp. The key includes the drawing's vertical offset, in metres.
 The range covers all layers, follows changes to height extremes and stays fixed
 while navigating or hiding layers. Turn Depth off for per-drawing leg colours.
 
 **Labels** shows sketch text facing the camera at each Connective's start.
-The pooled billboards use the subset label colour from fontcolours. Unmapped
+In subset mode the pooled billboards use the label colour from fontcolours. Unmapped
 survey subsets get a consistent hue from their name. Zoom in to reveal smaller
 labels. Ordinary text enters at 6.5 projected pixels and remains down to 5.5.
 Area-sized and larger text has no minimum projected size.
 Overlaps and the edge of the viewport can still hide a name.
+
+Turn off **Areas** to inspect the centreline without drawing paths, symbols
+or sketch labels. **Nearby scans** outlines sheets within 30 m of the orbit
+centre or picked station, brighter within 15 m. Coverage follows centreline
+legs from a linked station with a 5 m margin around the paper. Hover an edge
+or choose a sheet from the list. **Show scan** loads it for the active sketch.
+Loaded sheets remain listed when you move away. **Hide scan** and **Hide all
+scans** also uncheck them in the plan. These choices are local to the player.
+
+The **img** tab can show multiple sheets. **In view** filters their list by
+plan overlap, keeping checked sheets accessible. **Trim** clips to the frame
+outline in both views. **In**, **Out** and **Reset outline** edit that path
+and can be undone. **Shift Ground** transforms the outline with the scan.
+Paper sits 2 m below the frame in 3D. Its blue edge fades over at least 1 m.
 
 **Symbols** shows the editor's provisional
 symbol outlines at the Connective height using the selected symbol library.
@@ -77,9 +92,9 @@ centreline stations enter within 15 metres and leave beyond 17 metres.
 Station and sketch labels compete by distance with a 10% preference for
 names already on screen. Both keep a minimum em size of 6 cm at close
 range and can extend off screen. The station font uses mipmaps like the
-sketch fonts. Names use the same subset colour rules as
-sketch labels, independently of the centreline depth ramp. At a junction the
-last displayed leg in drawing order supplies the station colour. The desktop
+sketch fonts. Names use the same colour mode as
+sketch labels, independently of the centreline depth ramp. In subset mode the last
+displayed leg at a junction supplies the station colour. The desktop
 orthographic window keeps its pickable **Stations** overlay.
 
 For small head movements the pool checks placement every 120 ms. Larger
