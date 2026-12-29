@@ -133,8 +133,67 @@ func receive_message(sender: int, bytes: PackedByteArray) -> void:
 				_offer(sender, message)
 		"presentation":
 			_setting(message)
+		"display":
+			_receive_display(sender, message)
 		"edit":
 			_queue(_route(message.key), sender, message.event)
+
+# Menu indices stay local. Only named choices travel between editors.
+const _DISPLAY_FLAGS := {"centreline": 0, "connective": 1, "nodes": 3, "not_dotted": 4,
+		"areas": 5, "show_background": 7, "hide_splines": 10, "station_names": 11}
+
+func _can_share_display() -> bool:
+	return _active != null and not _connected.is_empty() and not _editor._plan_pending \
+			and not _editor.get_node("SketchLink")._private.has(_active.key)
+
+func _share_display() -> void:
+	if not _can_share_display():
+		return
+	var flags := {"grey_tracing": %img/GreyTracing.button_pressed}
+	for name in _DISPLAY_FLAGS:
+		flags[name] = _editor._display.is_item_checked(_DISPLAY_FLAGS[name])
+	_broadcast({"kind": "display", "key": _active.key, "flags": flags,
+			"thin_z": {"enabled": %Z._enabled, "lower": %Z._limits.x, "upper": %Z._limits.y}})
+	%Status.text = "Sent display settings to peers editing this sketch."
+
+func _receive_display(sender: int, message: Dictionary) -> void:
+	if not _active or not message.get("key") is int or message.key != _active.key:
+		return
+	if _editor._plan_pending or _editor._draft or _editor._split_hit or _editor._unfinished_input():
+		return
+	var flags = message.get("flags")
+	var band = message.get("thin_z")
+	if not flags is Dictionary or not flags.get("grey_tracing") is bool or not band is Dictionary:
+		return
+	for name in _DISPLAY_FLAGS:
+		if not flags.get(name) is bool:
+			return
+	if not band.get("enabled") is bool or not band.get("lower") is float or not band.get("upper") is float:
+		return
+	var limits := Vector2(band.lower, band.upper)
+	if not limits.is_finite() or limits.x > limits.y:
+		return
+
+	# Apply the three layer switches together to collect visible nodes only once.
+	var menu: PopupMenu = _editor._display
+	var layers_changed := false
+	for name in _DISPLAY_FLAGS:
+		var index: int = _DISPLAY_FLAGS[name]
+		if menu.is_item_checked(index) == flags[name]:
+			continue
+		if index in [0, 1, 3]:
+			menu.set_item_checked(index, flags[name])
+			layers_changed = true
+		else:
+			menu.id_pressed.emit(index)
+	if layers_changed:
+		_editor._sync_layers()
+	%img/GreyTracing.button_pressed = flags.grey_tracing
+	if %Z._limits != limits or %Z._enabled != band.enabled:
+		%Z._limits = limits
+		%Z._enabled = band.enabled
+		%Z._apply()
+	%Status.text = "Applied display settings from P%d." % sender
 
 func _publish_setting(source: Node, field: String, value) -> void:
 	if not _slot:

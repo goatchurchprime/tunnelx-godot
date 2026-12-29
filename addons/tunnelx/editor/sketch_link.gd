@@ -227,6 +227,10 @@ func _receive(id: int, msg: Dictionary, bytes: PackedByteArray) -> void:
 		"depart":
 			if id == _server and msg.get("peer") is int:
 				_drop(msg.peer)
+		"display":
+			# A live demonstration never belongs in the join backlog.
+			if not _joining and _authors.has(id):
+				_deliver(id, msg, bytes)
 		"open", "catalogue", "edit", "presentation":
 			if _joining or not _authors.has(id):
 				if _used + bytes.size() > BUFFER:

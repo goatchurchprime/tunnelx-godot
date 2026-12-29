@@ -47,6 +47,18 @@ the same setting. The plan colour menu and centreline Depth stay independent.
 for display suppression. Choosing it does not trim legs or change the import
 source. These settings live for the session, outside XML and drawing undo.
 
+**Display → Share display** copies the current 2D switches once to connected
+players editing the same sketch. Players with a path, split or unfinished
+form in progress, or a plan awaiting installation, skip the request. The
+sender sees a send notice. Only recipients who apply it see an applied notice.
+Camera, selected scans, subset filters and 3D controls stay local.
+
+SketchLink forwards this live `display` message with a drawing `key`, Boolean
+`flags` (centreline, connective, nodes, station_names, areas, not_dotted,
+hide_splines, show_background, grey_tracing) and `thin_z` (Boolean enabled,
+float lower and upper in local drawing units). It never enters the join
+backlog, presentation registers or undo history. Older peers ignore it.
+
 Collaboration sends a `presentation` dictionary over the existing ordered link.
 Forward it unchanged, including after the catalogue on late join. It contains
 `kind`, sketch `key`, `id` (presentation Lamport counter shifted left eight bits

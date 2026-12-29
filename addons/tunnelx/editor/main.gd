@@ -253,7 +253,12 @@ func _ready() -> void:
 	%Symbols.pressed.connect(_update_symbols)
 	%Thicker.pressed.connect(_stroke.bind(1))
 	%Thinner.pressed.connect(_stroke.bind(-1))
+	_display.about_to_popup.connect(func():
+		_display.set_item_disabled(14, not $Collaboration._can_share_display()))
 	_display.id_pressed.connect(func(id):
+		if id == 14:
+			$Collaboration._share_display()
+			return
 		_detail_preview(false)
 		if id == 13:
 			%Panels.current_tab = %Z.get_index()

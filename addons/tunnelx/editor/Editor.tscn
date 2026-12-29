@@ -182,7 +182,7 @@ popup/item_2/checkable = 1
 unique_name_in_owner = true
 layout_mode = 2
 text = "Display"
-item_count = 14
+item_count = 15
 popup/item_0/text = "Centreline"
 popup/item_0/checked = true
 popup/item_0/checkable = 1
@@ -231,6 +231,8 @@ popup/item_12/id = 12
 popup/item_13/text = "Thin Z Selection"
 popup/item_13/id = 13
 popup/item_13/checkable = 1
+popup/item_14/text = "Share display"
+popup/item_14/id = 14
 
 [node name="Action" type="MenuButton" parent="Menus" unique_id=864053838]
 unique_name_in_owner = true
