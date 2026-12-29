@@ -232,6 +232,7 @@ static func _build_fill(faces: Array, paths: Array, tolerance: float, detail: bo
 	var colours := PackedColorArray()
 	var depths := PackedVector2Array()
 	var effects := PackedVector2Array()
+	var ranges := PackedVector2Array()
 	for index in faces.size():
 		var face: Sketch.OneArea = faces[index]
 		if not face._visible or (detail and face.effect != 0):
@@ -254,7 +255,12 @@ static func _build_fill(faces: Array, paths: Array, tolerance: float, detail: bo
 		tint.resize(face._vertices.size())
 		uv.resize(face._vertices.size())
 		uv.fill(Vector2(depth, ramp))
+		var limits := PackedVector2Array()
+		limits.resize(face._vertices.size())
+		limits.fill(face._z_span * 0.1)
+		ranges.append_array(limits)
 		if detail and mask.a:
+			ranges.append_array(limits)
 			vertices.append_array(face._vertices)
 			tint.fill(mask)
 			colours.append_array(tint)
@@ -284,8 +290,9 @@ static func _build_fill(faces: Array, paths: Array, tolerance: float, detail: bo
 	arrays[Mesh.ARRAY_COLOR] = colours
 	arrays[Mesh.ARRAY_TEX_UV] = depths
 	arrays[Mesh.ARRAY_TEX_UV2] = effects
+	arrays[Mesh.ARRAY_CUSTOM0] = ranges.to_byte_array().to_float32_array()
 	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, Mesh.ARRAY_CUSTOM_RG_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
 	return mesh
 
 # World-space fill in sketch-local metres. Keep the plan mesh and its cached

@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode unshaded, cull_disabled;
 
+uniform vec2 z_band = vec2(1.0, -1.0);
 uniform float width_m = 0.0625;
 uniform bool not_dotted = false;
 uniform int selected_path = -1;
@@ -33,9 +34,9 @@ void vertex() {
 	}
 	// Detail batches share the area shader's paint order. A shadow
 	// keeps its own colour even when its path is selected or tinted.
-	bool shadow = CUSTOM1.y > 0.5;
-	if (CUSTOM1.x > 0.0) {
-		clip.z = mix(CLIP_SPACE_FAR, 1.0, 0.01 + CUSTOM1.x * 0.09) * clip.w;
+	bool shadow = CUSTOM1.z > 0.5;
+	if (CUSTOM1.y > 0.0) {
+		clip.z = mix(CLIP_SPACE_FAR, 1.0, 0.01 + CUSTOM1.y * 0.09) * clip.w;
 	}
 	if (shadow) {
 		active_path = false;
@@ -45,15 +46,33 @@ void vertex() {
 	float radius = max(CUSTOM0.x * width_px * 0.5, active_path ? 1.0 : 0.5);
 	float span = UV2.y * scale;
 	start_px = UV2.x * scale;
-	stroke = vec4(radius, span, not_dotted ? vec2(0.0) : CUSTOM0.yz * width_px);
+
 	// Indexed quads have two vertices at each end, one on each side.
 	float end = float((VERTEX_ID / 2) % 2);
+	// Move each end to the band boundary before expanding the quad. Both
+	// ends agree on the retained length, including for descending paths.
+	bool hidden = false;
+	bool keep_tick = true;
+	if (z_band.x <= z_band.y && id >= 0 && !isinf(CUSTOM1.x)) {
+		vec2 z = end == 0.0 ? vec2(VERTEX.y, CUSTOM1.x) : vec2(CUSTOM1.x, VERTEX.y);
+		hidden = max(z.x, z.y) < z_band.x || min(z.x, z.y) > z_band.y;
+		if (!hidden && z.x != z.y) {
+			vec2 t = clamp((z_band - z.x) / (z.y - z.x), 0.0, 1.0);
+			float lo = min(t.x, t.y);
+			float hi = max(t.x, t.y);
+			clip.xy += tangent * (mix(lo, hi, end) - end) * span * 2.0 * clip.w / VIEWPORT_SIZE;
+			start_px += lo * span;
+			span *= hi - lo;
+			keep_tick = hi == 1.0;
+		}
+	}
+	stroke = vec4(radius, span, not_dotted ? vec2(0.0) : CUSTOM0.yz * width_px);
 	float side = float(VERTEX_ID % 2) * 2.0 - 1.0;
 	vec2 padding = vec2(end * 2.0 - 1.0, side) * (radius + 0.5);
 	// OnePath.paintPitchBoundDash marks the end of the first segment.
 	// Project the sketch's right normal to account for viewport Y inversion.
 	tick_px = 0.0;
-	if (active_path && COLOR.a < 0.5 && span > 0.0) {
+	if (keep_tick && active_path && COLOR.a < 0.5 && span > 0.0) {
 		vec2 right = (transform * vec4(-UV.y, 0.0, UV.x, 0.0)).xy * VIEWPORT_SIZE;
 		tick_px = sign(dot(normal, right)) * 8.0 * width_px;
 		if (side * tick_px > 0.0) {
@@ -69,7 +88,7 @@ void vertex() {
 	// The red channel reserves 1 for selection, 1/4 for a colour
 	// override and 2/5 for paths outside a detailed subset preview.
 	ink = active_path ? vec3(1.0, 0.0, 1.0) : (!shadow && mark.r > 0.1 && mark.r < 0.5 ? mark.gba : COLOR.rgb);
-	if (!active_path && mark.r > 0.35) {
+	if (hidden || (!active_path && mark.r > 0.35)) {
 		POSITION = vec4(2.0, 2.0, 2.0, 1.0);
 	}
 }

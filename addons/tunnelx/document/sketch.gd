@@ -131,6 +131,7 @@ class OneArea extends Object:
 	var points := PackedVector2Array()
 	var bounds: Rect2
 	var z: float
+	var _z_span := Vector2(-INF, INF)
 	var effect: int
 	var subsets := PackedStringArray()
 	var triangles := PackedVector2Array()

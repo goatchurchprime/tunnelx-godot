@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_never;
 
+uniform vec2 z_band = vec2(1.0, -1.0);
 uniform int colour_mode = 0;
 uniform bool stripes = false;
 uniform float stroke_width = 0.625;
@@ -12,6 +13,9 @@ void vertex() {
 	vec4 clip = PROJECTION_MATRIX * MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
 	clip.z = mix(CLIP_SPACE_FAR, 1.0, 0.01 + UV.x * 0.09) * clip.w;
 	POSITION = clip;
+	if (z_band.x <= z_band.y && (CUSTOM0.y < z_band.x || CUSTOM0.x > z_band.y)) {
+		POSITION = vec4(2.0, 2.0, 2.0, 1.0);
+	}
 }
 
 void fragment() {

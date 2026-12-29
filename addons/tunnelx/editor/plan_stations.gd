@@ -69,7 +69,7 @@ func _draw() -> void:
 	var width: float = %PlanNodes._width
 	var factor := Vector2.ONE * maxi(4, int(width * 15)) / Layout._EM
 	for id in _names:
-		if _shown.has(id):
+		if _shown.has(id) and %Z._node(id):
 			var at: Vector2 = owner.document.positions[id] + Vector2(2, -1) * width
 			draw_set_transform(at, 0, factor)
 			draw_string(font, Vector2.ZERO, _short(id), HORIZONTAL_ALIGNMENT_LEFT, -1, Layout._EM, Color(0.7, 0.3, 1))

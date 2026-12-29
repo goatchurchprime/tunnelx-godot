@@ -110,7 +110,10 @@ func _hit(id: int, point: Vector2, tolerance: float) -> bool:
 
 func _draw() -> void:
 	var mask: Image = get_parent()._mask
+	var z = get_parent()._z_filter
 	for id in _items:
+		if z and not z._path(owner.document.paths[id]):
+			continue
 		var active := mask != null and mask.get_pixel(id % 256, id >> 8).r > 0.5
 		var ink := Color(0.0, 0.1, 0.8) if id in _laid_out else Color(0.3, 0.3, 0.6, 0.77)
 		if id in get_parent()._outside and not active:

@@ -156,12 +156,22 @@ static func _order(doc: Sketch) -> void:
 			path.kaleft = face
 			path.karight = face
 
-static func _height(doc: Sketch, boundary: Array[int]) -> float:
+static func _height(doc: Sketch, face: Sketch.OneArea) -> float:
 	var total := 0.0
-	for step in boundary:
+	var low := INF
+	var high := -INF
+	for step in face.boundary:
 		var path := doc.paths[absi(step) - 1]
-		total += doc.heights.get(path.finish if step > 0 else path.start, 0.0)
-	return total / boundary.size()
+		var z = doc.heights.get(path.finish if step > 0 else path.start)
+		if z == null:
+			low = -INF
+			high = INF
+		else:
+			total += z
+			low = minf(low, z)
+			high = maxf(high, z)
+	face._z_span = Vector2(low, high)
+	return total / face.boundary.size()
 
 # Updating Node Z alone leaves outlines and symbol clipping references valid.
 static func _reheight(doc: Sketch) -> void:
@@ -170,9 +180,10 @@ static func _reheight(doc: Sketch) -> void:
 	_order(doc)
 
 static func _set_height(doc: Sketch, face: Sketch.OneArea) -> bool:
-	var z := _height(doc, face.boundary)
+	var old_span := face._z_span
+	var z := _height(doc, face)
 	if face.z == z:
-		return false
+		return old_span != face._z_span
 	face.z = z
 	face._colour = null
 	for i in face._vertices.size():
@@ -254,7 +265,7 @@ static func _walk(doc: Sketch, seed: int, seen: Dictionary, exterior: bool) -> S
 	face._centrelines = centres
 	face.points = points
 	face.bounds = bounds
-	face.z = _height(doc, boundary)
+	face.z = _height(doc, face)
 	face.effect = effect
 	face.subsets = subsets
 	return face

@@ -8,6 +8,7 @@ var _items := {}
 var _mask: Image
 var _outside := {}
 var _detail := false
+var _z_filter
 @onready var _camera := get_viewport().get_camera_3d()
 
 # Font discovery and shaping can exceed an entire frame on first use.
@@ -61,6 +62,8 @@ func _process(_delta: float) -> void:
 
 func _draw() -> void:
 	for id in _items:
+		if _z_filter and not _z_filter._path(owner.document.paths[id]):
+			continue
 		var item: Dictionary = _items[id]
 		var active := _mask != null and _mask.get_pixel(id % 256, id >> 8).r > 0.5
 		var ink: Color = item.colour if _detail else (Color.MAGENTA if active else Color("548500"))

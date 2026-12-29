@@ -74,6 +74,8 @@ func _read(point: Vector2) -> void:
 		z0 = offset[2]
 	var sample := _sample(doc, point) if %sketches._editing else ["", null]
 	_height = sample[1]
+	if _height != null:
+		%Z._cursor = _height
 	var altitude := "—" if sample[1] == null else "%.2f m" % (z0 + sample[1] * 0.1)
 	text = "X %.2f   Y %.2f   Z %s   %s" % [x, y, altitude, sample[0]]
 
@@ -93,6 +95,8 @@ func _sample(doc: Sketch, point: Vector2) -> Array:
 			continue
 		if nodes.visible:
 			for id in [path.start, path.finish]:
+				if not %Z._node(id):
+					continue
 				var d := point.distance_squared_to(doc.positions[id])
 				if d < node_distance or (d == node_distance and (best_node < 0 or id < best_node)):
 					node_distance = d
@@ -101,6 +105,8 @@ func _sample(doc: Sketch, point: Vector2) -> Array:
 			continue
 		var length := 0.0
 		var curve := path._curve(owner.world._tolerance)
+		if %Z._enabled:
+			curve = %Z._clip(path, curve)
 		for i in range(1, curve.size()):
 			var a := curve[i - 1]
 			var b := curve[i]
@@ -118,7 +124,8 @@ func _sample(doc: Sketch, point: Vector2) -> Array:
 	if best_path:
 		if not total or not doc.heights.has(best_path.start) or not doc.heights.has(best_path.finish):
 			return ["Path", null]
-		return ["Path", lerpf(doc.heights[best_path.start], doc.heights[best_path.finish], along / total)]
+		var span: Vector2 = %Z._span(best_path)
+		return ["Path", lerpf(doc.heights[best_path.start], doc.heights[best_path.finish], lerpf(span.x, span.y, along / total))]
 	if owner.world.get_node("AreaFill").visible:
 		# A picked area disambiguates overlapping passage levels.
 		var area := []
@@ -127,7 +134,7 @@ func _sample(doc: Sketch, point: Vector2) -> Array:
 			if index < 0 or index >= doc._areas.size():
 				continue
 			var face: Sketch.OneArea = doc._areas[index]
-			if not face._visible or face.effect != 0 or not face.bounds.grow(Sketch.OnePath._FLATNESS).has_point(point):
+			if not %Z._area(face) or not face._visible or face.effect != 0 or not face.bounds.grow(Sketch.OnePath._FLATNESS).has_point(point):
 				continue
 			if Geometry2D.is_point_in_polygon(point, face._plan_points):
 				if area:

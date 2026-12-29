@@ -1,5 +1,6 @@
 [gd_scene format=3]
 
+[ext_resource type="Script" path="res://addons/tunnelx/editor/z_selection.gd" id="z_selection"]
 [ext_resource type="Script" path="res://addons/tunnelx/editor/sketch_link.gd" id="link"]
 [ext_resource type="Script" path="res://addons/tunnelx/editor/collaboration.gd" id="collab"]
 
@@ -181,7 +182,7 @@ popup/item_2/checkable = 1
 unique_name_in_owner = true
 layout_mode = 2
 text = "Display"
-item_count = 13
+item_count = 14
 popup/item_0/text = "Centreline"
 popup/item_0/checked = true
 popup/item_0/checkable = 1
@@ -227,6 +228,9 @@ popup/item_11/id = 11
 popup/item_11/checkable = 1
 popup/item_12/text = "Black and White Preview…"
 popup/item_12/id = 12
+popup/item_13/text = "Thin Z Selection"
+popup/item_13/id = 13
+popup/item_13/checkable = 1
 
 [node name="Action" type="MenuButton" parent="Menus" unique_id=864053838]
 unique_name_in_owner = true
@@ -1118,6 +1122,95 @@ visible = false
 layout_mode = 2
 metadata/_tab_index = 6
 
+[node name="Z" type="VBoxContainer" parent="Workspace/SidePanel/SidebarTabs/Panels"]
+layout_mode = 2
+unique_name_in_owner = true
+visible = false
+script = ExtResource("z_selection")
+metadata/_tab_index = 7
+
+[node name="Enabled" type="CheckBox" parent="Workspace/SidePanel/SidebarTabs/Panels/Z"]
+layout_mode = 2
+text = "Thin Z Selection"
+
+[node name="Fields" type="GridContainer" parent="Workspace/SidePanel/SidebarTabs/Panels/Z"]
+layout_mode = 2
+columns = 2
+
+[node name="UpperLabel" type="Label" parent="Workspace/SidePanel/SidebarTabs/Panels/Z/Fields"]
+layout_mode = 2
+text = "Upper"
+
+[node name="Upper" type="SpinBox" parent="Workspace/SidePanel/SidebarTabs/Panels/Z/Fields"]
+layout_mode = 2
+size_flags_horizontal = 3
+min_value = -100000.0
+max_value = 100000.0
+step = 0.01
+suffix = "m"
+
+[node name="LowerLabel" type="Label" parent="Workspace/SidePanel/SidebarTabs/Panels/Z/Fields"]
+layout_mode = 2
+text = "Lower"
+
+[node name="Lower" type="SpinBox" parent="Workspace/SidePanel/SidebarTabs/Panels/Z/Fields"]
+layout_mode = 2
+size_flags_horizontal = 3
+min_value = -100000.0
+max_value = 100000.0
+step = 0.01
+suffix = "m"
+
+[node name="StepLabel" type="Label" parent="Workspace/SidePanel/SidebarTabs/Panels/Z/Fields"]
+layout_mode = 2
+text = "Step"
+
+[node name="Step" type="SpinBox" parent="Workspace/SidePanel/SidebarTabs/Panels/Z/Fields"]
+layout_mode = 2
+size_flags_horizontal = 3
+min_value = 0.01
+max_value = 100000.0
+step = 0.01
+suffix = "m"
+
+[node name="Actions" type="GridContainer" parent="Workspace/SidePanel/SidebarTabs/Panels/Z"]
+layout_mode = 2
+columns = 2
+
+[node name="Up" type="Button" parent="Workspace/SidePanel/SidebarTabs/Panels/Z/Actions"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Up"
+
+[node name="Down" type="Button" parent="Workspace/SidePanel/SidebarTabs/Panels/Z/Actions"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Down"
+
+[node name="Widen" type="Button" parent="Workspace/SidePanel/SidebarTabs/Panels/Z/Actions"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Widen"
+
+[node name="Narrow" type="Button" parent="Workspace/SidePanel/SidebarTabs/Panels/Z/Actions"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Narrow"
+
+[node name="Selection" type="Button" parent="Workspace/SidePanel/SidebarTabs/Panels/Z/Actions"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Set from selection"
+
+[node name="Cursor" type="Button" parent="Workspace/SidePanel/SidebarTabs/Panels/Z/Actions"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Set from cursor"
+
+[node name="Thickness" type="Label" parent="Workspace/SidePanel/SidebarTabs/Panels/Z"]
+layout_mode = 2
+text = "Thickness"
+
 [node name="Drawing" type="SubViewportContainer" parent="Workspace" unique_id=882436561]
 layout_mode = 2
 size_flags_horizontal = 3
@@ -1201,6 +1294,11 @@ layout_mode = 2
 size_flags_horizontal = 3
 text = "Drop a TunnelX XML sketch here"
 text_overrun_behavior = 3
+
+[node name="ZRange" type="Label" parent="Footer"]
+layout_mode = 2
+unique_name_in_owner = true
+visible = false
 
 [node name="Coordinates" type="Label" parent="Footer"]
 unique_name_in_owner = true

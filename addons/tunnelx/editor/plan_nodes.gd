@@ -154,11 +154,37 @@ func _process(_delta: float) -> void:
 	scale = Vector2.ONE * _last_scale
 	position = _camera.unproject_position(Vector3.ZERO)
 
+# Recount only overlapping markers. The normal ranks and spatial grid
+# stay valid as the slice moves.
+func _shown_rank(id: int) -> int:
+	var rank: int = _ranks[id]
+	if not rank or not %Z._enabled:
+		return rank
+	var earlier := 0
+	for other in _near(_positions[id]):
+		if (id == _preview or _order[other] < _order[id]) and %Z._node(other):
+			earlier += 1
+	if not _shapes.has(earlier):
+		_shapes[earlier] = _outline(earlier)
+	return earlier
+
 func _draw() -> void:
 	var segments := PackedVector2Array()
 	# Each overlap rank has the same capped outline at every node.
 	var outlines := {}
-	for rank in _shapes:
+	var z = %Z
+	var thin: bool = z._enabled
+	var heights: Dictionary = z._heights
+	var limits: Vector2 = z._limits + Vector2(-z._EPS, z._EPS)
+	for id in _visible_ids:
+		if thin:
+			var height = heights.get(id)
+			if height != null and (height < limits.x or height > limits.y):
+				continue
+		var rank: int = _shown_rank(id) if thin else _ranks[id]
+		if outlines.has(rank):
+			segments.append_array(Transform2D(0.0, _positions[id]) * outlines[rank])
+			continue
 		var shape: PackedVector2Array = _shapes[rank]
 		var prior := shape[-1] * _width
 		var outline := PackedVector2Array()
@@ -169,8 +195,6 @@ func _draw() -> void:
 			outline.append(next + cap)
 			prior = next
 		outlines[rank] = outline
-	for id in _visible_ids:
-		var outline: PackedVector2Array = outlines[_ranks[id]]
 		segments.append_array(Transform2D(0.0, _positions[id]) * outline)
 	if not segments.is_empty():
 		draw_multiline(segments, Color.BLUE, _width)
@@ -190,20 +214,25 @@ func _draw() -> void:
 
 func _highlight(id: int, colour: Color) -> void:
 	var line := PackedVector2Array()
-	for corner in _shapes[_ranks[id]]:
+	if not %Z._node(id):
+		return
+	for corner in _shapes[_shown_rank(id)]:
 		line.append(_positions[id] + corner * _width)
 	line.append(line[0])
 	draw_polyline(line, colour, _width)
 
 func _hit(id: int, point: Vector2) -> bool:
 	var delta: Vector2 = point - _positions[id]
-	var radius: float = 2.0 if _ranks[id] == 0 else (_ranks[id] + 5) * 0.5
+	if not %Z._node(id):
+		return false
+	var rank := _shown_rank(id)
+	var radius: float = 2.0 if rank == 0 else (rank + 5) * 0.5
 	var margin := PICK / _last_scale
 	if maxf(absf(delta.x), absf(delta.y)) > margin + radius * _width:
 		return false
-	if _ranks[id] == 0:
+	if rank == 0:
 		return true
-	var shape: PackedVector2Array = _shapes[_ranks[id]]
+	var shape: PackedVector2Array = _shapes[rank]
 	if Geometry2D.is_point_in_polygon(delta / _width, shape):
 		return true
 	var window := Rect2(delta - Vector2.ONE * margin, Vector2.ONE * margin * 2)

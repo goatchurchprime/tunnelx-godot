@@ -69,6 +69,7 @@ class Batch:
 	var _depths := PackedFloat32Array()
 	var _depth := 0.0
 	var _shadow := false
+	var _unknown_z := false
 
 	func add(path: Sketch.OnePath, start: float, finish: float, path_id: int) -> void:
 		var points := path._curve(_tolerance)
@@ -155,6 +156,9 @@ class Batch:
 		var base := vertices.size()
 		for corner in 4:
 			vertices.append(a if corner < 2 else b)
+			# The opposite height lets the vertex shader clip a whole segment,
+			# including its padded caps. Unconnected strokes have no limit.
+			_depths.append(INF if _unknown_z else (b.y if corner < 2 else a.y))
 			colours.append(colour)
 			directions.append(along)
 			distances.append(span)
@@ -178,9 +182,8 @@ class Batch:
 		arrays[Mesh.ARRAY_INDEX] = indices
 		var mesh := ArrayMesh.new()
 		var flags := Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
-		if _detail:
-			arrays[Mesh.ARRAY_CUSTOM1] = _depths
-			flags |= Mesh.ARRAY_CUSTOM_RG_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT
+		arrays[Mesh.ARRAY_CUSTOM1] = _depths
+		flags |= (Mesh.ARRAY_CUSTOM_RGB_FLOAT if _detail else Mesh.ARRAY_CUSTOM_R_FLOAT) << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, flags)
 		target.mesh = mesh
 
@@ -207,6 +210,7 @@ func _rebuild(doc: Sketch, layers: Array) -> void:
 		var path := doc.paths[path_id]
 		var batch: Batch = batches.get(_layer(path.style))
 		if batch:
+			batch._unknown_z = not doc.heights.has(path.start) or not doc.heights.has(path.finish)
 			batch.add(path, doc.heights.get(path.start, 0.0), doc.heights.get(path.finish, 0.0), path_id)
 	for layer in batches:
 		batches[layer].apply(get_node(layer))

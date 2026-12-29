@@ -257,6 +257,10 @@ func _ready() -> void:
 	%Thinner.pressed.connect(_stroke.bind(-1))
 	_display.id_pressed.connect(func(id):
 		_detail_preview(false)
+		if id == 13:
+			%Panels.current_tab = %Z.get_index()
+			%Z._toggle(not %Z._enabled)
+			return
 		if id == 12:
 			%Panels.current_tab = %print.get_index()
 			%print._preview()
@@ -514,6 +518,9 @@ func _store_sketch(state: Dictionary) -> void:
 	_commit_subtype()
 	_detail_preview(false)
 	state.source = _source_file
+	state.thin_z = %Z._enabled
+	state.z_limits = %Z._limits
+	state.z_step = %Z/Fields/Step.value
 	state.focus = camera.focus
 	state.size = camera.size
 	state.extent = camera.extent
@@ -598,18 +605,19 @@ func _edit_controls(enabled: bool) -> void:
 	%TabsOnly.visible = enabled
 	for menu in [%Action, %Import, %Subset, %Colour]:
 		menu.disabled = not enabled
-	for index in [3, 4, 5, 6, 7, 8, 9, 11, 12]:
+	for index in [3, 4, 5, 6, 7, 8, 9, 11, 12, 13]:
 		_display.set_item_disabled(index, not enabled)
 	for index in [3, 4]:
 		%File.get_popup().set_item_disabled(index, not enabled)
 	for index in [0, 1, 2, 3, 4]:
 		%Update.get_popup().set_item_disabled(index, not enabled)
-	for index in [0, 1, 2, 3]:
+	for index in [0, 1, 2, 3, %Z.get_index()]:
 		%Panels.set_tab_disabled(index, not enabled)
 	for item in [world, %PlanNodes, %PlanLabels, %DrawingPreview, %RemoteCursors]:
 		item.visible = enabled
 	if not enabled:
 		%img._reset("")
+		%ZRange.hide()
 		%AreaKey.hide()
 		_update_history_buttons()
 
@@ -651,6 +659,7 @@ func _switch_sketch(row: TreeItem) -> void:
 	if document and document.geometry_committed.is_connected(_settled):
 		document.geometry_committed.disconnect(_settled)
 	document = state.doc
+	%Z._restore(state)
 	_title = state.title
 	_current_file = state.file
 	_source_file = state.get("source", "")
@@ -1470,7 +1479,7 @@ func _pick_area(pixel: Vector2) -> void:
 	for i in _areas.size():
 		var face: Sketch.OneArea = _areas[i]
 		# A hidden fill can still be picked for Add to Subset.
-		if not face.bounds.grow(Sketch.OnePath._FLATNESS).has_point(point):
+		if not %Z._area(face) or not face.bounds.grow(Sketch.OnePath._FLATNESS).has_point(point):
 			continue
 		var outline := face._plan_points if face._plan_tolerance == world._tolerance else Areas._outline(document.paths, face.boundary, world._tolerance)
 		if Geometry2D.is_point_in_polygon(point, outline):
@@ -1491,6 +1500,8 @@ func _pick_path(pixel: Vector2, toggle: bool) -> void:
 	var candidates: Array[int] = []
 	for id in document.paths.size():
 		var path := document.paths[id]
+		if %Z._enabled and not %Z._path(path):
+			continue
 		if world._detail and id in %PlanLabels._outside:
 			continue
 		if %PlanSymbols._items.has(id) and %PlanSymbols._hit(id, point, tolerance):
@@ -1503,6 +1514,8 @@ func _pick_path(pixel: Vector2, toggle: bool) -> void:
 			continue
 		var radius: float = %PlanNodes._width * world.STYLES.get(path.style, world.STYLES.detail)[1] * 0.5
 		var points := path._curve(world._tolerance)
+		if %Z._enabled:
+			points = %Z._clip(path, points)
 		for i in range(1, points.size()):
 			var nearest := Geometry2D.get_closest_point_to_segment(point, points[i - 1], points[i])
 			if point.distance_squared_to(nearest) <= (tolerance + radius) ** 2:
@@ -2065,6 +2078,16 @@ func _press_split(pixel: Vector2) -> void:
 		%Status.text = "Right-click one path before splitting it."
 		return
 	_split_hit = Topology._split_hit(document.paths[_selected[0]], _point(pixel), 50.0 * camera.size / %Plan.size.y, world._tolerance)
+	if %Z._enabled and _split_hit:
+		var path := document.paths[_selected[0]]
+		var visible: PackedVector2Array = %Z._clip(path, path._curve(world._tolerance))
+		var on_slice := false
+		for i in range(1, visible.size()):
+			if Geometry2D.get_closest_point_to_segment(_split_hit.point, visible[i-1], visible[i]).is_equal_approx(_split_hit.point):
+				on_slice = true
+				break
+		if not on_slice:
+			_split_hit = {}
 	if _split_hit.is_empty():
 		%Status.text = "Split inside a non-centreline path, within five pixels."
 		return

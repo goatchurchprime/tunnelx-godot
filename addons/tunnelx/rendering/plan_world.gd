@@ -60,6 +60,7 @@ func _survey(budget = null) -> void:
 				return
 		if path.style == "centreline":
 			_legs[path._path_id] = true
+			batch._unknown_z = not _doc.heights.has(path.start) or not _doc.heights.has(path.finish)
 			batch.add(path, _doc.heights.get(path.start, 0.0), _doc.heights.get(path.finish, 0.0), _slot(path._path_id))
 	batch.apply($Centreline)
 	_survey_writes += 1
@@ -82,6 +83,7 @@ func _remove_stroke(id: int) -> void:
 func _stroke(path: Sketch.OnePath) -> void:
 	var batch := Batch.new()
 	batch._tolerance = _tolerance
+	batch._unknown_z = not _doc.heights.has(path.start) or not _doc.heights.has(path.finish)
 	batch.add(path, _doc.heights.get(path.start, 0.0), _doc.heights.get(path.finish, 0.0), _slot(path._path_id))
 	batch.indices.clear()
 	_group_stroke(path, batch)
@@ -136,6 +138,7 @@ func _flush_strokes(budget = null) -> void:
 			batch.directions.append_array(part.directions)
 			batch.distances.append_array(part.distances)
 			batch.styles.append_array(part.styles)
+			batch._depths.append_array(part._depths)
 		# Every segment has the same quad topology. Keep the original
 		# vertex heights and selection slots, rebasing only the indices.
 		var count := (batch.vertices.size() >> 2) * 6
@@ -200,6 +203,7 @@ func _open_plan(doc: Sketch, budget = null) -> void:
 		job.points = path._curve(_tolerance)
 		job.tick = path._ends[1] if job.points.size() > path.points.size() else 1
 		job.key = "elev" if path.style == "connective" and path._elevation_path else path.style
+		job.batch._unknown_z = not doc.heights.has(path.start) or not doc.heights.has(path.finish)
 		job.start = doc.heights.get(path.start, 0.0)
 		job.finish = doc.heights.get(path.finish, 0.0)
 		job.slot = slot
@@ -302,7 +306,7 @@ func _areas_now(faces: Array, budget = null) -> void:
 					break
 				if not item:
 					item = previous
-			key.append([id, face._visible, face.z, face._fraction, face._colour, face.effect])
+			key.append([id, face._visible, face.z, face._z_span, face._fraction, face._colour, face.effect])
 			end += 1
 		if not item:
 			item = _instance($AreaFill)
