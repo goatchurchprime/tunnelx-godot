@@ -5,7 +5,7 @@
 | Start a new sketch from survey data | **File → Open Survex…** |
 | Add survey data to the sketch you are editing | **Import → Import Survex File** |
 | Open a Therion project or a single drawing | **File → Open th2…** |
-| Connect stations to passage walls | **Import → Preview Centreline Connections** |
+| Connect stations and boulders to walls | **Import → Apply Centreline Connections** |
 | Move artwork onto an updated survey | **Import → Preview Down Sketch** |
 
 ## Add survey legs to an existing sketch
@@ -34,12 +34,12 @@ double-click its name. Each drawing has its own undo history and save location.
 See the [Gemshöhle example](addons/tunnelx/editor/README.md#opening-a-therion-plan-project)
 for the replacement centreline and optional background images.
 
-With the scrap open, choose **Preview Centreline Connections**. Inspect the
-pink lines on both sides of the passage, particularly near junctions and
-overlapping levels. Zooming or moving the view clears the preview. Run it
-again after moving. **Apply Centreline Connections** recalculates for the
-whole active sketch, splits walls where necessary and adds Connectives.
-One Undo reverses the batch. Check any remaining gaps by hand.
+With the scrap open, choose **Import → Apply Centreline Connections**.
+This adds Connectives from stations to walls and Invisible lines from Detail
+boulders to walls or to boulders already linked to a wall. It splits paths
+where needed. Check the result near junctions and overlapping levels.
+The status message counts boulder groups left for manual work. **Undo**
+reverses all the connections and splits in one step.
 
 ## Transfer artwork with Down Sketch
 

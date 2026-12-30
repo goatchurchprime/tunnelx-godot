@@ -183,11 +183,17 @@ point symbols become text. Use the TunnelX symbol library for symbol previews.
 inferred or needs checking. A join with multiple contacts gets one indication
 in each direction. No cross-sketch geometry is joined automatically.
 
-On any plan, use **Import → Preview Centreline Connections** to inspect
-the proposed ties in pink. **Import → Apply Centreline Connections** computes
-the proposals for the current geometry and commits them as one undo step.
+**Import → Apply Centreline Connections** works on the active plan.
+One **Undo** removes the station ties, boulder links and associated splits.
 The search reaches eight metres on either side of simple survey stations.
 At an open end it also tries directions up to 30 degrees from the normal.
 It skips branches, existing ties and obstructed directions. A wall endpoint
 within ten centimetres is reused, otherwise the wall is split. Review
 crossing levels and remaining gaps before using **Import Down Sketch**.
+
+Therion rock borders and edges import as **Detail** paths in
+**Therion-boulders**. The command also recognises closed Detail paths in
+older drawings. It adds one **Invisible** line at a time, choosing the
+shortest clear gap from a boulder corner to a wall or an already connected
+boulder corner. It checks each gap against the drawing and previous links.
+Groups without a clear route are left for manual review.

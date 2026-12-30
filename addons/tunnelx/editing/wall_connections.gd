@@ -4,6 +4,7 @@ const Sketch = preload("../document/sketch.gd")
 const Topology = preload("topology.gd")
 const _REACH := 80.0 # eight metres in drawing units
 const _SNAP := 1.0
+var _rocks := preload("boulder_links.gd").new()
 var _hits := []
 var _grid := {}
 var _skipped := 0
@@ -111,7 +112,7 @@ func _edit(doc: Sketch) -> Topology:
 	for hit in _hits:
 		if not hit.has("end"):
 			cuts.get_or_add(hit.wall,[]).append(hit)
-	var next := doc._reserve_nodes(_hits.size())
+	var next := doc._reserve_nodes(_hits.size()) if _hits else 0
 	# Rebuild each wall once even if several stations touch the same span.
 	for wall in cuts:
 		var points: Array = cuts[wall]
@@ -154,4 +155,5 @@ func _edit(doc: Sketch) -> Topology:
 		tie._subsets = hit.wall._subsets.duplicate()
 		edit._result.append(doc.paths.size()+edit._added.size())
 		edit._added.append(tie)
+	_rocks._attach(doc, edit)
 	return edit

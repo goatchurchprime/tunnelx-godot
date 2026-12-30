@@ -10,6 +10,7 @@ func _initialize():
 func _run():
 	var args := OS.get_cmdline_user_args()
 	_geometry()
+	_boulders()
 	if args.is_empty():
 		await _open_drawing()
 		print("Wall splits, endpoint reuse, obstruction, repeat application and project parsing OK")
@@ -45,6 +46,8 @@ func _run():
 	var sums := {}
 	var connections := 0
 	var tested := 0
+	var rocks := 0
+	var left := 0
 	var frames := 0
 	var master = scene.document
 	for i in range(old,old+98):
@@ -75,13 +78,16 @@ func _run():
 		assert(legs>0)
 		var plan := Ties.new()
 		plan._plan(copy)
-		if plan._hits:
+		var edit := plan._edit(copy)
+		rocks += plan._rocks._joined
+		left += plan._rocks._remaining
+		if edit._added:
 			connections+=plan._hits.size()
 			tested+=1
-			plan._edit(copy)._apply(copy)
+			edit._apply(copy)
 			var repeat_plan := Ties.new()
 			repeat_plan._plan(copy)
-			assert(repeat_plan._hits.is_empty(),state.title)
+			assert(repeat_plan._edit(copy)._added.is_empty(),state.title)
 			for p in copy.paths:
 				assert(p.points.size()>=2 and copy.positions[p.start]==p.points[0] and copy.positions[p.finish]==p.points[-1])
 		if "diamond-" in state.title:
@@ -91,18 +97,18 @@ func _run():
 			assert(op._match(master,doc))
 			assert(scene.get_node("%PlanSymbols")._missing.is_empty())
 			var before = Writer._encode(doc)
-			menu.get_popup().id_pressed.emit(13)
-			assert(scene.get_node("%Downsketch")._lines.size()>0 and Writer._encode(doc)==before)
+			assert(menu.get_popup().get_item_index(13) == -1)
 			menu.get_popup().id_pressed.emit(14)
 			assert(Writer._encode(doc)!=before)
 			var imported = await op._import(true,false,false)
 			assert(imported and imported._added.size()==doc.paths.size()-legs)
 			scene._reverse(false)
 			assert(Writer._encode(doc)==before)
-			print("Diamond preview, apply and undo OK")
+			print("Diamond apply, Down Sketch and undo OK")
 	assert(sums.neighbour==130 and sums.label==249 and sums.symbol==314)
 	assert(frames==(91 if args.size()>2 else 0))
-	print("98 reopened · ",sums," · ",connections," proposed ties across ",tested," scraps")
+	print(rocks," invisible boulder links, ",left," groups left")
+	print("98 reopened · ",sums," · ",connections," station ties across ",tested," scraps")
 	scene.queue_free()
 	await process_frame
 	quit()
@@ -175,3 +181,38 @@ func _open_drawing() -> void:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	scene.queue_free()
 	await process_frame
+
+func _boulders() -> void:
+	var doc = preload("../addons/tunnelx/document/sketch.gd").new()
+	# The left edge of the first rock needs a new node. The second must
+	# connect to that rock. An intervening pitch isolates the third.
+	var shapes := [
+		[Vector2(0,0),Vector2(0,20)],
+		[Vector2(6,5),Vector2(4,5),Vector2(4,7),Vector2(6,7),Vector2(6,5)],
+		[Vector2(10,6),Vector2(8,5),Vector2(8,7),Vector2(10,6)],
+		[Vector2(20,6),Vector2(18,5),Vector2(18,7),Vector2(20,6)],
+		[Vector2(15,-10),Vector2(15,30)]]
+	for i in shapes.size():
+		var p = doc._new_path()
+		p.style = "wall" if i == 0 else ("pitchbound" if i == 4 else "detail")
+		p.points = PackedVector2Array(shapes[i])
+		p.start = doc.positions.size()
+		p.finish = p.start if p.style == "detail" else p.start+1
+		doc.positions[p.start] = p.points[0]
+		doc.positions[p.finish] = p.points[-1]
+		doc._append_path(p)
+	doc._finish_edit()
+	var plan := Ties.new()
+	plan._plan(doc)
+	var edit := plan._edit(doc)
+	assert(plan._rocks._joined == 2 and plan._rocks._remaining == 1)
+	assert(plan._rocks._blocked(Vector2.ZERO,Vector2(10,0),Vector2(5,0),Vector2(20,0)))
+	assert(plan._rocks._blocked(Vector2.ZERO,Vector2(10,0),Vector2(5,-1),Vector2(5,1)))
+	edit._apply(doc)
+	var ties = doc.paths.filter(func(p):return p.style == "invisible")
+	assert(ties.size() == 2)
+	assert(ties[0].points[0].distance_to(ties[0].points[1]) == 4)
+	assert(ties[1].points[0].distance_to(ties[1].points[1]) == 2)
+	var again := Ties.new()
+	again._plan(doc)
+	assert(again._edit(doc)._added.is_empty())

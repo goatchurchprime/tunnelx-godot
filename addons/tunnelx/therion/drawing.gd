@@ -12,6 +12,7 @@ var _ready_plan := false
 var _stations := {}
 var _walls := {}
 var _ends := {}
+var _rock_corners := {}
 var _fit := Transform2D.IDENTITY
 
 static func _opt(w: Array, key: String, fallback := "") -> String:
@@ -73,6 +74,17 @@ func _build(project) -> bool:
 	for id in controls:
 		controls[id] = _fit*controls[id]
 	_network(project,controls)
+	# Therion often ends a rock edge on an interior corner of a border.
+	# Give the coincident vertices one node before finding connected rocks.
+	for line in _lines:
+		if line[0][1] not in ["rock-edge", "rock-border"]:
+			continue
+		var used := {}
+		for i in range(1,line.size()):
+			var corner := _fit * _xy(line[i],line[i].size()-2)
+			used[corner] = true
+		for corner in used:
+			_rock_corners[corner] = _rock_corners.get(corner,0)+1
 	for line in _lines:
 		_stroke(line)
 	for w in _points:
@@ -168,6 +180,17 @@ func _stroke(line: Array) -> void:
 		pts.append(pts[0])
 	if _opt(w,"-reverse") == "on":
 		pts.reverse()
+	if w[1] in ["rock-border","rock-edge"]:
+		var first := 0
+		for i in range(1,pts.size()):
+			if i == pts.size()-1 or _rock_corners.get(pts[i],0)>1:
+				var rock = _part(pts.slice(first,i+1),"detail",w)
+				rock._subsets.append("Therion-boulders")
+				first = i
+	else:
+		_part(pts,style,w)
+
+func _part(pts: PackedVector2Array, style: String, w: Array):
 	for point in [pts[0],pts[-1]]:
 		if not _ends.has(point):
 			_ends[point] = _node(point)
@@ -178,6 +201,7 @@ func _stroke(line: Array) -> void:
 	p.points = pts
 	if w.has("-id"):
 		_ids[_opt(w,"-id")] = p
+	return p
 
 func _label(a: int, b: int, text: String, arrow: bool, style := "default") -> void:
 	var p = _path(a,b,"connective")

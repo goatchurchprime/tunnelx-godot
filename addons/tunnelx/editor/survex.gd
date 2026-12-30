@@ -39,9 +39,9 @@ func _locate(filename: String) -> void:
 
 func _command(id: int) -> void:
 	match id:
-		13, 14:
+		14:
 			if _available():
-				%Downsketch._connections(id == 14)
+				%Downsketch._connections()
 		0: $Open.popup_centered_ratio(0.75)
 		1: _import_centreline()
 		2, 3, 4, 8, 9, 10: get_popup().toggle_item_checked(id)
@@ -250,8 +250,7 @@ func _import_help() -> void:
 		10: "Remove existing tags from matched destination legs before copying.\nWith Import Cen-Subsets off, those legs lose all their tags.",
 		11: "Fit the selected sketch’s artwork to matching legs in the sketch being edited.\nCheck both Cen-Subsets switches first. Repeating can duplicate artwork.",
 		12: "Edit the detail sketch and single-click the master.\nSelect detail legs where the master survey continues beyond the detail.",
-		13: "Show proposed station-to-wall ties in pink across this sketch.\nNo paths change. Moving the view clears the preview.",
-		14: "Recalculate ties for the whole sketch and split walls where needed.\nPreview first. One Undo removes the entire batch.",
+		14: "Connect stations to walls and link boulders with non-crossing invisible lines.\nSplits paths where needed. One Undo reverses the batch.",
 	}
 	var popup := get_popup()
 	for id in tips:

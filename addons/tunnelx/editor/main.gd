@@ -924,8 +924,6 @@ func _remap_annotations() -> void:
 
 func _settled(ids: PackedInt64Array, removed: PackedInt64Array, _faces: PackedInt64Array, _origin: bool) -> void:
 	_detail_preview(false)
-	if %Downsketch._wall_preview:
-		%Downsketch._clear()
 	var shifted := false
 	for id in ids:
 		var path: Sketch.OnePath = document._paths_by_id.get(id)
