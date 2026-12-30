@@ -4,12 +4,13 @@ extends SceneTree
 func _initialize() -> void:
 	call_deferred("_run")
 
-func _right_click(plan: Control, point: Vector2) -> void:
+func _right_click(plan: Control, point: Vector2, shift := true) -> void:
 	for pressed in [true, false]:
 		var event := InputEventMouseButton.new()
 		event.position = plan.global_position + point
 		event.button_index = MOUSE_BUTTON_RIGHT
 		event.pressed = pressed
+		event.shift_pressed = shift
 		root.push_input(event, true)
 	await process_frame
 	await process_frame
@@ -33,7 +34,7 @@ func _run() -> void:
 			await editor._select_image(frame)
 			assert(panel._loaded)
 	assert(frames.size() == 3)
-	var point := Vector2(2828.675, 62.3702)
+	var point := Vector2(2817.312, -17.17526)
 	editor.camera.focus = Vector3(point.x, 0, point.y) * 0.1
 	editor.camera.size = 85
 	editor.camera._update_pose()
@@ -44,6 +45,16 @@ func _run() -> void:
 	assert(not material.get_shader_parameter("selected_sheet"))
 	tabs.current_tab = panel.get_index()
 	await process_frame
+	# Two points in the same three sheets, on opposite sides of the passage wall.
+	var inside = editor.camera.unproject_position(Vector3(280.5948, 0, -1.717526))
+	await _right_click(plan, inside)
+	assert(editor._selected_area >= 0 and editor._selected.is_empty())
+	tabs.current_tab = panel.get_index()
+	await process_frame
+	await _right_click(plan, pixel, false)
+	for frame in frames:
+		assert(frame._index not in editor._selected)
+	editor._clear_selection()
 	for index in [2, 0, 1, 2]:
 		await _right_click(plan, pixel)
 		var frame = frames[index]

@@ -159,7 +159,7 @@ func _ready() -> void:
 	var hints: String = $Footer/Hints.text
 	%Panels.tab_changed.connect(func(tab):
 		if tab == %img.get_index():
-			$Footer/Hints.text = "Right-click inside a scan to select it or cycle overlaps      Esc  clear    "
+			$Footer/Hints.text = "Right  path      Shift-right  area or scan outside areas      Esc  clear    "
 			_list_images()
 		else:
 			$Footer/Hints.text = hints)
@@ -1542,11 +1542,27 @@ func _node_info() -> void:
 
 func _pick_area(pixel: Vector2) -> void:
 	var previous := _selected_area
+	var last_path := _last_path
 	_clear_selection()
-	if not _areas or not world.get_node("AreaFill").visible:
-		%Status.text = "No enclosed areas." if not _areas else "Enable Display → Areas first."
-		return
 	var point := _point(pixel)
+	var areas_visible: bool = not _areas.is_empty() and world.get_node("AreaFill").visible
+	var hits := _area_hits(point) if areas_visible else []
+	if hits:
+		_selected_area = hits[(hits.find(previous) + 1) % hits.size()]
+		if %Panels.current_tab == %img.get_index():
+			%Panels.current_tab = 2
+		_publish_selection()
+		return
+	if %Panels.current_tab == %img.get_index():
+		_last_path = %img._pick_scan(point, last_path)
+		if _last_path >= 0:
+			_selected.append(_last_path)
+			_publish_selection()
+			return
+	if not areas_visible:
+		%Status.text = "No enclosed areas." if not _areas else "Enable Display → Areas first."
+
+func _area_hits(point: Vector2) -> Array[int]:
 	var hits: Array[int] = []
 	for i in _areas.size():
 		var face: Sketch.OneArea = _areas[i]
@@ -1556,23 +1572,16 @@ func _pick_area(pixel: Vector2) -> void:
 		var outline := face._plan_points if face._plan_tolerance == world._tolerance else Areas._outline(document.paths, face.boundary, world._tolerance)
 		if Geometry2D.is_point_in_polygon(point, outline):
 			hits.append(i)
-	if hits:
-		_selected_area = hits[(hits.find(previous) + 1) % hits.size()]
-		if %Panels.current_tab == 1:
-			%Panels.current_tab = 2
-		_publish_selection()
+	return hits
 
 func _pick_path(pixel: Vector2, toggle: bool) -> void:
 	_selected_area = -1
 	_reset_groups()
 	_cancel_split()
 	var point := _point(pixel)
-	var next: int = %img._pick_scan(point, _last_path) if not toggle and %Panels.current_tab == %img.get_index() else -1
-	if next < 0:
-		var candidates := _path_hits(point)
-		var previous := _last_toggle if toggle else _last_path
-		if candidates:
-			next = candidates[(candidates.find(previous) + 1) % candidates.size()]
+	var candidates := _path_hits(point)
+	var previous := _last_toggle if toggle else _last_path
+	var next := -1 if candidates.is_empty() else candidates[(candidates.find(previous) + 1) % candidates.size()]
 	%PlanNodes._reset()
 	if toggle:
 		_last_toggle = next
