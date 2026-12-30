@@ -101,6 +101,17 @@ func _run() -> void:
 		assert(pixels.get_pixelv(centre + Vector2i(0, y)).is_equal_approx(Color.MAGENTA))
 	for y in [-110, 86]:
 		assert(pixels.get_pixelv(centre + Vector2i(0, y)).is_equal_approx(Color.WHITE))
+	# Toggle the repeated pitch marks without rebuilding the path mesh.
+	ink.set_shader_parameter("pitch_whiskers", true)
+	await RenderingServer.frame_post_draw
+	var whiskers := root.get_texture().get_image()
+	for x in range(-310, 320, 20):
+		assert(whiskers.get_pixelv(centre + Vector2i(x, -64)).is_equal_approx(Color.MAGENTA))
+		assert(whiskers.get_pixelv(centre + Vector2i(x, -96)).is_equal_approx(Color.WHITE))
+		assert(whiskers.get_pixelv(centre + Vector2i(x, 42)) == pixels.get_pixelv(centre + Vector2i(x, 42)))
+	ink.set_shader_parameter("pitch_whiskers", false)
+	await RenderingServer.frame_post_draw
+	assert(root.get_texture().get_image().get_data() == pixels.get_data())
 	preview._cursor = pitch.points[-1]
 	preview._render(pitch.points.slice(0, 2), pitch.style)
 	sketch.paths[0] = sketch._new_path()

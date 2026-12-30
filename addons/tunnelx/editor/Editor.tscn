@@ -184,7 +184,7 @@ popup/item_2/checkable = 1
 unique_name_in_owner = true
 layout_mode = 2
 text = "Display"
-item_count = 15
+item_count = 16
 popup/item_0/text = "Centreline"
 popup/item_0/checked = true
 popup/item_0/checkable = 1
@@ -235,6 +235,9 @@ popup/item_13/id = 13
 popup/item_13/checkable = 1
 popup/item_14/text = "Share display"
 popup/item_14/id = 14
+popup/item_15/text = "Pitch whiskers"
+popup/item_15/id = 15
+popup/item_15/checkable = 1
 
 [node name="Action" type="MenuButton" parent="Menus" unique_id=864053838]
 unique_name_in_owner = true
@@ -361,28 +364,6 @@ access = 2
 [node name="Report" type="AcceptDialog" parent="Menus/Import"]
 title = "Import Centreline"
 dialog_autowrap = true
-
-[node name="Colour" type="MenuButton" parent="Menus" unique_id=1478399731]
-unique_name_in_owner = true
-layout_mode = 2
-text = "Colour"
-item_count = 5
-popup/item_0/text = "Default"
-popup/item_0/id = 0
-popup/item_0/checkable = 2
-popup/item_0/checked = true
-popup/item_1/text = "Height"
-popup/item_1/id = 1
-popup/item_1/checkable = 2
-popup/item_2/text = "Proximity"
-popup/item_2/id = 3
-popup/item_2/checkable = 2
-popup/item_3/text = "CNode Weights"
-popup/item_3/id = 4
-popup/item_3/checkable = 2
-popup/item_4/text = "By Subset"
-popup/item_4/id = 2
-popup/item_4/checkable = 2
 
 [node name="Elevation" type="MenuButton" parent="Menus" unique_id=165478620]
 unique_name_in_owner = true
@@ -888,17 +869,17 @@ metadata/_tab_index = 0
 layout_mode = 2
 columns = 2
 
-[node name="SubsetReflect" type="Button" parent="Workspace/SidePanel/SidebarTabs/Panels/subs/Commands"]
-unique_name_in_owner = true
-layout_mode = 2
-size_flags_horizontal = 3
-text = "Reflect"
-
 [node name="AddSubset" type="Button" parent="Workspace/SidePanel/SidebarTabs/Panels/subs/Commands"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 text = "Add to Subset"
+
+[node name="RemoveSubset" type="Button" parent="Workspace/SidePanel/SidebarTabs/Panels/subs/Commands"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Remove from Subset"
 
 [node name="ClearSubset" type="Button" parent="Workspace/SidePanel/SidebarTabs/Panels/subs/Commands"]
 unique_name_in_owner = true
@@ -906,11 +887,21 @@ layout_mode = 2
 size_flags_horizontal = 3
 text = "Clear subset selection"
 
-[node name="RemoveSubset" type="Button" parent="Workspace/SidePanel/SidebarTabs/Panels/subs/Commands"]
+[node name="Colour" type="OptionButton" parent="Workspace/SidePanel/SidebarTabs/Panels/subs/Commands" unique_id=1478399731]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
-text = "Remove from Subset"
+tooltip_text = "Plan area colours. SubsetCut random shows all regions while you assign subsets. Choose Height again to rescale to the current view."
+allow_reselect = true
+fit_to_longest_item = false
+item_count = 3
+selected = 0
+popup/item_0/text = "By Subset"
+popup/item_0/id = 2
+popup/item_1/text = "Height"
+popup/item_1/id = 1
+popup/item_2/text = "SubsetCut random"
+popup/item_2/id = 3
 
 [node name="Heading" type="Label" parent="Workspace/SidePanel/SidebarTabs/Panels/subs/Commands"]
 unique_name_in_owner = true

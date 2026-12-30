@@ -145,10 +145,13 @@ class Batch:
 					_segment(pos, tip, right, Vector2(0, tick_length * 0.1), colour,
 							PackedFloat32Array([attributes[0], 0, 0, path_id]))
 					tick += interval
-			elif boundary and i == tick_end:
-				# The opaque stroke shader uses alpha only as the first-segment
-				# marker for Java's active path direction tick.
-				colour.a = 0
+			elif boundary:
+				# Opaque plan ink. Alpha below half marks the direction tick.
+				# The two middle values additionally identify pitch segments.
+				if key == "pitchbound":
+					colour.a = 0.25 if i == tick_end else 0.75
+				elif i == tick_end:
+					colour.a = 0
 			_segment(previous, next, along, span, colour, attributes)
 			previous = next
 

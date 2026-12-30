@@ -4,6 +4,7 @@ render_mode unshaded, cull_disabled;
 uniform vec2 z_band = vec2(1.0, -1.0);
 uniform float width_m = 0.0625;
 uniform bool not_dotted = false;
+uniform bool pitch_whiskers = false;
 uniform int selected_path = -1;
 // Additional selected paths use one texel each, without a fixed selection limit.
 uniform sampler2D selection_mask : hint_default_black, filter_nearest, repeat_disable;
@@ -13,6 +14,7 @@ varying flat vec4 stroke;
 varying flat float start_px;
 varying flat vec3 ink;
 varying flat float tick_px;
+varying flat float whisker_px;
 
 void vertex() {
 	mat4 transform = PROJECTION_MATRIX * MODELVIEW_MATRIX;
@@ -44,6 +46,11 @@ void vertex() {
 	float width_px = width_m * abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y * 0.5;
 	// Keep subpixel paths legible in the overview.
 	float radius = max(CUSTOM0.x * width_px * 0.5, active_path ? 1.0 : 0.5);
+	// The cut preview marks cuts and their parallel alternatives with 0.32.
+	bool cut = !shadow && mark.r > 0.30 && mark.r < 0.35;
+	if (cut) {
+		radius = max(2.25, radius * 1.5);
+	}
 	float span = UV2.y * scale;
 	start_px = UV2.x * scale;
 
@@ -66,23 +73,34 @@ void vertex() {
 			keep_tick = hi == 1.0;
 		}
 	}
-	stroke = vec4(radius, span, not_dotted ? vec2(0.0) : CUSTOM0.yz * width_px);
+	stroke = vec4(radius, span, (not_dotted || cut) ? vec2(0.0) : CUSTOM0.yz * width_px);
 	float side = float(VERTEX_ID % 2) * 2.0 - 1.0;
 	vec2 padding = vec2(end * 2.0 - 1.0, side) * (radius + 0.5);
 	// OnePath.paintPitchBoundDash marks the end of the first segment.
 	// Project the sketch's right normal to account for viewport Y inversion.
 	tick_px = 0.0;
-	if (keep_tick && active_path && COLOR.a < 0.5 && span > 0.0) {
+	whisker_px = 0.0;
+	bool tick = keep_tick && active_path && COLOR.a < 0.5;
+	// Match the default detail spacing (25 cm). Drop subpixel combs in overview.
+	bool pitch = pitch_whiskers && CUSTOM1.y == 0.0 && COLOR.a > 0.1 && COLOR.a < 0.9 && scale * 0.25 >= 4.0 * radius;
+	if ((tick || pitch) && span > 0.0) {
 		vec2 right = (transform * vec4(-UV.y, 0.0, UV.x, 0.0)).xy * VIEWPORT_SIZE;
-		tick_px = sign(dot(normal, right)) * 8.0 * width_px;
-		if (side * tick_px > 0.0) {
-			padding.y += tick_px;
+		float direction = sign(dot(normal, right));
+		if (tick) {
+			tick_px = direction * 8.0 * width_px;
+		}
+		if (pitch) {
+			whisker_px = direction * 0.25 * scale;
+			stroke.zw = vec2(0.0);
+		}
+		if (side * direction > 0.0) {
+			padding.y += direction * max(abs(tick_px), abs(whisker_px));
 		}
 	}
 	local_px = vec2(end * span, 0.0) + padding;
 	clip.xy += (tangent * padding.x + normal * padding.y) * 2.0 * clip.w / VIEWPORT_SIZE;
-	if (active_path) {
-		clip.z = clip.w * 0.99999;
+	if (active_path || cut) {
+		clip.z = clip.w * (active_path ? 0.99999 : 0.99998);
 	}
 	POSITION = clip;
 	// The red channel reserves 1 for selection, 1/4 for a colour
@@ -103,6 +121,16 @@ void fragment() {
 		outside += max(abs(phase) - half_dash, 0.0);
 	}
 	float distance_px = length(vec2(outside, local_px.y));
+	if (whisker_px != 0.0) {
+		// Continue the pattern across spline samples. Only the segment
+		// containing the foot of a whisker draws it.
+		float gap = abs(whisker_px);
+		float foot = (floor((start_px + x) / gap) + 0.5) * gap - start_px;
+		if (foot >= 0.0 && foot < stroke.y) {
+			float y = clamp(local_px.y, min(0.0, whisker_px), max(0.0, whisker_px));
+			distance_px = min(distance_px, length(local_px - vec2(foot, y)));
+		}
+	}
 	if (tick_px != 0.0) {
 		float y = clamp(local_px.y, min(0.0, tick_px), max(0.0, tick_px));
 		distance_px = min(distance_px, length(local_px - vec2(stroke.y, y)));

@@ -91,7 +91,7 @@ func _run() -> void:
 	scene.get_node("%DetailRender").pressed.emit()
 	assert(scene.world._detail)
 	assert(scene._mask.get_pixel(index % 256, index >> 8).r == 0)
-	scene._set_area_colour(0)
+	scene._set_area_colour(2)
 	assert(scene._mask.get_pixel(index % 256, index >> 8).r == 0)
 	assert(not scene.world._detail)
 	scene._save_copy(target)
@@ -121,7 +121,7 @@ func _run() -> void:
 	assert(styles._lookup(path, "lines", "wall").strokewidth != weight.strokewidth)
 	scene._selected.assign([index])
 	scene._publish_selection()
-	for mode in [1, 3, 4, 2, 0]:
+	for mode in [1, 2]:
 		scene._set_area_colour(mode)
 		assert(scene._area_colour == mode)
 	assert(Writer._encode(doc) == saved)
@@ -180,7 +180,7 @@ func _run() -> void:
 		scene._set_area_colour(1)
 		assert(scene._colours._high < previous)
 		assert(scene._colours._high > scene._colours._low)
-		scene._set_area_colour(0)
+		scene._set_area_colour(2)
 		await _click(panel._tree, panel._items.red)
 		scene._fit()
 		# Pick inside a triangle from a passage excluded by the active filter.

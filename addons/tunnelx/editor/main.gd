@@ -13,7 +13,7 @@ const Draft = preload("../editing/path_draft.gd")
 const STYLES := ["centreline", "wall", "estwall", "pitchbound", "ceilingbound", "detail", "invisible", "connective", "filled"]
 var _areas := []
 var _selected_area := -1
-var _area_colour := 0
+var _area_colour := 2
 var _colours := preload("plan_colours.gd").new()
 var _detail_view := Rect2()
 var _editor_meshes := {}
@@ -143,7 +143,6 @@ func _ready() -> void:
 		%subs._jump(i)
 		_subset_selection())
 	%SubsetStyle.item_selected.connect(_change_subset_style)
-	%SubsetReflect.pressed.connect(_reflect)
 	%AddSubset.pressed.connect(_change_membership.bind(true))
 	%RemoveSubset.pressed.connect(_change_membership.bind(false))
 	%ClearSubset.pressed.connect(_clear_subset_selection)
@@ -167,7 +166,7 @@ func _ready() -> void:
 	%SelectImage.pressed.connect(_frame_transfer.bind(true))
 	%AreaPanel.get_node("FrameCommands/Max").pressed.connect(_centre_image.bind(true))
 	%AreaPanel.get_node("FrameCommands/Centr").pressed.connect(_centre_image.bind(false))
-	%Colour.get_popup().id_pressed.connect(_set_area_colour)
+	%Colour.item_selected.connect(func(index): _set_area_colour(%Colour.get_item_id(index)))
 	%DetailRender.pressed.connect(_detail_preview.bind(true))
 	_prepare_height_ramp()
 	%DrawingPreview.material_override = world.get_node("Paths").material_override
@@ -262,6 +261,10 @@ func _ready() -> void:
 			$Collaboration._share_display()
 			return
 		_detail_preview(false)
+		if id == 15:
+			_display.toggle_item_checked(id)
+			world.get_node("Paths").material_override.set_shader_parameter("pitch_whiskers", _display.is_item_checked(id))
+			return
 		if id == 13:
 			%Panels.current_tab = %Z.get_index()
 			%Z._toggle(not %Z._enabled)
@@ -613,7 +616,7 @@ func _keep_input(state: Dictionary) -> void:
 func _edit_controls(enabled: bool) -> void:
 	$Workspace/SidePanel/SketchLineStyle.visible = enabled and not %TabsOnly.button_pressed
 	%TabsOnly.visible = enabled
-	for menu in [%Action, %Import, %Subset, %Colour]:
+	for menu in [%Action, %Import, %Subset]:
 		menu.disabled = not enabled
 	for index in [3, 4, 5, 6, 7, 8, 9, 11, 12, 13]:
 		_display.set_item_disabled(index, not enabled)
@@ -804,13 +807,12 @@ func _restore_subsets(state: Dictionary) -> void:
 
 func _restore_layout(state: Dictionary, budget = null) -> void:
 	_areas = document._areas
-	_area_colour = state.get("colour", 0)
+	_area_colour = state.get("colour", 2)
 	_colours = state.colours if state.has("colours") else preload("plan_colours.gd").new()
 	_end_stripes()
 	world._layers.clear()
-	_fill.set_shader_parameter("colour_mode", 1 if _area_colour >= 3 else _area_colour)
-	for i in %Colour.get_popup().item_count:
-		%Colour.get_popup().set_item_checked(i, %Colour.get_popup().get_item_id(i) == _area_colour)
+	_fill.set_shader_parameter("colour_mode", _area_colour)
+	%Colour.select(%Colour.get_item_index(_area_colour))
 	await world._open_plan(document, budget)
 	if budget and (budget._dirty or budget._cancelled):
 		return
@@ -860,6 +862,8 @@ func _restore_layout(state: Dictionary, budget = null) -> void:
 	if budget and (budget._dirty or budget._cancelled):
 		return
 	_show_areas(state.get("fills", true))
+	if _colours._cuts:
+		_publish_selection()
 	if state.get("layout"):
 		var symbols := %PlanSymbols
 		symbols._items = state.layout.items
@@ -1028,6 +1032,8 @@ func _detail_preview(enabled: bool) -> void:
 		world._layers.clear()
 		%Plan.render_target_update_mode = SubViewport.UPDATE_ALWAYS if is_visible_in_tree() else SubViewport.UPDATE_DISABLED
 	world._detail = enabled
+	if %subs._cut_preview():
+		_refresh_fills()
 	var ink: ShaderMaterial = world.get_node("Paths").material_override
 	ink.set_shader_parameter("not_dotted", not enabled and _display.is_item_checked(4))
 	ink.set_shader_parameter("width_m", 0.0625 if enabled else %PlanNodes._width * 0.1)
@@ -1147,24 +1153,20 @@ func _prepare_height_ramp() -> void:
 
 func _set_area_colour(mode: int) -> void:
 	_detail_preview(false)
+	var was_random := _colours._cuts != null
+	_area_colour = mode
+	%Colour.select(%Colour.get_item_index(mode))
 	if mode == 1 and document:
 		_colours._height_range(document, _image_view(), func(path): return _visible_path(path) and %subs._matches(path))
-	elif mode >= 3:
-		var origin: int = %PlanNodes._active
-		if origin < 0 and _selected:
-			origin = document.paths[_selected.back()].start
-		if origin < 0:
-			%Status.text = "Select a path or node to measure from."
-			return
-		_colours._proximity(document, origin, mode == 4)
-	_area_colour = mode
-	var menu: PopupMenu = %Colour.get_popup()
-	for i in menu.item_count:
-		menu.set_item_checked(i, menu.get_item_id(i) == mode)
-	_fill.set_shader_parameter("colour_mode", 1 if mode >= 3 else mode)
+	_fill.set_shader_parameter("colour_mode", mode)
+	if %subs._cut_preview():
+		_show_areas(true)
+	if was_random != %subs._cut_preview():
+		_collect_visible_nodes()
 	_recolour()
 	_refresh_fills()
 	_publish_selection()
+	_edit_status()
 
 func _process(_delta: float) -> void:
 	# Includes viewport resizing and camera changes outside mouse input.
@@ -1210,6 +1212,10 @@ func _recolour() -> void:
 		%PlanSymbols.queue_redraw()
 	_tints = null
 	%PlanLabels._outside.clear()
+	if %subs._cut_preview() and not world._detail:
+		if _colours._cuts and _colours._cuts._ink and _colours._cuts._ink.get_height() == _mask.get_height():
+			_tints = _colours._cuts._ink
+		return
 	if %subs._included.is_empty():
 		return
 	_tints = Image.create(256, _mask.get_height(), false, Image.FORMAT_RGBA8)
@@ -1239,11 +1245,20 @@ func _end_stripes() -> void:
 func _show_areas(enabled: bool) -> void:
 	_display.set_item_checked(5, enabled)
 	world.get_node("AreaFill").visible = enabled
-	%AreaKey.visible = enabled and _area_colour == 1 and not _areas.is_empty()
+	%AreaKey.visible = enabled and not _colours._cuts and _area_colour == 1 and not _areas.is_empty()
 	if not enabled and _selected_area >= 0:
 		_clear_selection()
 
 func _refresh_fills(new_only := false, budget = null) -> void:
+	var preview: bool = %subs._cut_preview() and not world._detail
+	if preview or _colours._cuts:
+		new_only = false
+		_fill.set_shader_parameter("colour_mode", 0 if preview else _area_colour)
+		if not preview:
+			_colours._cuts = null
+			_recolour()
+		elif not _colours._cuts:
+			_colours._cuts = _colours.Cuts.new()
 	for face in _areas:
 		if budget and Time.get_ticks_usec() >= budget._deadline:
 			if not await budget._next_frame():
@@ -1251,6 +1266,9 @@ func _refresh_fills(new_only := false, budget = null) -> void:
 		if new_only and face._colour != null:
 			continue
 		_colours._face(face, document.paths, _area_colour, %subs)
+	if preview:
+		_colours._cuts._paint(document, _areas, maxi(1, ceili(document.paths.size() / 256.0)))
+		_tints = _colours._cuts._ink
 	_end_stripes()
 	await world._areas_now(_areas, budget)
 	if budget and (budget._dirty or budget._cancelled):
@@ -1339,6 +1357,13 @@ func _toggle_spline(enabled: bool) -> void:
 		_commit_edit("Spline", view)
 
 func _publish_selection() -> void:
+	var cuts = _colours._cuts
+	if cuts and _selected and not world._detail:
+		var id := document.paths[_selected.back()]._path_id
+		if id != cuts._focus and cuts._open.has(id):
+			cuts._focus = id
+			_refresh_fills()
+			%Status.text = cuts._summary()
 	_sync_spline()
 	%Coordinates._last = Vector2.INF
 	%WriteText.disabled = _draft != null or _selected.size() != 1 \
@@ -1351,7 +1376,6 @@ func _publish_selection() -> void:
 	%Component.disabled = _selected.is_empty() or _draft != null
 	%Reflect.disabled = _draft != null or _selected.size() != 1 or not _groups.is_empty() \
 			or document.paths[_selected[0]].style == "centreline" or not _deletable(document.paths[_selected[0]])
-	%SubsetReflect.disabled = %Reflect.disabled
 	_membership_controls()
 	%Action.get_popup().set_item_disabled(4, %Reflect.disabled)
 	%Fuse.disabled = %Component.disabled
@@ -1714,6 +1738,9 @@ func _repair_geometry() -> void:
 	%Coordinates._last = Vector2.INF
 
 func _edit_status() -> void:
+	if _colours._cuts:
+		%Status.text = _colours._cuts._summary()
+		return
 	%Status.text = "%d paths   ·   %d nodes" % [document.paths.size(), document.positions.size()]
 
 func _refresh_history(view: Dictionary) -> void:
@@ -1776,7 +1803,7 @@ func _present_history(view: Dictionary) -> void:
 		_groups = view.cycle[0]
 		_group_index = view.cycle[1]
 		_guide = view.cycle[2]
-	if view:
+	if view or _colours._cuts:
 		_publish_selection()
 	_edit_status()
 
@@ -2376,6 +2403,9 @@ func _subset_selection() -> void:
 		return
 	var popup: PopupMenu = %Display.get_popup()
 	%subs._read_selection(popup.is_item_checked(8), popup.is_item_checked(9))
+	if _colours._cuts:
+		_publish_selection()
+		return
 	_recolour()
 	_collect_visible_nodes()
 	_refresh_fills()
@@ -2436,6 +2466,8 @@ func _change_membership(add: bool) -> void:
 		else:
 			tags.remove_at(tags.find(key))
 		after[path] = tags
+		if add and _colours._cuts and key == _colours.Cuts._TAG:
+			_colours._cuts._focus = path._path_id
 	if not after:
 		return
 	var view := _begin_edit()
@@ -2454,6 +2486,11 @@ func _apply_membership(changes: Dictionary) -> void:
 				rebuild = true
 	if rebuild:
 		%subs._build(document)
-	_clear_selection()
-	_subset_selection()
+	if _colours._cuts:
+		# Adding a cut changes connectivity, never the node visibility filter.
+		_refresh_fills()
+		_clear_selection()
+	else:
+		_clear_selection()
+		_subset_selection()
 	_edit_status()

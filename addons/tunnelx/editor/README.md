@@ -44,6 +44,8 @@ follows the scan’s station connections and stops at the paper edge, including
 bends that leave and return. **Trim** uses the saved outline. Thin Z limits
 which of the resulting legs are selected.
 
+In **subs**, choose **By Subset** (the default) for mapped colours, **Height** for the visible altitude range or **SubsetCut random** to see all connected regions and edges regardless of subset selection. Select `_SubsetCut_` and use **Add to Subset** on a boundary to block that crossing. A red-to-blue gradient traces a remaining route around the cut. Orange marks parallel crossings. Select a different incomplete cut (purple) to trace it. Clearing the selection leaves the colour mode unchanged. Only the path memberships are saved.
+
 In **Sketches**, click a row to choose its subset style and colours. Double-click
 to edit. **Automatic** uses the first non-image mapping frame in drawing order.
 **None** keeps the original subset names. An explicit frame selection follows

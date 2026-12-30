@@ -1,6 +1,8 @@
 extends VBoxContainer
 
+const Cuts = preload("subset_cuts.gd")
 const Sketch = preload("../document/sketch.gd")
+@onready var _colour: OptionButton = %Colour
 @onready var _tree: Tree = %Subsets
 @onready var _list: OptionButton = %Membership
 @onready var _style: OptionButton = %SubsetStyle
@@ -73,6 +75,7 @@ func _build(doc: Sketch) -> void:
 		_folders[key] = _item(root, key)
 	# This reserved name is an assignable subset, not a folder.
 	_item(root, "_CentrelineCut_")
+	_item(root, Cuts._TAG).set_tooltip_text(0, "Add a boundary path to cut between regions. Choose SubsetCut random to see the regions.")
 	var sections := {}
 	var refs := {}
 	for path in doc.paths:
@@ -85,7 +88,7 @@ func _build(doc: Sketch) -> void:
 	sorted = _names.keys()
 	sorted.sort()
 	for key in sorted:
-		if key in group or key == "_CentrelineCut_":
+		if key in group or key in ["_CentrelineCut_", Cuts._TAG]:
 			continue
 		var folder := "_Unattributed_"
 		if key.begins_with("__date__ "):
@@ -129,8 +132,11 @@ func _read_selection(transitive: bool, inverse: bool) -> void:
 			_collect(_folders._XSections_, true)
 		item = _tree.get_next_selected(item)
 
+func _cut_preview() -> bool:
+	return _colour.get_selected_id() == 3
+
 func _matches(path: Sketch.OnePath) -> bool:
-	if _included.is_empty():
+	if _included.is_empty() or _cut_preview():
 		return true
 	for tag in path._subsets:
 		if tag in _included:

@@ -1,11 +1,11 @@
 extends RefCounted
 
 const Sketch = preload("../document/sketch.gd")
-const Elevation = preload("../geometry/elevation.gd")
+const Cuts = preload("subset_cuts.gd")
 
 var _low := 0.0
 var _high := 0.0
-var _values := {}
+var _cuts: Cuts
 
 static func _in_view(points: PackedVector2Array, view: Rect2) -> bool:
 	if view.has_point(points[0]):
@@ -42,51 +42,9 @@ func _height_range(doc: Sketch, view: Rect2, visible: Callable) -> void:
 func _height(z: float) -> float:
 	return clampf(inverse_lerp(_low, _high, z), 0, 1) if _high > _low else 0.0
 
-# The proximity display includes zero-length dropdowns and penalises
-# Centreline traversal. Update Node Z deliberately excludes both.
-func _proximity(doc: Sketch, origin: int, weights: bool) -> void:
-	_values.clear()
-	var links := _links(doc)
-	var heap: Array[Array] = [[0.0, origin]]
-	var longest := 0.0
-	var nearest := INF
-	while heap:
-		var entry := Elevation._pop(heap)
-		var node: int = entry[1]
-		if node in _values:
-			continue
-		longest = entry[0]
-		_values[node] = longest
-		if doc.surveyed.has(node):
-			nearest = minf(nearest, longest)
-		for edge in links.get(node, []):
-			if not _values.has(edge[0]):
-				Elevation._push(heap, [longest + edge[1], edge[0]])
-	for node in _values:
-		var d: float = _values[node]
-		if weights:
-			_values[node] = 1.0 if d <= nearest else pow(nearest / d, 2)
-		else:
-			_values[node] = 1.0 - d / longest if longest else 1.0
-
-static func _links(doc: Sketch) -> Dictionary:
-	var links := {}
-	for p in doc.paths:
-		var distance := 0.0
-		if p.style != "connective" or p._area_signal != "dropdown":
-			for i in range(1, p.points.size()):
-				distance += p.points[i].distance_to(p.points[i - 1])
-			if p.style == "centreline":
-				distance *= 10
-		links.get_or_add(p.start, []).append([p.finish, distance])
-		links.get_or_add(p.finish, []).append([p.start, distance])
-	return links
-
 func _face(face: Sketch.OneArea, paths: Array, mode: int, panel) -> void:
 	var styles = panel._styles
 	var tags := PackedStringArray()
-	var total := 0.0
-	var count := 0
 	face._visible = true
 	for edge in face.walk:
 		if not panel._matches(paths[absi(edge) - 1]):
@@ -100,12 +58,11 @@ func _face(face: Sketch.OneArea, paths: Array, mode: int, panel) -> void:
 			for j in range(tags.size() - 1, -1, -1):
 				if tags[j] not in path._subsets:
 					tags.remove_at(j)
-		var node := path.start if face.boundary[i] > 0 else path.finish
-		if node in _values:
-			total += _values[node]
-			count += 1
 	face.subsets = tags
+	if _cuts:
+		face._fraction = 0.0
+		return
 	var key: String = styles._area_key(face, paths)
 	face._colour = styles._area_colour(key)
 	face._mask_colour = styles._area_colour(key, "mask")
-	face._fraction = _height(face.z) if mode == 1 else (total / count if count else 0.0)
+	face._fraction = _height(face.z) if mode == 1 else 0.0
