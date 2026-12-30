@@ -214,6 +214,8 @@ func _ready() -> void:
 			_browse()
 		elif id == 3:
 			%OpenSurvex.popup_centered_ratio(0.75)
+		elif id == 6:
+			%OpenTherion.popup_centered_ratio(0.75)
 		elif id == 1:
 			_request_file("")
 		elif id == 5:
@@ -309,6 +311,7 @@ func _ready() -> void:
 	%Plan.get_parent().gui_input.connect(_inspect)
 	dialog.file_selected.connect(_request_file)
 	%OpenSurvex.file_selected.connect(_request_file)
+	%OpenTherion.file_selected.connect(_request_file)
 	if $SketchLink.enabled:
 		$SketchLink._start_local()
 	else:
@@ -340,7 +343,7 @@ func _open_entry() -> void:
 	if entry.is_directory:
 		return
 	var ext: String = entry.name.get_extension().to_lower()
-	if ext == "xml" or (ext == "svx" and not _web(entry.path)):
+	if ext == "xml" or (ext in ["svx", "th", "th2"] and not _web(entry.path)):
 		_request_file(entry.path)
 	elif ext in ["png", "jpg", "jpeg", "webp", "bmp"]:
 		%files._preview(entry.path)
@@ -463,6 +466,10 @@ func _write_copy(filename: String) -> Error:
 	return OK
 
 func _load_file(filename: String) -> void:
+	if filename.get_extension().to_lower() in ["th", "th2"] and not _web(filename):
+		_open_generation += 1
+		%Import._open_project(filename)
+		return
 	if filename.get_extension().to_lower() == "svx":
 		%Import._open_survey(filename)
 		return
@@ -708,6 +715,9 @@ func _switch_sketch(row: TreeItem) -> void:
 		_areas = document._areas
 	else:
 		_open_layout(state)
+	if not returning and _source_file.get_extension().to_lower() in ["th", "th2"]:
+		camera.plan()
+		_fit()
 	if returning:
 		if _current_file:
 			_remember(_current_file)
@@ -914,6 +924,8 @@ func _remap_annotations() -> void:
 
 func _settled(ids: PackedInt64Array, removed: PackedInt64Array, _faces: PackedInt64Array, _origin: bool) -> void:
 	_detail_preview(false)
+	if %Downsketch._wall_preview:
+		%Downsketch._clear()
 	var shifted := false
 	for id in ids:
 		var path: Sketch.OnePath = document._paths_by_id.get(id)

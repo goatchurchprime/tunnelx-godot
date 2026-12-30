@@ -4,10 +4,23 @@ const Source = preload("../survex/source.gd")
 const Cavern = preload("../survex/cavern.gd")
 const Centreline = preload("../survex/centreline.gd")
 const Sketch = preload("../document/sketch.gd")
+var _project
+var _image_file := ""
+var _project_file := ""
 var _executable := "cavern"
 @onready var _editor = owner
 
 func _ready() -> void:
+	$ProjectImages.add_button("Choose drawings…",true,"images")
+	$ProjectImages.custom_action.connect(func(_action):
+		$ProjectImages.hide()
+		$References.popup_centered_ratio(0.75))
+	$ProjectImages.canceled.connect(_cancel_project)
+	$ProjectImages.confirmed.connect(_load_project.bind(""))
+	$Replacement.file_selected.connect(_project_image)
+	$References.dir_selected.connect(_load_project)
+	$Replacement.canceled.connect(_cancel_project)
+	$References.canceled.connect(_cancel_project)
 	get_popup().id_pressed.connect(_command)
 	$Open.file_selected.connect(_load_survey)
 	$Executable.file_selected.connect(_locate)
@@ -25,6 +38,9 @@ func _locate(filename: String) -> void:
 
 func _command(id: int) -> void:
 	match id:
+		13, 14:
+			if _available():
+				%Downsketch._connections(id == 14)
 		0: $Open.popup_centered_ratio(0.75)
 		1: _import_centreline()
 		2, 3, 4, 8, 9, 10: get_popup().toggle_item_checked(id)
@@ -145,3 +161,74 @@ func _process_survey(doc: Sketch, text: String, filename: String) -> void:
 	%Status.text = "%d new legs · %d already present · %d anonymous omitted · %s%s" % [
 		edit._added.size(), merge._duplicates, merge._anonymous, image._crs if image._crs else "local coordinates",
 		" · cavern warnings in log" if solver._warnings else ""]
+
+func _cancel_project() -> void:
+	_project = null
+	if not _editor.document:
+		_editor._new_sketch()
+
+func _open_project(filename: String) -> void:
+	_project_file = filename
+	_project = preload("../therion/project.gd").new()
+	_project._read(filename)
+	if _project._error or not _project._scraps:
+		var message: String = _project._error if _project._error else "No plan scraps in "+filename
+		_cancel_project()
+		_message(message)
+		return
+	if FileAccess.file_exists(_project._survey):
+		_project_image(_project._survey)
+	else:
+		$Replacement.title = "Choose a Survex centreline for " + filename.get_file()
+		if _project._survey:
+			$Replacement.title = "Missing %s — choose a Survex centreline" % _project._survey.get_file()
+		$Replacement.current_dir = filename.get_base_dir()
+		if _project._survey and DirAccess.dir_exists_absolute(_project._survey.get_base_dir()):
+			$Replacement.current_dir = _project._survey.get_base_dir()
+		$Replacement.popup_centered_ratio(0.75)
+
+func _project_image(filename: String) -> void:
+	_image_file = filename
+	$ProjectImages.dialog_text = "%d plan scraps and %s\nAdd registered backgrounds from existing TunnelX scrap drawings?" % [
+		_project._scraps.size(),filename.get_file()]
+	$ProjectImages.popup_centered()
+
+func _load_project(folder: String) -> void:
+	var project = _project
+	_project = null
+	if not project._build(_image_file):
+		_cancel_project()
+		_message(project._error)
+		return
+	var master := _register(project._master,_image_file.get_file().get_basename()+"-sketch.xml",true)
+	var count := 0
+	var images := 0
+	for drawing in project._scraps.values():
+		if not drawing._ready_plan:
+			continue
+		if folder and drawing._reference(folder):
+			images += 1
+		_register(drawing._doc,drawing._key.replace("/","-")+"-sketch.xml",false)
+		count += 1
+	%sketches._choose_master(master.get_metadata(0).source_node)
+	_editor._switch_sketch(master)
+	%Panels.current_tab = %sketches.get_index()
+	var report := "Opened %d scraps, %d image frames and %d master legs. Check Show to edit a scrap." % [
+		count,images,project._master.paths.size()]
+	if project._warnings:
+		_message(report+"\n"+"\n".join(project._warnings))
+	else:
+		%Status.text = report
+
+func _register(doc: Sketch, title: String, shown: bool) -> TreeItem:
+	preload("../geometry/elevation.gd").derive(doc)
+	preload("../geometry/areas.gd")._derive(doc)
+	var row: TreeItem = %sketches._add(doc,title)
+	var state: Dictionary = row.get_metadata(0)
+	state.source = _project_file
+	state.history = preload("../editing/lamport_peer.gd").new(doc)
+	state.history._unsaved[0] = true
+	row.set_text(0,"* "+title)
+	state.shown = shown
+	row.set_checked(2,shown)
+	return row

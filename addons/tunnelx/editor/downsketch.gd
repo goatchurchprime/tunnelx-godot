@@ -1,6 +1,7 @@
 extends Node2D
 
 const Downsketch = preload("../editing/downsketch.gd")
+var _wall_preview := false
 var _lines := PackedVector2Array()
 var _view := Rect2()
 
@@ -8,6 +9,7 @@ func _ready() -> void:
 	%sketches._list.item_selected.connect(_clear)
 
 func _clear() -> void:
+	_wall_preview = false
 	if not _lines.is_empty():
 		_lines.clear()
 		queue_redraw()
@@ -83,3 +85,20 @@ func _command(id: int) -> void:
 			owner._commit_topology("Import Down Sketch", edit)
 			%Status.text = "%d paths imported · %s · %.1f s" % [
 				edit._added.size(), matches, (Time.get_ticks_msec() - start) * 0.001]
+
+func _connections(apply: bool) -> void:
+	_clear()
+	var plan := preload("../editing/wall_connections.gd").new()
+	plan._plan(owner.document)
+	if apply and plan._hits:
+		owner._commit_topology("Connect centreline to walls",plan._edit(owner.document))
+	else:
+		_view = owner._image_view()
+		var pixels := get_viewport_rect().size / _view.size
+		_wall_preview = true
+		for hit in plan._hits:
+			_lines.append((owner.document.positions[hit.station]-_view.position)*pixels)
+			_lines.append((hit.point-_view.position)*pixels)
+		queue_redraw()
+	%Status.text = "%s %d connections · %d sides skipped" % ["Applied" if apply else "Previewing",
+		plan._hits.size(),plan._skipped]

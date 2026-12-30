@@ -142,3 +142,52 @@ explains the unsaved star. Undo once to return to the saved state, then
 again to undo the generation label edit. The next save replaces the
 receipt. Anyone viewing the live sketch can see it, and diagnostic copies
 of the live state can include it.
+
+## Opening a Therion plan project
+
+Use **File → Open th2…** to open one drawing (.th2) or a project (.th).
+A drawing opens just its own plan scraps. Choose the Survex v8 centreline
+when prompted. If nearby projects agree on the enclosing survey name,
+the reader uses it to disambiguate station names. Open the project to
+include neighbouring drawings and their joins.
+
+For a local project the importer follows relative
+`input` paths and uses the project's Survex v8 `.3d` import. If that file is
+missing, select a replacement. For CUCC's `gemse.th`, use `loser/1623.3d`
+in place of the missing `all.3d`. The historical `0728` survey in
+`colstest_1` is provisionally matched to `1623.107.coldest`. Check it before
+using the drawing.
+
+Choose **Open without images** or **Choose drawings…**. The latter reads
+existing TunnelX XML files named after the scraps, such as `diamond.xml`.
+Select the directory containing those files. Each first usable registered
+image is referenced by its resolved path. Keep the image files available.
+This step does not run Therion.
+
+The master opens first. In **Sketches**, check **Show** and double-click
+a scrap to edit it. Each drawing is independent and unsaved. Use **Save As**
+for drawings you want to keep or **Unload** to discard one. The source files
+stay untouched. No project file is required to reopen a saved XML drawing.
+
+The reader handles the plan subset used by Gemshöhle, including nested
+surveys, stations, linework, labels, point symbols and joins. It fits each
+scrap by translation, rotation and uniform scale. Intermediate stations on
+survey routes inherit interpolated offsets. The compiled centreline has
+coordinates for leg endpoints, so coincident station names share a node.
+Check import warnings for missing controls and skipped scraps. Extended
+elevations, Therion area fills, layout code and exact symbol styling are
+outside this importer. Curves become sampled paths. Snow and unrecognised
+point symbols become text. Use the TunnelX symbol library for symbol previews.
+
+**Therion-neighbours** contains editable arrows. “To?” means the exit was
+inferred or needs checking. A join with multiple contacts gets one indication
+in each direction. No cross-sketch geometry is joined automatically.
+
+On any plan, use **Import → Preview Centreline Connections** to inspect
+the proposed ties in pink. **Import → Apply Centreline Connections** computes
+the proposals for the current geometry and commits them as one undo step.
+The search reaches eight metres on either side of simple survey stations.
+At an open end it also tries directions up to 30 degrees from the normal.
+It skips branches, existing ties and obstructed directions. A wall endpoint
+within ten centimetres is reused, otherwise the wall is split. Review
+crossing levels and remaining gaps before using **Import Down Sketch**.
