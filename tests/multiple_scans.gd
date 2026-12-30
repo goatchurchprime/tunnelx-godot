@@ -149,8 +149,17 @@ func _run() -> void:
 	var start: Vector3 = pages.get_child(1).position
 	var other: Transform3D = pages.get_child(0).transform
 	editor._select_style(5)
+	var ink = panel._page.material_override
 	editor._draw_click(Vector2.ZERO, -1, false, false)
+	assert(ink.get_shader_parameter("selected_sheet"))
 	editor._draw_click(Vector2(20, -10), -1, true, false)
+	assert(ink.get_shader_parameter("selected_sheet"))
+	assert(not panel._others[0].material_override.get_shader_parameter("selected_sheet"))
+	assert("plan2.JPG" in editor.get_node("%ShiftGround").tooltip_text)
+	editor.get_node("%Panels").current_tab = 0
+	assert(not ink.get_shader_parameter("selected_sheet"))
+	editor.get_node("%Panels").current_tab = 1
+	assert(ink.get_shader_parameter("selected_sheet"))
 	editor.get_node("%ShiftGround").pressed.emit()
 	await process_frame
 	await process_frame

@@ -162,7 +162,8 @@ func _ready() -> void:
 			$Footer/Hints.text = "Right  path      Shift-right  area or scan outside areas      Esc  clear    "
 			_list_images()
 		else:
-			$Footer/Hints.text = hints)
+			$Footer/Hints.text = hints
+		%img._highlight())
 	%ShowBackground.toggled.connect(func(enabled):
 		_detail_preview(false)
 		_display.set_item_checked(7, enabled)
@@ -2381,7 +2382,6 @@ func _list_images() -> void:
 		%img._list()
 
 func _image_commands() -> void:
-	%img._highlight()
 	%img._crop_controls()
 	var path := document.paths[_selected[0]] if _selected.size() == 1 and not _draft else null
 	var frame: bool = path != null and %img._frames.has(path)
@@ -2390,6 +2390,7 @@ func _image_commands() -> void:
 		%AreaPanel.get_node("FrameCommands/" + button).disabled = not frame
 	%ShiftGround.disabled = not %img._loaded or not path or path == %img._active \
 			or path.style == "centreline" or not _deletable(path) or path.points.size() not in [2, 3]
+	%img._highlight()
 	%AddImage.disabled = _draft != null or not _selected.is_empty()
 	%Action.get_popup().set_item_disabled(7, %ShiftGround.disabled)
 	%Action.get_popup().set_item_disabled(8, %AddImage.disabled)

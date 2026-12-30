@@ -19,6 +19,7 @@ var _frames := {}
 @onready var _images: Tree = %Images
 var _state := {}
 var _requests := {}
+var _failures := {}
 var _rows := {}
 var _others: Array[MeshInstance3D] = []
 var _cuts := {}
@@ -41,6 +42,8 @@ func _ready() -> void:
 	for edge in ["Left", "Right", "Top", "Bottom"]:
 		$Crop/Edge.add_item(edge)
 	$SelectLegs.pressed.connect(_select_legs)
+	$Lookup/FindScans.pressed.connect(_find_scans)
+	$Lookup/HideHalfLeft.pressed.connect(_hide_half_left)
 	$Crop/Trim.toggled.connect(_trim)
 	$Crop/In.pressed.connect(_reshape.bind(false, true))
 	$Crop/Out.pressed.connect(_reshape.bind(false, false))
@@ -58,8 +61,21 @@ func _ready() -> void:
 
 func _crop_controls() -> void:
 	$SelectLegs.disabled = owner._draft != null or _frames.is_empty()
+	$Lookup/FindScans.disabled = $SelectLegs.disabled or not owner._selected.any(
+			func(i): return i < owner.document.paths.size() and owner.document.paths[i].style == "centreline")
 	var closed := _loaded and _active != null and _active.start == _active.finish
 	var enabled: bool = closed and owner._draft == null
+	$Lookup/HideHalfLeft.disabled = true
+	if enabled and owner._selected.size() == 1 and owner._selected[0] < owner.document.paths.size():
+		var guide: Sketch.OnePath = owner.document.paths[owner._selected[0]]
+		# Picking a scan sets the next stroke's type to Frame. Its untouched
+		# template contains no registration and is safe to use as a guide.
+		var blank_frame: bool = guide._area_signal == "frame" and guide._frame_xml == %AreaPanel.DEFAULT_FRAME
+		# The station link itself must never be consumed as a guide.
+		$Lookup/HideHalfLeft.disabled = _active.start in [guide.start, guide.finish] \
+				or guide.style == "centreline" or guide.points.size() not in [2, 3] or not owner._deletable(guide) \
+				or (guide._area_signal != "" and not blank_frame) \
+				or guide._label.get("style", "") != "" or not guide._symbols.is_empty()
 	$Crop/Trim.disabled = not closed
 	$Crop/Trim.set_pressed_no_signal(closed and _state.get("trimmed", {}).has(_active._path_id))
 	$Crop/Reset.disabled = not enabled
@@ -81,6 +97,9 @@ func _reshape(reset: bool, inward: bool) -> void:
 	if not _loaded or owner._draft or _active.start != _active.finish:
 		return
 	var scan: Scan = _frames[_active]
+	if not Scan._simple_attachment(owner.document, _active):
+		%Status.text = "Trim needs a free frame or one two-point Connective to its station."
+		return
 	var points := scan._corners() if reset else scan._move_edge(_active, $Crop/Edge.selected, inward)
 	if points.is_empty() or points == _active.points:
 		return
@@ -111,9 +130,110 @@ func _pick_scan(point: Vector2, previous: int) -> int:
 	hits.sort()
 	return hits[(hits.find(previous) + 1) % hits.size()]
 
+func _preview() -> void:
+	# This sheet sits behind all loaded scans, outside the shared scan list.
+	var preview := %ScanPreview
+	if preview.visible and not _active:
+		$Filename.text = ""
+	preview.hide()
+	if %Panels.current_tab != get_index() or not %ShowBackground.button_pressed or not %AreaPanel.visible \
+			or %SketchViewport/SketchWorld._detail or not %sketches._editing:
+		return
+	var frame: Sketch.OnePath = %AreaPanel._path
+	if not _frames.has(frame) or _state.get("scans", {}).has(frame._path_id):
+		return
+	var scan: Scan = _frames[frame]
+	if scan._pixels.x <= 0 or scan._pixels.y <= 0:
+		return
+	var cut := scan._trim_mesh(frame) if _state.get("trimmed", {}).has(frame._path_id) else null
+	preview.mesh = cut if cut else _sheet
+	preview.transform = scan._plane(0.0)
+	preview.show()
+	var message: String = "Loading…" if _requests.has(frame._path_id) else _failures.get(scan._name, "Not loaded")
+	$Filename.text = message + " · " + scan._name
+
 func _highlight() -> void:
-	var selected: bool = _loaded and _active != null and owner._selected.has(_active._index)
+	_preview()
+	# Drawing the guide replaces the path selection, not the target sheet.
+	var guiding: bool = %Panels.current_tab == get_index() and (owner._draft != null or not %ShiftGround.disabled)
+	var selected: bool = _loaded and _active != null and (guiding or owner._selected.has(_active._index))
 	_page.material_override.set_shader_parameter("selected_sheet", selected)
+	%ShiftGround.tooltip_text = "Two points translate. Three points rotate and scale about the first."
+	if _loaded and _frames.has(_active):
+		%ShiftGround.tooltip_text += "\nTarget: " + _frames[_active]._name
+
+func _hide_half_left() -> void:
+	if $Lookup/HideHalfLeft.disabled or not _loaded or owner._selected.size() != 1:
+		return
+	var doc: Sketch = owner.document
+	var guide := doc.paths[owner._selected[0]]
+	if owner._unfinished_input():
+		%Status.text = "Guide has unapplied edits. Finish editing before trimming."
+		return
+	if not Scan._simple_attachment(doc, _active):
+		%Status.text = "Trim needs a free frame or one two-point Connective to its station."
+		return
+	var points := Scan._hide_left(_active.points, guide.points)
+	if points.is_empty():
+		%Status.text = "Cut must change the outline and leave one connected polygon. Guide kept."
+		return
+	var scan: Scan = _frames[_active]
+	var edit := scan._outline_edit(doc, _active, points)
+	edit._consume(guide._index)
+	edit._result.append(_active._index - int(guide._index < _active._index))
+	for node in [guide.start, guide.finish]:
+		if doc._nodes[node]._indices().all(func(i): return i == guide._index):
+			edit._node(node, null)
+	_state.get_or_add("trimmed", {})[_active._path_id] = true
+	owner._commit_topology("Hide Half Left", edit)
+	owner._list_images()
+
+func _find_scans() -> void:
+	if owner._draft or not %sketches._editing:
+		return
+	var doc: Sketch = owner.document
+	var wanted := {}
+	for index in owner._selected:
+		if doc.paths[index].style == "centreline":
+			wanted[index] = true
+	if not wanted:
+		return
+	var best: Sketch.OnePath
+	var best_count := 0
+	var shortest := INF
+	var matches := 0
+	for frame in _frames:
+		var anchors := Scan._anchors(doc, frame)
+		if not anchors:
+			continue
+		var scan: Scan = _frames[frame]
+		var trim: bool = _state.get("trimmed", {}).has(frame._path_id)
+		var coverage := scan._coverage(doc, frame, anchors, trim)
+		var count := 0
+		var distance := 0.0
+		for index in coverage.legs:
+			if wanted.has(index):
+				var leg := doc.paths[index]
+				count += 1
+				distance += minf(coverage.distance[leg.start], coverage.distance[leg.finish])
+		if count == 0:
+			continue
+		matches += 1
+		if count > best_count or (count == best_count and distance < shortest):
+			best = frame
+			best_count = count
+			shortest = distance
+	if not best:
+		%Status.text = "No connected scan covers the selected legs."
+		return
+	_select_frame(best)
+	%Status.text = "%d matching scans · best covers %d of %d legs" % [matches, best_count, wanted.size()]
+
+func _select_frame(path: Sketch.OnePath) -> void:
+	if owner._selected != [path._index]:
+		owner._clear_selection()
+		owner._selected.append(path._index)
+	owner._publish_selection()
 
 func _clicked(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
@@ -122,10 +242,7 @@ func _clicked(event: InputEvent) -> void:
 			var path: Sketch.OnePath = row.get_metadata(0)
 			if not _frames.has(path) or path._index < 0:
 				return
-			if owner._selected != [path._index]:
-				owner._clear_selection()
-				owner._selected.append(path._index)
-			owner._publish_selection()
+			_select_frame(path)
 
 # The selected record can be hidden. Only a shown scan can be the target
 # of Trim or Shift Ground. Never go through the loader just to inspect XML.
@@ -191,6 +308,8 @@ func _clear_pages() -> void:
 
 func _reset(directory: String) -> void:
 	_requests.clear()
+	_failures.clear()
+	%ScanPreview.hide()
 	_state = {}
 	_active = null
 	_directory = directory
@@ -436,6 +555,7 @@ func _display(path: Sketch.OnePath) -> bool:
 	var filename := "" if owner._web(_directory) else scan._resolve(_directory)
 	var url := ""
 	var error := "Image unavailable"
+	var missing := not filename
 	if not filename:
 		$Filename.text = "Loading " + scan._name.get_file() + "…"
 		owner._image_commands()
@@ -448,6 +568,7 @@ func _display(path: Sketch.OnePath) -> bool:
 				url = candidate
 				break
 			error = result.message
+			missing = result.error == ERR_FILE_NOT_FOUND
 			if result.error != ERR_FILE_NOT_FOUND:
 				break
 	_requests.erase(id)
@@ -461,20 +582,25 @@ func _display(path: Sketch.OnePath) -> bool:
 	var success: bool = reuse or _load_image(filename, url)
 	scans.erase(id)
 	if success:
+		_failures.erase(scan._name)
 		scans[id] = cached if reuse else {"name": scan._name, "file": filename, "texture": _texture}
 		# A slower download must not cover the last selected sheet.
 		if _active and current != _active and scans.has(_active._path_id):
 			var top = scans[_active._path_id]
 			scans.erase(_active._path_id)
 			scans[_active._path_id] = top
+	else:
+		_failures[scan._name] = "Not found" if not filename and missing else "Unavailable"
 	_refresh()
 	if not success and current == _active:
 		_active = null
 		owner._image_commands()
-		$Filename.text = error + "\n" + scan._name
+		if not %ScanPreview.visible:
+			$Filename.text = error + "\n" + scan._name
 	return success
 
 func _visibility() -> void:
+	_preview()
 	var enabled: bool = %ShowBackground.button_pressed
 	_state.scan_visible = enabled
 	var show_plan: bool = enabled and not %SketchViewport/SketchWorld._detail

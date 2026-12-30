@@ -287,6 +287,76 @@ func _position(doc: Sketch, edit: Topology, id: int, guide: int, shear: bool) ->
 		moved.points[i] = _point_at(old._uv(frame.points[i]))
 	_attach_outline(doc, edit, frame, moved, guide, shear)
 
+# In plan coordinates Y increases downwards, so a visual left turn has
+# negative cross product. Bound the infinite cut by a box beyond the paper.
+static func _left_part(polygon: PackedVector2Array, a: Vector2, b: Vector2) -> PackedVector2Array:
+	var result := PackedVector2Array()
+	var previous := polygon[-1]
+	var d := (b - a).cross(previous - a)
+	for point in polygon:
+		var e := (b - a).cross(point - a)
+		if (d < 0) != (e < 0):
+			result.append(previous.lerp(point, d / (d - e)))
+		if e < 0:
+			result.append(point)
+		previous = point
+		d = e
+	return result
+
+static func _hide_left(points: PackedVector2Array, guide: PackedVector2Array) -> PackedVector2Array:
+	if points.size() < 4 or points[0] != points[-1] or guide.size() not in [2, 3]:
+		return []
+	if guide.size() == 3 and is_zero_approx((guide[1] - guide[0]).cross(guide[2] - guide[1])):
+		return []
+	var outline := points.slice(0, -1)
+	var bounds := Rect2(points[0], Vector2.ZERO)
+	for point in outline:
+		bounds = bounds.expand(point)
+	var box := bounds.grow(1.0)
+	var mask := PackedVector2Array([box.position, Vector2(box.end.x, box.position.y),
+			box.end, Vector2(box.position.x, box.end.y)])
+	# For a bent guide remove only the sector left of BOTH directed lines.
+	for i in range(1, guide.size()):
+		if guide[i] == guide[i-1]:
+			return []
+		mask = _left_part(mask, guide[i-1], guide[i])
+		if mask.size() < 3:
+			return []
+	if Geometry2D.intersect_polygons(outline, mask).is_empty():
+		return []
+	var parts := Geometry2D.clip_polygons(outline, mask)
+	if parts.size() != 1 or Geometry2D.triangulate_polygon(parts[0]).is_empty():
+		return []
+	var cut := parts[0]
+	if Geometry2D.is_polygon_clockwise(cut) != Geometry2D.is_polygon_clockwise(outline):
+		cut.reverse()
+	# Clipping can reorder vertices. Keep the old join if possible, otherwise
+	# connect to the nearest surviving corner.
+	var first := 0
+	for i in cut.size():
+		if cut[i].distance_squared_to(points[0]) < cut[first].distance_squared_to(points[0]):
+			first = i
+	var result := cut.slice(first)
+	result.append_array(cut.slice(0, first))
+	if result[0].distance_to(points[0]) < 0.0001:
+		result[0] = points[0]
+	result.append(result[0])
+	return result
+
+static func _simple_attachment(doc: Sketch, frame: Sketch.OnePath) -> bool:
+	if doc.surveyed.has(frame.start):
+		return false
+	var joined := false
+	for index in doc._nodes[frame.start]._indices():
+		var link := doc.paths[index]
+		if link == frame:
+			continue
+		if joined or link.style != "connective" or link.points.size() != 2 or link.start == link.finish \
+				or link._symbols or link._label.get("style", "") or link._area_signal not in ["", "plan", "zsetrelative"]:
+			return false
+		joined = true
+	return true
+
 func _outline_edit(doc: Sketch, frame: Sketch.OnePath, points: PackedVector2Array) -> Topology:
 	var edit := Topology.new()
 	var moved := Topology._copy(doc, frame)

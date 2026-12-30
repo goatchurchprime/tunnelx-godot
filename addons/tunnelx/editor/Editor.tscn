@@ -63,6 +63,11 @@ allow_unpress = true
 resource_local_to_scene = true
 shader = ExtResource("12")
 
+[sub_resource type="ShaderMaterial" id="PreviewPaper"]
+shader = ExtResource("12")
+shader_parameter/preview_sheet = true
+shader_parameter/plan_depth = 0.0005
+
 [sub_resource type="ButtonGroup" id="Styles"]
 resource_local_to_scene = true
 
@@ -1049,6 +1054,23 @@ disabled = true
 tooltip_text = "Restore all four edges to the full sheet."
 text = "Reset outline"
 
+[node name="Lookup" type="HBoxContainer" parent="Workspace/SidePanel/SidebarTabs/Panels/img"]
+layout_mode = 2
+
+[node name="HideHalfLeft" type="Button" parent="Workspace/SidePanel/SidebarTabs/Panels/img/Lookup"]
+layout_mode = 2
+size_flags_horizontal = 3
+disabled = true
+text = "Hide Half Left"
+tooltip_text = "Remove the part left of the guide, or left of both segments of a three-point guide. Consumes the guide. Undo restores both."
+
+[node name="FindScans" type="Button" parent="Workspace/SidePanel/SidebarTabs/Panels/img/Lookup"]
+layout_mode = 2
+size_flags_horizontal = 3
+disabled = true
+text = "Find scans"
+tooltip_text = "Find the scan covering the most selected centreline legs, preferring shorter routes to the attached station."
+
 [node name="SelectLegs" type="Button" parent="Workspace/SidePanel/SidebarTabs/Panels/img"]
 layout_mode = 2
 text = "Select centreline legs"
@@ -1338,6 +1360,12 @@ mesh = SubResource("Page")
 [node name="DrawingPreview" type="MeshInstance3D" parent="Workspace/Drawing/Plan"]
 unique_name_in_owner = true
 script = ExtResource("5")
+
+[node name="ScanPreview" type="MeshInstance3D" parent="Workspace/Drawing/Plan"]
+unique_name_in_owner = true
+visible = false
+material_override = SubResource("PreviewPaper")
+mesh = SubResource("Page")
 
 [node name="PlanLabels" type="Node2D" parent="Workspace/Drawing/Plan"]
 unique_name_in_owner = true
