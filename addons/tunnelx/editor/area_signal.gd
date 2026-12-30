@@ -18,24 +18,18 @@ const DEFAULT_FRAME := """<sketchframe
 var _path: Sketch.OnePath
 var _id := -1
 var _copied := ""
-@onready var _type: OptionButton = %SignalType
 @onready var _text: TextEdit = %SignalText
 
 func _open(id: int, path: Sketch.OnePath) -> void:
 	_id = id
 	_path = path
-	var kind := path._area_signal
-	_type.select(-1)
-	for i in _type.item_count:
-		if _type.get_item_text(i) == kind or (kind == "" and i == 0):
-			_type.select(i)
-			break
-	_text.editable = kind in ["frame", "zsetrelative"]
-	_text.text = path._frame_xml if kind == "frame" else ""
-	if kind == "zsetrelative":
-		_text.text = str(path._z_relative)
-	$FrameCommands/Copy.disabled = kind != "frame"
-	$FrameCommands/Paste.disabled = kind != "frame" or _copied.is_empty()
+	var frame := path._area_signal == "frame"
+	$Relative.visible = not frame
+	%RelativeValue.text = str(path._z_relative)
+	$FrameCommands.visible = frame
+	_text.visible = frame
+	_text.text = path._frame_xml if frame else ""
+	$FrameCommands/Paste.disabled = _copied.is_empty()
 	show()
 
 # XMLParser alone accepts mismatched closing tags. Restrict edits to the

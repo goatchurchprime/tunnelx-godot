@@ -461,8 +461,8 @@ split_offset = 340
 [node name="SidePanel" type="VSplitContainer" parent="Workspace" unique_id=243697822]
 custom_minimum_size = Vector2(324, 0)
 layout_mode = 2
-split_offsets = PackedInt32Array(264)
-split_offset = 264
+split_offsets = PackedInt32Array(204)
+split_offset = 204
 
 [node name="SketchLineStyle" type="VBoxContainer" parent="Workspace/SidePanel" unique_id=1382358315]
 layout_mode = 2
@@ -471,8 +471,10 @@ theme_override_constants/separation = 3
 [node name="LineStyle" type="OptionButton" parent="Workspace/SidePanel/SketchLineStyle" unique_id=1867117368]
 unique_name_in_owner = true
 layout_mode = 2
+tooltip_text = "Choose a type for drawing or change the selected paths. Changing type replaces previous contents. Undo restores them."
+allow_reselect = true
 selected = 5
-item_count = 9
+item_count = 18
 popup/item_0/text = "Centreline"
 popup/item_0/id = 0
 popup/item_1/text = "Wall"
@@ -491,6 +493,24 @@ popup/item_7/text = "Connective"
 popup/item_7/id = 7
 popup/item_8/text = "Filled"
 popup/item_8/id = 8
+popup/item_9/text = "Text"
+popup/item_9/id = 9
+popup/item_10/text = "Symbols"
+popup/item_10/id = 10
+popup/item_11/text = "Rock"
+popup/item_11/id = 11
+popup/item_12/text = "Pitch Hole"
+popup/item_12/id = 12
+popup/item_13/text = "Very Steep"
+popup/item_13/id = 13
+popup/item_14/text = "Dropdown"
+popup/item_14/id = 14
+popup/item_15/text = "Z Relative"
+popup/item_15/id = 15
+popup/item_16/text = "Frame"
+popup/item_16/id = 16
+popup/item_17/text = "Elevation Path"
+popup/item_17/id = 17
 
 [node name="StyleButtons" type="HBoxContainer" parent="Workspace/SidePanel/SketchLineStyle" unique_id=811316263]
 unique_name_in_owner = true
@@ -556,10 +576,16 @@ text = "I"
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
-tooltip_text = "Connective"
+tooltip_text = "Plain Connective. Use the arrow for Text, Symbols, area signals and frames."
 toggle_mode = true
 button_group = SubResource("Styles")
 text = "N"
+
+[node name="ConnectiveTypes" type="MenuButton" parent="Workspace/SidePanel/SketchLineStyle/StyleButtons"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "▾"
+tooltip_text = "Choose a Connective type"
 
 [node name="Filled" type="Button" parent="Workspace/SidePanel/SketchLineStyle/StyleButtons" unique_id=1416450832]
 unique_name_in_owner = true
@@ -746,40 +772,19 @@ layout_mode = 2
 size_flags_vertical = 3
 script = ExtResource("10")
 
-[node name="Title" type="Label" parent="Workspace/SidePanel/SketchLineStyle/AreaPanel"]
-layout_mode = 2
-text = "Area Signals"
-horizontal_alignment = 1
-
-[node name="Row" type="HBoxContainer" parent="Workspace/SidePanel/SketchLineStyle/AreaPanel"]
+[node name="Relative" type="HBoxContainer" parent="Workspace/SidePanel/SketchLineStyle/AreaPanel"]
 layout_mode = 2
 
-[node name="SignalType" type="OptionButton" parent="Workspace/SidePanel/SketchLineStyle/AreaPanel/Row"]
+[node name="Label" type="Label" parent="Workspace/SidePanel/SketchLineStyle/AreaPanel/Relative"]
+layout_mode = 2
+text = "Z Relative"
+
+[node name="RelativeValue" type="LineEdit" parent="Workspace/SidePanel/SketchLineStyle/AreaPanel/Relative"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
-fit_to_longest_item = false
-item_count = 8
-popup/item_0/text = "plan"
-popup/item_0/id = 0
-popup/item_1/text = "rock"
-popup/item_1/id = 1
-popup/item_2/text = "hole"
-popup/item_2/id = 2
-popup/item_3/text = "verysteep"
-popup/item_3/id = 3
-popup/item_4/text = "dropdown"
-popup/item_4/id = 4
-popup/item_5/text = "zsetrelative"
-popup/item_5/id = 5
-popup/item_6/text = "frame"
-popup/item_6/id = 6
-popup/item_7/text = "elev"
-popup/item_7/id = 7
-
-[node name="Cancel" type="Button" parent="Workspace/SidePanel/SketchLineStyle/AreaPanel/Row"]
-layout_mode = 2
-text = "Cancel Area-signal"
+tooltip_text = "Signed height offset in TunnelX drawing units (10 per metre). Press Enter to apply."
+select_all_on_focus = true
 
 [node name="FrameCommands" type="HBoxContainer" parent="Workspace/SidePanel/SketchLineStyle/AreaPanel"]
 layout_mode = 2
@@ -795,6 +800,7 @@ text = "Centr"
 [node name="Copy" type="Button" parent="Workspace/SidePanel/SketchLineStyle/AreaPanel/FrameCommands"]
 layout_mode = 2
 text = "Copy"
+tooltip_text = "Apply the edited frame XML and copy it for Paste. Keeps the Show tick unchanged."
 
 [node name="Paste" type="Button" parent="Workspace/SidePanel/SketchLineStyle/AreaPanel/FrameCommands"]
 layout_mode = 2
@@ -842,39 +848,6 @@ size_flags_horizontal = 3
 size_flags_vertical = 3
 tooltip_text = "Render once with the current style and layout. Redrawing the sketch restores the editor."
 text = "Detail Render"
-
-[node name="Subtypes" type="Label" parent="Workspace/SidePanel/SketchLineStyle/NonConnective" unique_id=377582237]
-layout_mode = 2
-size_flags_horizontal = 3
-size_flags_vertical = 3
-text = "Connective subtypes"
-
-[node name="AddSymbols" type="Button" parent="Workspace/SidePanel/SketchLineStyle/NonConnective" unique_id=1400577904]
-unique_name_in_owner = true
-layout_mode = 2
-size_flags_horizontal = 3
-size_flags_vertical = 3
-tooltip_text = "Select one Connective to edit its symbols"
-disabled = true
-text = "Add symbols"
-
-[node name="WriteText" type="Button" parent="Workspace/SidePanel/SketchLineStyle/NonConnective" unique_id=482184313]
-unique_name_in_owner = true
-layout_mode = 2
-size_flags_horizontal = 3
-size_flags_vertical = 3
-tooltip_text = "Select one Connective to add or edit its label"
-disabled = true
-text = "Write Text"
-
-[node name="AreaSignal" type="Button" parent="Workspace/SidePanel/SketchLineStyle/NonConnective" unique_id=162941756]
-unique_name_in_owner = true
-layout_mode = 2
-size_flags_horizontal = 3
-size_flags_vertical = 3
-tooltip_text = "Set the area signal on a Connective"
-disabled = true
-text = "Area signal"
 
 [node name="SidebarTabs" type="VBoxContainer" parent="Workspace/SidePanel"]
 layout_mode = 2
@@ -1009,7 +982,7 @@ text = "Show Background"
 [node name="InView" type="CheckBox" parent="Workspace/SidePanel/SidebarTabs/Panels/img"]
 layout_mode = 2
 text = "In view"
-tooltip_text = "Only list sheets overlapping the plan. Checked sheets stay listed."
+tooltip_text = "Only list sheets overlapping the plan. Checked and selected sheets stay listed."
 
 [node name="GreyTracing" type="CheckBox" parent="Workspace/SidePanel/SidebarTabs/Panels/img"]
 layout_mode = 2
@@ -1037,6 +1010,7 @@ unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 text = "Select Image"
+tooltip_text = "Apply the frame XML and show this image."
 
 [node name="Crop" type="HBoxContainer" parent="Workspace/SidePanel/SidebarTabs/Panels/img"]
 layout_mode = 2

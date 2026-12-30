@@ -37,6 +37,8 @@ func _run() -> void:
 			return
 		scene._selected.assign([doc.paths.find(frame)])
 		scene._publish_selection()
+		assert(menu.get_selected().get_metadata(0) == frame and not menu.get_selected().is_checked(0))
+		assert(not panel._loaded and panel._requests.is_empty())
 		scene.get_node("%SelectImage").pressed.emit()
 		assert(panel._active == frame and panel._loaded)
 		scene._list_images()

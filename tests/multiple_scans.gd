@@ -31,6 +31,23 @@ func _run() -> void:
 	var original = editor.Writer._encode(doc)
 	assert(tree.get_root().get_child_count() == 96)
 	assert(tree.get_root().get_child(0).get_tooltip_text(3) == "1623.204.deepsouth.crouching.2")
+	# Inspecting a hidden frame or editing its transform must not request the image.
+	var first_frame = tree.get_root().get_child(0).get_metadata(0)
+	var request = panel._request_id
+	await _click(tree, 0, 1)
+	assert(editor._selected == [first_frame._index] and editor.get_node("%AreaPanel").visible)
+	var xml = editor.get_node("%SignalText")
+	assert(xml.text == first_frame._frame_xml and not tree.get_selected().is_checked(0))
+	var translation := RegEx.create_from_string('sfxtrans="[^"]+"')
+	xml.text = translation.sub(xml.text, 'sfxtrans="1.25"')
+	editor.get_node("%AreaPanel/FrameCommands/Copy").pressed.emit()
+	assert(first_frame._frame_xml == xml.text and original != editor.Writer._encode(doc))
+	assert(panel._request_id == request and not tree.get_selected().is_checked(0))
+	editor._back()
+	assert(original == editor.Writer._encode(doc))
+	editor._clear_selection()
+	await process_frame
+	await process_frame
 	await _click(tree, 0, 0)
 	assert(panel._loaded and panel._file.ends_with("plan2.JPG"))
 	await _click(tree, 1, 0)
@@ -55,6 +72,14 @@ func _run() -> void:
 	assert(panel._page.get_aabb().size.x < 0.97 and panel._page.get_aabb().size.y < 0.97)
 	assert(panel._page.transform == full and panel._active._frame_xml == registration)
 	assert(doc.positions[panel._active.start] == panel._active.points[0])
+	# The mesh has shrunk, but its underlying pixel registration has not.
+	var scan = panel._frames[panel._active]
+	var margin = scan._point_at(Vector2(0.01, 0.5))
+	assert(panel._pick_scan(margin, -1) != panel._active._index)
+	assert(panel._pick_scan(scan._point_at(Vector2(0.5, 0.5)), -1) == panel._active._index)
+	crop.get_node("Trim").button_pressed = false
+	assert(panel._pick_scan(margin, -1) == panel._active._index)
+	crop.get_node("Trim").button_pressed = true
 	var cut: PackedVector2Array = panel._active.points.duplicate()
 	crop.get_node("Out").pressed.emit()
 	assert(panel._active.points[2].distance_to(cut[2]) > 1.0)

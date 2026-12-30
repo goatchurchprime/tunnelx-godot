@@ -78,7 +78,7 @@ func _run() -> void:
 	var panel = scene.get_node("%WriteTextDialog")
 	assert(panel.is_visible_in_tree() and panel._text.text == text)
 	assert(panel._style.get_item_text(panel._style.selected) == "survey")
-	assert(not scene.get_node("%WriteText").disabled)
+	assert(scene.get_node("%LineStyle").text == "Text")
 	assert(not panel.get_node("Fields/Position").visible)
 	panel._text.insert_text_at_caret("; edited in Write Text\n")
 	text = "; edited in Write Text\n" + text

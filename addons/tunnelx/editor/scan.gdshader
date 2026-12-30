@@ -3,6 +3,7 @@ render_mode unshaded, cull_disabled;
 
 uniform sampler2D scan : source_color, filter_linear_mipmap, repeat_disable;
 uniform bool grey_tracing = false;
+uniform bool selected_sheet = false;
 
 uniform float plan_depth = 0.001;
 
@@ -51,5 +52,6 @@ void fragment() {
 		discard;
 	}
 	vec3 blue = OUTPUT_IS_SRGB ? vec3(0.23, 0.58, 0.94) : vec3(0.043, 0.296, 0.87);
-	ALBEDO = mix(paper, blue, 0.42 * (1.0 - smoothstep(0.0, 1.0, edge)));
+	float rim = 1.0 - smoothstep(0.0, 1.0, edge);
+	ALBEDO = mix(paper, blue, selected_sheet ? 0.13 + 0.78 * rim : 0.42 * rim);
 }

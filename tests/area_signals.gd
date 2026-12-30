@@ -20,7 +20,7 @@ func _run() -> void:
 	assert(original == doc._source)
 	var menu = scene.get_node("%Action").get_popup()
 	var panel = scene.get_node("%AreaPanel")
-	var choice = scene.get_node("%SignalType")
+	var choice = scene.get_node("%LineStyle")
 	var field = scene.get_node("%SignalText")
 	var delete = scene.get_node("%Delete")
 	assert(menu.is_item_checkable(6) and not menu.is_item_checked(6))
@@ -35,7 +35,7 @@ func _run() -> void:
 		if p.style == "pitchbound" and pitch < 0:
 			pitch = i
 		if p.style == "connective" and not p._symbols and not p._label.get("style", ""):
-			if p._area_signal == "frame" and "<subsetattr" in p._frame_xml:
+			if p._area_signal == "frame" and (frame < 0 or "<subsetattr" in p._frame_xml):
 				frame = i
 			if not p._area_signal and plain < 0:
 				plain = i
@@ -53,19 +53,19 @@ func _run() -> void:
 	assert(delete.disabled)
 	assert(plain >= 0)
 	_select(scene, plain)
-	scene.get_node("%AreaSignal").pressed.emit()
-	assert(panel.visible and choice.selected == 0)
-	choice.item_selected.emit(2)
-	assert(doc.paths[plain]._area_signal == "hole" and not field.editable)
+	assert(not panel.visible and choice.selected == 7)
+	choice.item_selected.emit(12)
+	assert(doc.paths[plain]._area_signal == "hole" and not panel.visible)
 	scene._clear_selection()
 	_select(scene, plain)
-	assert(panel.visible and choice.selected == 2)
-	panel.get_node("Row/Cancel").pressed.emit()
+	assert(not panel.visible and choice.selected == 12)
+	choice.item_selected.emit(7)
 	assert(not panel.visible and Writer._encode(doc) == original)
-	scene.get_node("%AreaSignal").pressed.emit()
-	choice.item_selected.emit(5)
-	field.text = "-17.75"
-	field.focus_exited.emit()
+	choice.item_selected.emit(15)
+	var relative = scene.get_node("%RelativeValue")
+	assert(panel.visible and relative.is_visible_in_tree() and not field.visible)
+	relative.text = "-17.75"
+	relative.focus_exited.emit()
 	assert(doc.paths[plain]._z_relative == -17.75)
 	scene._back()
 	assert(doc.paths[plain]._z_relative == 0)
@@ -73,11 +73,10 @@ func _run() -> void:
 	if frame < 0:
 		frame = 3
 		_select(scene, frame)
-		scene.get_node("%AreaSignal").pressed.emit()
-		choice.item_selected.emit(6)
+		choice.item_selected.emit(16)
 	else:
 		_select(scene, frame)
-	assert(panel.visible and choice.selected == 6 and field.text.begins_with("<sketchframe"))
+	assert(panel.visible and choice.selected == 16 and field.text.begins_with("<sketchframe"))
 	var old: String = field.text
 	field.text = "<sketchframe></oops>"
 	panel.get_node("FrameCommands/Copy").pressed.emit()
@@ -86,7 +85,7 @@ func _run() -> void:
 	panel.get_node("FrameCommands/Copy").pressed.emit()
 	assert(doc.paths[frame]._frame_xml != old)
 	_select(scene, plain)
-	choice.item_selected.emit(6)
+	choice.item_selected.emit(16)
 	panel.get_node("FrameCommands/Paste").pressed.emit()
 	assert(doc.paths[plain]._frame_xml == doc.paths[frame]._frame_xml)
 	scene._back()
@@ -115,15 +114,16 @@ func _run() -> void:
 	assert(Writer._encode(doc) == before)
 	scene._redo()
 	var target := "user://signals.xml"
+	var new_stamp := int(scene.SaveInfo._find(doc) < 0)
 	scene._save_copy(target)
 	var copy = Reader.new().read(target)
-	assert(copy.paths.size() == count + 4)
+	assert(copy.paths.size() == count + 3 + new_stamp)
 	scene._back()
 	scene._back()
 	var loaded_frame = copy.paths[frame - int(frame > pitch)]
 	assert(loaded_frame._frame_xml == doc.paths[frame - int(frame > pitch)]._frame_xml)
 	assert(copy.paths[plain - int(plain > pitch)]._z_relative == -17.75)
-	assert(copy.paths[-4]._area_signal == "dropdown")
+	assert(copy.paths[-3 - new_stamp]._area_signal == "dropdown")
 	if count == 5:
 		# The first Connective and the pitch share node 2 in network.xml.
 		_select(scene, plain)

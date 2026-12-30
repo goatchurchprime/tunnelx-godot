@@ -21,6 +21,7 @@ var _state := {}
 var _requests := {}
 var _rows := {}
 var _others: Array[MeshInstance3D] = []
+var _cuts := {}
 
 var _last_view := Rect2()
 
@@ -33,7 +34,7 @@ func _process(_delta: float) -> void:
 func _filter(view: Rect2) -> void:
 	_last_view = view
 	for row in _rows.values():
-		row.visible = not $InView.button_pressed or row.is_checked(0) or view.intersects(row.get_metadata(1), true)
+		row.visible = not $InView.button_pressed or row.is_checked(0) or row == _images.get_selected() or view.intersects(row.get_metadata(1), true)
 
 func _ready() -> void:
 	$InView.toggled.connect(func(_on): _filter(owner._image_view()))
@@ -88,17 +89,72 @@ func _reshape(reset: bool, inward: bool) -> void:
 	owner._commit_topology("Reset outline" if reset else "Trim image", edit)
 	owner._list_images()
 
+# Start with the front sheet. Cycle in drawing order because bringing a
+# sheet to the front changes paint order on every click.
+func _pick_scan(point: Vector2, previous: int) -> int:
+	if not %ShowBackground.button_pressed:
+		return -1
+	var hits: Array[int] = []
+	for id in _state.get("scans", {}):
+		var path: Sketch.OnePath = owner.document._paths_by_id.get(id)
+		if not _frames.has(path) or (%Z._enabled and not %Z._path(path)):
+			continue
+		var scan: Scan = _frames[path]
+		var uv := scan._uv(point)
+		if uv.x < 0 or uv.x > 1 or uv.y < 0 or uv.y > 1:
+			continue
+		if _cuts.has(id) and not Geometry2D.is_point_in_polygon(point, path.points):
+			continue
+		hits.append(path._index)
+	if previous not in hits:
+		return hits.back() if hits else -1
+	hits.sort()
+	return hits[(hits.find(previous) + 1) % hits.size()]
+
+func _highlight() -> void:
+	var selected: bool = _loaded and _active != null and owner._selected.has(_active._index)
+	_page.material_override.set_shader_parameter("selected_sheet", selected)
+
 func _clicked(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		var row := _images.get_item_at_position(event.position)
-		if row and _images.get_column_at_position(event.position) > 0:
-			owner._select_image(row.get_metadata(0))
+		if row and _images.get_column_at_position(event.position) > 0 and not owner._draft:
+			var path: Sketch.OnePath = row.get_metadata(0)
+			if not _frames.has(path) or path._index < 0:
+				return
+			if owner._selected != [path._index]:
+				owner._clear_selection()
+				owner._selected.append(path._index)
+			owner._publish_selection()
+
+# The selected record can be hidden. Only a shown scan can be the target
+# of Trim or Shift Ground. Never go through the loader just to inspect XML.
+func _focus_frame(path: Sketch.OnePath) -> void:
+	var id := path._path_id
+	var scans: Dictionary = _state.get("scans", {})
+	var target := path if scans.has(id) or _requests.has(id) else null
+	if target != _active:
+		_active = target
+		if scans.has(id):
+			var data = scans[id]
+			scans.erase(id)
+			scans[id] = data
+		_refresh()
+	var row: TreeItem = _rows.get(id)
+	if row:
+		row.visible = true
+		row.select(1)
+		_images.scroll_to_item(row)
 
 func _checked() -> void:
 	var row := _images.get_edited()
 	var path: Sketch.OnePath = row.get_metadata(0)
 	if row.is_checked(0):
-		owner._select_image(path)
+		await owner._select_image(path)
+		# Ticking another sheet must not retarget the current frame's tools.
+		if %AreaPanel.visible and _frames.has(%AreaPanel._path):
+			_focus_frame(%AreaPanel._path)
+			owner._image_commands()
 	else:
 		_hide_scans(_state, [path._path_id])
 
@@ -122,6 +178,8 @@ func _hide_scans(state: Dictionary, ids: Array) -> void:
 		state.scan_revision = state.get("scan_revision", 0) + 1
 
 func _clear_pages() -> void:
+	_cuts.clear()
+	_page.material_override.set_shader_parameter("selected_sheet", false)
 	for page in _others:
 		page.free()
 	_others.clear()
@@ -238,8 +296,11 @@ func _update_rows() -> void:
 	var scans: Dictionary = _state.get("scans", {})
 	for id in _rows:
 		_rows[id].set_checked(0, scans.has(id) or _requests.has(id))
-		if _active and id == _active._path_id:
-			_rows[id].select(1)
+	var selected := _active
+	if %AreaPanel.visible and _frames.has(%AreaPanel._path):
+		selected = %AreaPanel._path
+	if selected and _rows.has(selected._path_id):
+		_rows[selected._path_id].select(1)
 	if $InView.button_pressed and _rows:
 		_filter(owner._image_view())
 
@@ -268,6 +329,8 @@ func _refresh() -> void:
 			_page.get_parent().add_child(page)
 			_others.append(page)
 		var cut := scan._trim_mesh(path) if _state.get("trimmed", {}).has(id) else null
+		if cut:
+			_cuts[id] = true
 		page.mesh = cut if cut else _sheet
 		if path == _active and not cut and _state.get("trimmed", {}).has(id):
 			$Filename.text = "Cannot trim this outline. Showing full image."
@@ -280,6 +343,7 @@ func _refresh() -> void:
 	_state.scan_grey = $GreyTracing.button_pressed
 	_state.scan_revision = _state.get("scan_revision", 0) + 1
 	_visibility()
+	_highlight()
 	_crop_controls()
 	_update_rows()
 

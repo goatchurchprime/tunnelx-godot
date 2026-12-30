@@ -63,7 +63,7 @@ func _run() -> void:
 		assert(panel.visible)
 		assert(scene.get_node("%PlanLabels")._items[9545].lines[0].text == "God Loves")
 	else:
-		await _click(scene.get_node("%AddSymbols"))
+		scene.get_node("%ConnectiveTypes").get_popup().id_pressed.emit(10)
 	assert(panel.visible and panel._rules.boulders.parts.size() == 2)
 	assert(panel._grid.columns == 3 and not scene.get_node("%NonConnective").visible)
 	for key in ["slope2", "boulders"]:

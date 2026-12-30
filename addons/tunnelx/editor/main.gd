@@ -11,6 +11,13 @@ const Sketch = preload("../document/sketch.gd")
 const Topology = preload("../editing/topology.gd")
 const Draft = preload("../editing/path_draft.gd")
 const STYLES := ["centreline", "wall", "estwall", "pitchbound", "ceilingbound", "detail", "invisible", "connective", "filled"]
+# The extra picker entries are editor choices only. A sketch still has nine line styles.
+const _CONNECTIVE := 7
+const _TEXT := 9
+const _SYMBOLS := 10
+const _SIGNALS := ["rock", "hole", "verysteep", "dropdown", "zsetrelative", "frame", "elev"]
+const _FIRST_SIGNAL := 11
+@onready var _shortcuts := [%Wall, %EstWall, %PitchBound, %CeilingBound, %Detail, %Invisible, %Connective, %Filled]
 var _areas := []
 var _selected_area := -1
 var _area_colour := 2
@@ -149,9 +156,13 @@ func _ready() -> void:
 	%ClearSubset.pressed.connect(_clear_subset_selection)
 	%Transitive.toggled.connect(func(_on): _subset_selection())
 	%InverseSubset.toggled.connect(func(_on): _subset_selection())
+	var hints: String = $Footer/Hints.text
 	%Panels.tab_changed.connect(func(tab):
-		if tab == 1:
-			_list_images())
+		if tab == %img.get_index():
+			$Footer/Hints.text = "Right-click inside a scan to select it or cycle overlaps      Esc  clear    "
+			_list_images()
+		else:
+			$Footer/Hints.text = hints)
 	%ShowBackground.toggled.connect(func(enabled):
 		_detail_preview(false)
 		_display.set_item_checked(7, enabled)
@@ -159,7 +170,7 @@ func _ready() -> void:
 	%AddImage.pressed.connect(_browse_image)
 	%OpenScan.file_selected.connect(_add_image)
 	%ShiftGround.pressed.connect(_shift_ground)
-	%SelectImage.pressed.connect(_frame_transfer.bind(true))
+	%SelectImage.pressed.connect(_frame_transfer.bind(true, true))
 	%AreaPanel.get_node("FrameCommands/Max").pressed.connect(_centre_image.bind(true))
 	%AreaPanel.get_node("FrameCommands/Centr").pressed.connect(_centre_image.bind(false))
 	%Colour.item_selected.connect(func(index): _set_area_colour(%Colour.get_item_id(index)))
@@ -167,18 +178,14 @@ func _ready() -> void:
 	_prepare_height_ramp()
 	%DrawingPreview.material_override = world.get_node("Paths").material_override
 	%Delete.pressed.connect(_delete_selected)
-	%AreaSignal.pressed.connect(_show_signal)
-	%SignalType.item_selected.connect(_choose_signal)
-	%AreaPanel.get_node("Row/Cancel").pressed.connect(func(): _choose_signal(0))
 	%AreaPanel.get_node("FrameCommands/Copy").pressed.connect(_frame_transfer.bind(true))
 	%AreaPanel.get_node("FrameCommands/Paste").pressed.connect(_frame_transfer.bind(false))
-	%SignalText.focus_exited.connect(_commit_relative)
-	%AddSymbols.pressed.connect(_show_symbols)
+	%RelativeValue.focus_exited.connect(_commit_relative)
+	%RelativeValue.text_submitted.connect(_commit_relative.unbind(1))
 	%SymbolPanel.get_node("Commands/Clear").pressed.connect(_change_symbols.bind(""))
 	%SymbolPanel.get_node("Directory").dir_selected.connect(_symbol_library)
 	%SymbolPanel._group.item_selected.connect(_symbol_group)
 	%SymbolPanel._library(%PlanSymbols, ProjectSettings.globalize_path("res://").path_join("../tunnelx/symbols").simplify_path())
-	%WriteText.pressed.connect(_write_text)
 	_rebuild_palette()
 	var panel := %WriteTextDialog
 	panel._text.text_changed.connect(func():
@@ -197,6 +204,12 @@ func _ready() -> void:
 	for flag in [panel._box, panel._arrow]:
 		flag.toggled.connect(_label_option.unbind(1))
 	panel._style.item_selected.connect(_label_option.unbind(1))
+	var types: PopupMenu = %ConnectiveTypes.get_popup()
+	for i in [_CONNECTIVE] + range(_TEXT, %LineStyle.item_count):
+		if i in [_TEXT, _FIRST_SIGNAL, _FIRST_SIGNAL + 3, _FIRST_SIGNAL + 5]:
+			types.add_separator("", 100 + i)
+		types.add_item(%LineStyle.get_item_text(i), i)
+	types.id_pressed.connect(_change_style)
 	_setup_files()
 	%RecentFiles._setup()
 	for popup: PopupMenu in find_children("*", "PopupMenu", true, false):
@@ -300,8 +313,8 @@ func _ready() -> void:
 	_set_not_dotted(false)
 	%LineStyle.item_selected.connect(_change_style)
 	%Spline.toggled.connect(_toggle_spline)
-	for i in range(1, 9):
-		%StyleButtons.get_child(i - 1).pressed.connect(_change_style.bind(i))
+	for i in _shortcuts.size():
+		_shortcuts[i].pressed.connect(_change_style.bind(i + 1))
 	%Plan.get_parent().gui_input.connect(_inspect)
 	dialog.file_selected.connect(_request_file)
 	%OpenSurvex.file_selected.connect(_request_file)
@@ -600,8 +613,9 @@ func _unfinished_input() -> String:
 	if %AreaPanel.visible:
 		var path: Sketch.OnePath = %AreaPanel._path
 		var old := str(path._z_relative) if path._area_signal == "zsetrelative" else path._frame_xml
-		if old != %SignalText.text:
-			text = "Area signal #%d: %s" % [path._path_id, %SignalText.text]
+		var value: String = %RelativeValue.text if path._area_signal == "zsetrelative" else %SignalText.text
+		if old != value:
+			text = "Area signal #%d: %s" % [path._path_id, value]
 	return text
 
 func _keep_input(state: Dictionary) -> void:
@@ -1105,6 +1119,19 @@ func _visible_path(path: Sketch.OnePath) -> bool:
 		"invisible": return not world._detail
 	return true
 
+func _line_style(index: int) -> String:
+	return "connective" if index >= _TEXT else STYLES[index]
+
+func _path_type(path: Sketch.OnePath) -> int:
+	if path.style != "connective":
+		return STYLES.find(path.style)
+	if path._symbols:
+		return _SYMBOLS
+	if path._label.get("style", ""):
+		return _TEXT
+	var signal_index := _SIGNALS.find(path._area_signal)
+	return _FIRST_SIGNAL + signal_index if signal_index >= 0 else _CONNECTIVE
+
 func _select_style(index: int) -> void:
 	# OptionButton has already changed its selection when item_selected fires.
 	if index != _draw_style:
@@ -1112,8 +1139,9 @@ func _select_style(index: int) -> void:
 		_draw_splined = _style_spline(index)
 	%LineStyle.select(index)
 	_refresh_preview()
-	for i in range(8):
-		%StyleButtons.get_child(i).set_pressed_no_signal(index == i + 1)
+	var shortcut := _CONNECTIVE if index >= _TEXT else index
+	for i in _shortcuts.size():
+		_shortcuts[i].set_pressed_no_signal(shortcut == i + 1)
 
 func _reclip_symbols() -> void:
 	for id in %PlanSymbols._trimmed:
@@ -1372,12 +1400,9 @@ func _publish_selection() -> void:
 			%Status.text = cuts._summary()
 	_sync_spline()
 	%Coordinates._last = Vector2.INF
-	%WriteText.disabled = _draft != null or _selected.size() != 1 \
-			or document.paths[_selected[0]].style != "connective"
-	var survey: bool = not %WriteText.disabled and document.paths[_selected[0]]._label.get("style") == "survey"
-	%AddSymbols.disabled = %WriteText.disabled or survey
-	%AreaSignal.disabled = %WriteText.disabled or survey
 	_sync_subtype()
+	if %AreaPanel.visible and %img._frames.has(%AreaPanel._path):
+		%img._focus_frame(%AreaPanel._path)
 	_image_commands()
 	%Component.disabled = _selected.is_empty() or _draft != null
 	%Reflect.disabled = _draft != null or _selected.size() != 1 or not _groups.is_empty() \
@@ -1443,7 +1468,11 @@ func _publish_selection() -> void:
 		%PathInfo.text = "Right-click a path to inspect it."
 		return
 	var selected := document.paths[_selected.back()]
-	var index := STYLES.find(selected.style)
+	var index := _path_type(selected)
+	if %WriteTextDialog.visible:
+		index = _TEXT
+	elif %SymbolPanel.visible:
+		index = _SYMBOLS
 	if index >= 0:
 		_select_style(index)
 	var count := "%d paths selected\n" % _selected.size() if _selected.size() > 1 else ""
@@ -1537,8 +1566,29 @@ func _pick_path(pixel: Vector2, toggle: bool) -> void:
 	_selected_area = -1
 	_reset_groups()
 	_cancel_split()
-	var hit: Vector3 = camera._hit(pixel)
-	var point := Vector2(hit.x, hit.z) * 10
+	var point := _point(pixel)
+	var next: int = %img._pick_scan(point, _last_path) if not toggle and %Panels.current_tab == %img.get_index() else -1
+	if next < 0:
+		var candidates := _path_hits(point)
+		var previous := _last_toggle if toggle else _last_path
+		if candidates:
+			next = candidates[(candidates.find(previous) + 1) % candidates.size()]
+	%PlanNodes._reset()
+	if toggle:
+		_last_toggle = next
+		if _selected.has(next):
+			_selected.erase(next)
+		elif next >= 0:
+			_selected.append(next)
+	else:
+		_last_path = next
+		_last_toggle = -1
+		_selected.clear()
+		if next >= 0:
+			_selected.append(next)
+	_publish_selection()
+
+func _path_hits(point: Vector2) -> Array[int]:
 	var tolerance: float = 50.0 * camera.size / %Plan.size.y
 	var candidates: Array[int] = []
 	for id in document.paths.size():
@@ -1564,22 +1614,7 @@ func _pick_path(pixel: Vector2, toggle: bool) -> void:
 			if point.distance_squared_to(nearest) <= (tolerance + radius) ** 2:
 				candidates.append(id)
 				break
-	%PlanNodes._reset()
-	var previous := _last_toggle if toggle else _last_path
-	var next := -1 if candidates.is_empty() else candidates[(candidates.find(previous) + 1) % candidates.size()]
-	if toggle:
-		_last_toggle = next
-		if _selected.has(next):
-			_selected.erase(next)
-		elif next >= 0:
-			_selected.append(next)
-	else:
-		_last_path = next
-		_last_toggle = -1
-		_selected.clear()
-		if next >= 0:
-			_selected.append(next)
-	_publish_selection()
+	return candidates
 
 func _point(pixel: Vector2) -> Vector2:
 	var hit: Vector3 = camera._hit(pixel)
@@ -1639,7 +1674,7 @@ func _move_cursor(pixel: Vector2) -> void:
 
 func _refresh_preview() -> void:
 	%DrawingPreview.position.y = camera.focus.y
-	%DrawingPreview._render(_draft._points if _draft else PackedVector2Array(), STYLES[_draw_style])
+	%DrawingPreview._render(_draft._points if _draft else PackedVector2Array(), _line_style(_draw_style))
 
 func _draw_click(point: Vector2, node: int, finish: bool, continuing: bool) -> void:
 	if not %sketches._editing:
@@ -1658,11 +1693,14 @@ func _draw_click(point: Vector2, node: int, finish: bool, continuing: bool) -> v
 		%PlanNodes._endpoints = {_draft._start: Color("ff80ff")}
 		%PlanNodes.queue_redraw()
 	elif finish:
-		var path := _draft._finish(document, point, node, STYLES[_draw_style])
+		var tool := _draw_style
+		var path := _draft._finish(document, point, node, _line_style(_draw_style))
 		if not path:
 			%Status.text = "Add another point before finishing this path."
 			return
 		path.splined = _draw_splined and path.style != "centreline"
+		if tool >= _FIRST_SIGNAL:
+			_set_path_type(path, tool)
 		if %AddNewPaths.button_pressed:
 			path._subsets = %subs._direct.duplicate()
 		var created: Array[int] = []
@@ -1680,6 +1718,10 @@ func _draw_click(point: Vector2, node: int, finish: bool, continuing: bool) -> v
 			_show_layer(0)
 		_refresh_document(path)
 		_selected.append(document.paths.size() - 1)
+		if tool == _TEXT:
+			_write_text()
+		elif tool == _SYMBOLS:
+			_show_symbols()
 		_publish_selection()
 		_edit_status()
 		_commit_edit("Draw path", view, created)
@@ -1850,33 +1892,34 @@ func _cancel_draft() -> void:
 	%Status.text = "Drawing cancelled"
 	_refresh_preview()
 
-func _sync_subtype() -> void:
-	var panel := %WriteTextDialog
-	var path := document.paths[_selected[0]] if not %WriteText.disabled else null
-	if panel.visible and path == panel._path:
-		return
-	if path and %AreaPanel.visible and path == %AreaPanel._path:
-		return
-	if path and %SymbolPanel.visible and path == %SymbolPanel._path:
-		return
-	_commit_subtype()
-	panel.hide()
+func _hide_forms() -> void:
+	%WriteTextDialog.hide()
 	%AreaPanel.hide()
 	%SymbolPanel.hide()
 	%NonConnective.show()
-	if path and path._symbols:
+
+func _sync_subtype() -> void:
+	var path := document.paths[_selected[0]] if not _draft and _selected.size() == 1 else null
+	for panel in [%WriteTextDialog, %SymbolPanel, %AreaPanel]:
+		if path and panel.visible and panel._path == path:
+			return
+	_commit_subtype()
+	_hide_forms()
+	if not path or path.style != "connective":
+		return
+	if path._symbols:
 		_show_symbols()
-	elif path and path._label.get("style", "") != "":
+	elif path._label.get("style", ""):
 		%NonConnective.hide()
-		panel._open(_selected[0], path)
-	elif path and path._area_signal not in ["", "plan"]:
+		%WriteTextDialog._open(_selected[0], path)
+	elif path._area_signal in ["frame", "zsetrelative"]:
 		_show_signal()
 
 func _show_symbols() -> void:
-	if %AddSymbols.disabled:
+	if _draft or _selected.size() != 1 or document.paths[_selected[0]]._label.get("style") == "survey":
 		return
 	_commit_subtype()
-	%WriteTextDialog.hide()
+	_hide_forms()
 	%NonConnective.hide()
 	%SymbolPanel._open(_selected[0], document.paths[_selected[0]])
 
@@ -1898,7 +1941,7 @@ func _symbol_group(index: int) -> void:
 	_show_symbols()
 
 func _change_symbols(key: String) -> void:
-	if %AddSymbols.disabled:
+	if _selected.size() != 1 or not %SymbolPanel.visible or %SymbolPanel._path != document.paths[_selected[0]]:
 		return
 	var id := _selected[0]
 	var old := document.paths[id]._symbols
@@ -1915,17 +1958,20 @@ func _change_symbols(key: String) -> void:
 
 func _apply_symbols(id: int, names: PackedStringArray) -> void:
 	document._changed(document.paths[id])
-	document.paths[id]._symbols = names
+	var path := document.paths[id]
+	if names and _path_type(path) != _SYMBOLS:
+		_convert_annotation(path, _SYMBOLS)
+	path._symbols = names
 	if _selected.size() == 1 and _selected[0] == id:
 		_show_symbols()
 	_edit_status()
 
 func _write_text() -> void:
-	if %WriteText.disabled:
+	if _draft or _selected.size() != 1:
 		return
 	var id := _selected[0]
+	_hide_forms()
 	%NonConnective.hide()
-	%SymbolPanel.hide()
 	%WriteTextDialog._open(id, document.paths[id])
 	%WriteTextDialog._text.grab_focus()
 
@@ -1966,6 +2012,8 @@ func _edit_label(id: int, label: Dictionary) -> void:
 func _apply_label(id: int, label: Dictionary) -> void:
 	var path := document.paths[id]
 	document._changed(path)
+	if label and _path_type(path) != _TEXT:
+		_convert_annotation(path, _TEXT)
 	path._label = label
 	var panel := %WriteTextDialog
 	if panel.visible and panel._path == path and panel._value() != label:
@@ -1973,45 +2021,91 @@ func _apply_label(id: int, label: Dictionary) -> void:
 	_edit_status()
 
 func _style_spline(index: int) -> bool:
-	return STYLES[index] not in ["connective", "centreline"]
+	return _line_style(index) not in ["connective", "centreline"]
+
+# Caller records the old path first. Never alter the points, joins or subsets.
+func _set_path_type(path: Sketch.OnePath, index: int) -> void:
+	var style := _line_style(index)
+	if path.style != style:
+		path.style = style
+		path.splined = _draw_splined and style != "centreline"
+	if path._label.get("style", "") or path._label.get("text", ""):
+		path._label = {}
+	path._symbols = PackedStringArray()
+	path._area_signal = _SIGNALS[index - _FIRST_SIGNAL] if index >= _FIRST_SIGNAL else ""
+	path._z_relative = 0.0
+	path._frame_xml = %AreaPanel.DEFAULT_FRAME if path._area_signal == "frame" else ""
+	path._elevation_path = path._area_signal == "elev"
+
+# Empty Text and Symbols are local tools. Convert only on the first real value,
+# in the same batch as the content, so abandoning the panel cannot erase a path.
+func _convert_annotation(path: Sketch.OnePath, index: int) -> void:
+	var frame := path._area_signal == "frame"
+	var repair := path.style != "connective" or not path._area_signal.is_empty()
+	_set_path_type(path, index)
+	if repair:
+		document._area_changes[path] = true
+		_repair_geometry()
+	if frame:
+		_refresh_images()
+		%subs._build(document)
+	_show_layer(1)
+	_sync_spline()
+	_image_commands()
 
 func _change_style(index: int) -> void:
 	_commit_subtype()
-	_select_style(index)
-	_sync_spline()
 	if _draft or _selected.is_empty():
+		_select_style(index)
+		_sync_spline()
 		return
-	var after := {}
+	var annotation := index in [_TEXT, _SYMBOLS]
+	if annotation and _selected.size() != 1:
+		_publish_selection()
+		%Status.text = "Select one path to edit text or symbols."
+		return
+	var changes: Array[Sketch.OnePath] = []
 	for id in _selected:
 		var path := document.paths[id]
-		if path.style != STYLES[index]:
-			after[id] = STYLES[index]
-	if after.is_empty():
+		if _path_type(path) == index:
+			continue
+		if path.tail or path.head or path._label.get("style") == "survey":
+			_publish_selection()
+			%Status.text = "Survey text and named centreline legs keep their type."
+			return
+		changes.append(path)
+	_select_style(index)
+	if annotation:
+		if index == _TEXT:
+			_write_text()
+		else:
+			_show_symbols()
+		_image_commands()
 		return
-	var ids := _selected.duplicate()
+	if not changes and %AreaPanel.visible:
+		# Keep any frame XML the user has typed but not yet applied.
+		return
+	_hide_forms()
+	if not changes:
+		_publish_selection()
+		return
 	var view := _begin_edit()
-	_apply_styles(after, ids)
-	_commit_edit("Change path type", view)
-
-func _apply_styles(styles: Dictionary, ids: Array[int]) -> void:
-	_detail_preview(false)
-	var layers := {}
-	for id in styles:
-		var path := document.paths[id]
-		layers[world._layer(path.style)] = true
-		document._area_changes[path] = true
+	var frames := false
+	for path in changes:
 		document._changed(path)
-		path.style = styles[id]
-		path.splined = _draw_splined and path.style != "centreline"
-		layers[world._layer(path.style)] = true
-	if layers.has("Connective"):
-		%img._index(document)
+		document._area_changes[path] = true
+		frames = frames or path._area_signal == "frame"
+		_set_path_type(path, index)
+		frames = frames or path._area_signal == "frame"
 	_repair_geometry()
-	_selected.assign(ids)
-	for style in styles.values():
-		if style in ["centreline", "connective"]:
-			_display.set_item_checked(0 if style == "centreline" else 1, true)
+	if frames:
+		_refresh_images()
+		%subs._build(document)
+	var style := _line_style(index)
+	if style in ["centreline", "connective"]:
+		_display.set_item_checked(0 if style == "centreline" else 1, true)
 	_sync_layers()
+	_commit_edit("Change path type", view)
 	_edit_status()
 
 func _update_delete_button() -> void:
@@ -2212,33 +2306,23 @@ func _action(id: int) -> void:
 			_publish_selection()
 
 func _show_signal() -> void:
-	if %AreaSignal.disabled:
-		return
 	%NonConnective.hide()
 	%AreaPanel._open(_selected[0], document.paths[_selected[0]])
-
-func _choose_signal(index: int) -> void:
-	var kind: String = %SignalType.get_item_text(index) if index else ""
-	if kind != %AreaPanel._path._area_signal:
-		_set_signal(kind, 0.0, %AreaPanel.DEFAULT_FRAME if kind == "frame" else "")
-	if not kind:
-		%AreaPanel.hide()
-		%NonConnective.show()
 
 func _commit_relative() -> void:
 	var panel := %AreaPanel
 	if not panel.visible or panel._path._area_signal != "zsetrelative":
 		return
-	var value: String = %SignalText.text.strip_edges()
+	var value: String = %RelativeValue.text.strip_edges()
 	if value == str(panel._path._z_relative):
 		return
 	if value.is_valid_float() and is_finite(value.to_float()):
 		_set_signal("zsetrelative", value.to_float(), "")
 	else:
-		%SignalText.text = str(panel._path._z_relative)
+		%RelativeValue.text = str(panel._path._z_relative)
 		%Status.text = "Invalid zsetrelative number"
 
-func _frame_transfer(copy: bool) -> void:
+func _frame_transfer(copy: bool, show_image := false) -> void:
 	var panel := %AreaPanel
 	var text: String = %SignalText.text.strip_edges() if copy else panel._copied
 	var parsed: Dictionary = panel._parse_frame(text)
@@ -2249,7 +2333,7 @@ func _frame_transfer(copy: bool) -> void:
 		panel._copied = text
 	_set_signal("frame", parsed.z, text)
 	panel._open(panel._id, panel._path)
-	if %img._frames.has(panel._path):
+	if show_image and %img._frames.has(panel._path):
 		_select_image(panel._path)
 
 func _set_signal(kind: String, z: float, frame: String) -> void:
@@ -2274,14 +2358,11 @@ func _apply_signal(id: int, kind: String, z: float, frame: String) -> void:
 	_repair_geometry()
 	_publish_selection()
 	%img._index(document)
-	if frame or %AreaPanel.visible:
+	if kind == "frame":
 		%subs._build(document)
 		_list_images()
-	if _selected.size() == 1 and _selected[0] == id and not %AreaSignal.disabled:
-		if %AreaPanel.visible or (kind and %NonConnective.visible):
-			_show_signal()
-	_image_commands()
-	_edit_status()
+	if _selected.size() == 1 and _selected[0] == id and %AreaPanel.visible:
+		_show_signal()
 
 func _image_view() -> Rect2:
 	return Rect2(_point(Vector2.ZERO), _point(%Plan.size) - _point(Vector2.ZERO)).abs()
@@ -2291,6 +2372,7 @@ func _list_images() -> void:
 		%img._list()
 
 func _image_commands() -> void:
+	%img._highlight()
 	%img._crop_controls()
 	var path := document.paths[_selected[0]] if _selected.size() == 1 and not _draft else null
 	var frame: bool = path != null and %img._frames.has(path)

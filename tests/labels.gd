@@ -15,8 +15,7 @@ func _run() -> void:
 	await process_frame
 	var dialog = scene.get_node("%WriteTextDialog")
 	var labels = scene.get_node("%PlanLabels")
-	var write = scene.get_node("%WriteText")
-	assert(write.disabled)
+	var picker = scene.get_node("%LineStyle")
 	var doc = scene.document
 	var id := 1
 	if doc.paths.size() == 11212:
@@ -36,12 +35,11 @@ func _run() -> void:
 	else:
 		scene._selected.assign([id])
 		scene._publish_selection()
-	assert(not write.disabled)
 	var p = doc.paths[id]
 	var original = p._label
 	var before := Writer._encode(doc)
 	if not dialog.visible:
-		write.pressed.emit()
+		picker.item_selected.emit(9)
 	assert(dialog.visible and not scene.get_node("%NonConnective").visible)
 	assert(dialog.get_parent() == scene.get_node("%NonConnective").get_parent())
 	dialog._text.grab_focus()
@@ -101,7 +99,7 @@ func _run() -> void:
 	scene._select_style(7)
 	scene._draw_click(Vector2.ZERO, -1, false, false)
 	scene._draw_click(Vector2(25, 10), -1, true, false)
-	write.pressed.emit()
+	picker.item_selected.emit(9)
 	dialog._text.text = "NewLabel"
 	dialog._text.text_changed.emit()
 	scene._save_copy("user://new-label.xml")
