@@ -11,6 +11,7 @@ var _executable := "cavern"
 @onready var _editor = owner
 
 func _ready() -> void:
+	_import_help()
 	$ProjectImages.add_button("Choose drawings…",true,"images")
 	$ProjectImages.custom_action.connect(func(_action):
 		$ProjectImages.hide()
@@ -232,3 +233,29 @@ func _register(doc: Sketch, title: String, shown: bool) -> TreeItem:
 	state.shown = shown
 	row.set_checked(2,shown)
 	return row
+
+func _import_help() -> void:
+	# Use command IDs so inserting or moving a menu item keeps its help.
+	var tips := {
+		0: "Add the .svx text to this sketch as an S-shaped Connective.\nChoose Import Centreline next to draw the survey legs.",
+		1: "Run cavern on the selected survey S and add new legs.\nIf none is selected, the first survey S is used.",
+		2: "Include side shots to walls and features when reading Survex data.",
+		3: "Tag new Survex legs with their survey title so you can select them by subset.",
+		4: "Tag new Survex legs by survey date so you can select them by subset.",
+		5: "Choose the Survex cavern executable used to calculate station positions.\nTunnelX remembers this location.",
+		6: "Edit the larger network and single-click the detail sketch.\nSelect outside legs for review. The search stops at _CentrelineCut_ legs.",
+		7: "Edit the destination and single-click the source in Sketches.\nShow an approximate fit in pink without changing either drawing.",
+		8: "Keep the destination centreline when importing a Down Sketch.\nUncheck to also copy unmatched source plan legs.",
+		9: "Copy source subset tags onto matching destination legs.\nIf Clear Cen-Subsets is on, source tags replace existing tags.",
+		10: "Remove existing tags from matched destination legs before copying.\nWith Import Cen-Subsets off, those legs lose all their tags.",
+		11: "Fit the selected sketch’s artwork to matching legs in the sketch being edited.\nCheck both Cen-Subsets switches first. Repeating can duplicate artwork.",
+		12: "Edit the detail sketch and single-click the master.\nSelect detail legs where the master survey continues beyond the detail.",
+		13: "Show proposed station-to-wall ties in pink across this sketch.\nNo paths change. Moving the view clears the preview.",
+		14: "Recalculate ties for the whole sketch and split walls where needed.\nPreview first. One Undo removes the entire batch.",
+	}
+	var popup := get_popup()
+	for id in tips:
+		popup.set_item_tooltip(popup.get_item_index(id), tips[id])
+	var files := %File.get_popup() as PopupMenu
+	files.set_item_tooltip(files.get_item_index(3), "Create a new sketch from a Survex .svx file using cavern.")
+	files.set_item_tooltip(files.get_item_index(6), "Open one Therion drawing (.th2) or a project (.th).\nEach plan scrap opens as a separate unsaved sketch.")
