@@ -174,6 +174,7 @@ func _import(exclude: bool, copy_tags: bool, clear_tags: bool) -> Topology:
 		return edit
 	var warp := Warp.new()
 	warp._prepare(_base, _detail, _matches, _nodes, paths, _average())
+	var registered := _register_scans(paths, warp)
 	var next_id := _base._reserve_nodes(_detail.positions.size())
 	var dz := 0.0
 	if _base.offset.size() == 3 and _detail.offset.size() == 3:
@@ -196,11 +197,86 @@ func _import(exclude: bool, copy_tags: bool, clear_tags: bool) -> Topology:
 		moved._label = p._label.duplicate()
 		moved.start = _nodes[p.start]
 		moved.finish = _nodes[p.finish]
-		moved.points = warp._path(p)
-		if moved._area_signal == "frame":
-			_move_scan(p, moved)
+		if registered.has(p):
+			moved.points = registered[p].points
+			moved._frame_xml = registered[p].xml
+		else:
+			moved.points = warp._path(p)
+			if moved._area_signal == "frame":
+				_move_scan(p, moved)
 		edit._added.append(moved)
 	return edit
+
+func _register_scans(paths: Array[Sketch.OnePath], warp: Warp) -> Dictionary:
+	# Fix the frame corner before copying any incident Connectives, regardless
+	# of their order in the file. Do not move a matched survey node.
+	var registered := {}
+	for p in paths:
+		if p._area_signal != "frame" or p.start != p.finish:
+			continue
+		var scan := Scan.new()
+		if not scan._read(_detail, p):
+			continue
+		var pair := _scan_stations(scan, p)
+		if not pair:
+			continue
+		var transform := _registration(pair)
+		var corner := transform * p.points[0]
+		if warp._fixed.has(p.start) and not corner.is_equal_approx(warp._fixed[p.start]):
+			continue
+		var points := transform * p.points
+		points[0] = warp._fixed.get_or_add(p.start, corner)
+		points[-1] = points[0]
+		scan._origin = transform * scan._origin
+		scan._angle += transform.get_rotation()
+		scan._down /= transform.x.length()
+		registered[p] = {"points": points, "xml": scan._write(_base, p._frame_xml)}
+	return registered
+
+func _scan_stations(scan: Scan, frame: Sketch.OnePath) -> Array[int]:
+	var pair: Array[int] = []
+	for node in Scan._anchors(_detail, frame):
+		if _nodes.has(node):
+			pair.append(node)
+			break
+	if not pair:
+		return pair
+	var a := pair[0]
+	var coverage := scan._coverage(_detail, frame, pair, false)
+	for inside in [true, false]:
+		var routes: Dictionary = coverage.distance if inside else coverage.outside
+		var best := 0.0
+		for b in routes:
+			if not _nodes.has(b) or b == a:
+				continue
+			var span: float = _detail.positions[a].distance_to(_detail.positions[b])
+			var target: float = _base.positions[_nodes[a]].distance_to(_base.positions[_nodes[b]])
+			if minf(span, target) < 0.001:
+				continue
+			# Prefer a long baseline reached without a long detour. Outside
+			# the paper prefer the nearest usable exit instead.
+			var score: float = span * span / routes[b] if inside else 1.0 / routes[b]
+			if score > best:
+				best = score
+				pair.resize(2)
+				pair[1] = b
+		if pair.size() == 2:
+			break
+	return pair
+
+# Composing this similarity with the old scan transform preserves the
+# pixel coordinates of both stations without loading the image.
+func _registration(pair: Array[int]) -> Transform2D:
+	var a: Vector2 = _detail.positions[pair[0]]
+	var target: Vector2 = _base.positions[_nodes[pair[0]]]
+	var result := Transform2D.IDENTITY
+	if pair.size() == 2:
+		var old_axis: Vector2 = _detail.positions[pair[1]] - a
+		var new_axis: Vector2 = _base.positions[_nodes[pair[1]]] - target
+		result = Transform2D(old_axis.angle_to(new_axis), Vector2.ZERO)
+		result = result.scaled(Vector2.ONE * (new_axis.length() / old_axis.length()))
+	result.origin = target - result * a
+	return result
 
 func _move_scan(p: Sketch.OnePath, moved: Sketch.OnePath) -> void:
 	var scan := Scan.new()

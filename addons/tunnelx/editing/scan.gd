@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Sketch = preload("../document/sketch.gd")
+const Elevation = preload("../geometry/elevation.gd")
 const Topology = preload("topology.gd")
 
 var _name := ""
@@ -30,6 +31,66 @@ func _read(doc: Sketch, path: Sketch.OnePath) -> bool:
 	_pixels = Vector2(xml.get_named_attribute_value_safe("sfpixwidth").to_int(),
 			xml.get_named_attribute_value_safe("sfpixheight").to_int())
 	return _down > 0.0 and is_finite(_down) and is_finite(_angle) and _origin.is_finite()
+
+# Only a shared node or a single Connective identifies a scan's survey.
+# A crossing on the page says nothing about which level it belongs to.
+static func _anchors(doc: Sketch, frame: Sketch.OnePath) -> Array[int]:
+	var nodes: Array[int] = [frame.start]
+	for index in doc._nodes[frame.start]._indices():
+		var link := doc.paths[index]
+		if link != frame and link.style == "connective":
+			nodes.append(link.finish if link.start == frame.start else link.start)
+	var anchors: Array[int] = []
+	for node in nodes:
+		for index in doc._nodes[node]._indices():
+			var leg := doc.paths[index]
+			if leg.style == "centreline" and not leg._elevation_centreline:
+				if node not in anchors:
+					anchors.append(node)
+				break
+	return anchors
+
+# Shortest survey routes on the page. Keep the first stations beyond its
+# edges separately for registration, never for selection or further traversal.
+func _coverage(doc: Sketch, frame: Sketch.OnePath, roots: Array[int], trim: bool) -> Dictionary:
+	var outline := trim or _pixels.x <= 0 or _pixels.y <= 0
+	var polygon := frame.points if outline else _corners()
+	var distance := {}
+	var outside := {}
+	var legs := {}
+	var queue: Array[Array] = []
+	for node in roots:
+		distance[node] = 0.0
+		Elevation._push(queue, [0.0, node])
+	while queue:
+		var item := Elevation._pop(queue)
+		var node: int = item[1]
+		if item[0] > distance[node]:
+			continue
+		for index in doc._nodes[node]._indices():
+			var leg := doc.paths[index]
+			if leg.style != "centreline" or leg._elevation_centreline:
+				continue
+			var other := leg.finish if leg.start == node else leg.start
+			var length := 0.0
+			var inside := true
+			for i in leg.points.size():
+				if not Geometry2D.is_point_in_polygon(leg.points[i], polygon):
+					inside = false
+				if i:
+					length += leg.points[i-1].distance_to(leg.points[i])
+			var route: float = item[0] + length
+			# A straight shot can leave and re-enter a concave trim.
+			if inside and outline and length > 0:
+				inside = Geometry2D.clip_polyline_with_polygon(leg.points, polygon).is_empty()
+			if not inside:
+				outside[other] = minf(route, outside.get(other, INF))
+				continue
+			legs[index] = true
+			if route < distance.get(other, INF):
+				distance[other] = route
+				Elevation._push(queue, [route, other])
+	return {"legs": legs.keys(), "distance": distance, "outside": outside}
 
 func _resolve(directory: String) -> String:
 	if _name.is_absolute_path() and FileAccess.file_exists(_name):

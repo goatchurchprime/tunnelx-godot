@@ -1004,6 +1004,11 @@ disabled = true
 tooltip_text = "Restore all four edges to the full sheet."
 text = "Reset outline"
 
+[node name="SelectLegs" type="Button" parent="Workspace/SidePanel/SidebarTabs/Panels/img"]
+layout_mode = 2
+text = "Select centreline legs"
+tooltip_text = "Follow the selected scan’s station connections without crossing the sheet edge. Trim uses the saved outline."
+
 [node name="Images" type="Tree" parent="Workspace/SidePanel/SidebarTabs/Panels/img"]
 unique_name_in_owner = true
 layout_mode = 2

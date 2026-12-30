@@ -32,6 +32,18 @@ Sketches list can select a source for import independently of the edited
 drawing. The node internals and tree metadata are private to the editor.
 A [SpatialView](../spatial/README.md) can follow those same drawings.
 
+A closed image frame connected to a matched station follows that station
+during import. A second matched station sets rotation and uniform scale.
+The importer favours long baselines with short connected routes on the sheet,
+then tries the nearest exit. With only one match it translates the scan.
+The outline moves with the paper. Unlinked scans retain the usual warp.
+No extra Connective or image download is needed.
+
+In **img**, select a scan and press **Select centreline legs**. Selection
+follows the scan’s station connections and stops at the paper edge, including
+bends that leave and return. **Trim** uses the saved outline. Thin Z limits
+which of the resulting legs are selected.
+
 In **Sketches**, click a row to choose its subset style and colours. Double-click
 to edit. **Automatic** uses the first non-image mapping frame in drawing order.
 **None** keeps the original subset names. An explicit frame selection follows

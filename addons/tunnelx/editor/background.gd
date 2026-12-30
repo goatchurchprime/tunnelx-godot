@@ -39,6 +39,7 @@ func _ready() -> void:
 	$InView.toggled.connect(func(_on): _filter(owner._image_view()))
 	for edge in ["Left", "Right", "Top", "Bottom"]:
 		$Crop/Edge.add_item(edge)
+	$SelectLegs.pressed.connect(_select_legs)
 	$Crop/Trim.toggled.connect(_trim)
 	$Crop/In.pressed.connect(_reshape.bind(false, true))
 	$Crop/Out.pressed.connect(_reshape.bind(false, false))
@@ -55,6 +56,7 @@ func _ready() -> void:
 			page.material_override.set_shader_parameter("grey_tracing", enabled))
 
 func _crop_controls() -> void:
+	$SelectLegs.disabled = owner._draft != null or _frames.is_empty()
 	var closed := _loaded and _active != null and _active.start == _active.finish
 	var enabled: bool = closed and owner._draft == null
 	$Crop/Trim.disabled = not closed
@@ -193,13 +195,35 @@ func _list() -> void:
 	if _images.get_selected():
 		_images.scroll_to_item(_images.get_selected())
 
-# Frame corners usually have a single Connective to the surveyed station.
+func _select_legs() -> void:
+	if owner._draft or not %sketches._editing:
+		return
+	var row := _images.get_selected()
+	var frame: Sketch.OnePath = row.get_metadata(0) if row else _active
+	if not _frames.has(frame):
+		%Status.text = "Select a scan in the image list first."
+		return
+	var doc: Sketch = owner.document
+	var anchors := Scan._anchors(doc, frame)
+	if not anchors:
+		%Status.text = "No centreline station attached to this scan."
+		return
+	var scan: Scan = _frames[frame]
+	var trim: bool = _state.get("trimmed", {}).has(frame._path_id)
+	var coverage := scan._coverage(doc, frame, anchors, trim)
+	var selection: Array[int] = []
+	for index in coverage.legs:
+		if %Z._path(doc.paths[index]):
+			selection.append(index)
+	owner._commit_subtype()
+	owner._show_layer(0)
+	owner._clear_selection()
+	owner._selected.assign(selection)
+	owner._publish_selection()
+	%Status.text = "%d centreline legs selected inside %s" % [selection.size(), scan._name.get_file()]
+
 func _stations(doc: Sketch, frame: Sketch.OnePath) -> PackedStringArray:
-	var nodes := [frame.start]
-	for index in doc._nodes[frame.start]._indices():
-		var link := doc.paths[index]
-		if link != frame and link.style == "connective":
-			nodes.append(link.finish if link.start == frame.start else link.start)
+	var nodes := Scan._anchors(doc, frame)
 	var stations := PackedStringArray()
 	for node in nodes:
 		for index in doc._nodes[node]._indices():

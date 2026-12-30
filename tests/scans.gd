@@ -39,6 +39,16 @@ func _run() -> void:
 		scene._publish_selection()
 		scene.get_node("%SelectImage").pressed.emit()
 		assert(panel._active == frame and panel._loaded)
+		scene._list_images()
+		assert(not panel.get_node("SelectLegs").disabled)
+		panel.get_node("SelectLegs").pressed.emit()
+		print("Fishface plan2.JPG selected legs ", scene._selected.size())
+		assert(scene._selected.size() == 19)
+		var corners := scan._corners()
+		for id in scene._selected:
+			assert(doc.paths[id].style == "centreline")
+			for point in doc.paths[id].points:
+				assert(Geometry2D.is_point_in_polygon(point, corners))
 		scene._clear_selection()
 	else:
 		var image := Image.create(128, 64, false, Image.FORMAT_RGB8)
