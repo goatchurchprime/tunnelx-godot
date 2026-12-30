@@ -25,7 +25,7 @@ func _run() -> void:
 	for factor in [1, 2]:
 		panel.get_node("Resolution").select(factor - 1)
 		panel.get_node("Resolution").item_selected.emit(factor - 1)
-		editor.get_node("%Display").get_popup().id_pressed.emit(12)
+		editor.get_node("%File").get_popup().id_pressed.emit(12)
 		while panel._busy:
 			await process_frame
 		assert(dialog.visible and panel._image.get_size() == pixels * factor)
@@ -67,7 +67,7 @@ func _run() -> void:
 	panel = embedded.get_node("%print")
 	dialog = embedded.get_node("%PrintPreview")
 	save = embedded.get_node("%SavePNG")
-	embedded.get_node("%Display").get_popup().id_pressed.emit(12)
+	embedded.get_node("%File").get_popup().id_pressed.emit(12)
 	while panel._busy:
 		await process_frame
 	assert(dialog.visible and dialog.is_embedded() and embedded._embedded_modal == dialog)

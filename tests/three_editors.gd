@@ -31,7 +31,6 @@ func _ready() -> void:
 		pane.get_node("Connect").pressed.connect(_connect_player.bind(i) if _fixed_slots else _action.bind(i))
 		pane.get_node("Prepare").pressed.connect(_join_progressive.bind(i))
 		# Keep the active menus accessible even at three panes in 1280 px.
-		editor.get_node("Menus/Elevation").hide()
 		editor.get_node("Menus/Help").hide()
 		editor.get_viewport().size_changed.connect(_size_menus.bind(editor))
 		_size_menus(editor)

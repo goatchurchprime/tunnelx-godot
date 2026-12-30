@@ -30,7 +30,9 @@ func _run() -> void:
 	root.add_child(scene)
 	await process_frame
 	var doc = scene.document
+	assert(not scene.has_node("Menus/Subset") and not scene.has_node("Menus/Elevation"))
 	var panel = scene.get_node("%subs")
+	assert(not scene.get_node("%InverseSubset").button_pressed and not scene.get_node("%AddNewPaths").button_pressed)
 	var styles = panel._styles
 	var fish: bool = doc.paths.size() == 11212
 	var first := "farrazor" if fish else "test wall"
@@ -54,9 +56,9 @@ func _run() -> void:
 	var hits: int = doc.paths.filter(func(p): return panel._matches(p)).size()
 	print("Members ",hits)
 	assert(hits == (1045 if fish else 1))
-	scene.get_node("%Display").get_popup().id_pressed.emit(9)
+	scene.get_node("%InverseSubset").button_pressed = true
 	assert(not panel._matches(path))
-	scene.get_node("%Display").get_popup().id_pressed.emit(9)
+	scene.get_node("%InverseSubset").button_pressed = false
 	scene.get_node("%RemoveSubset").pressed.emit()
 	assert(first not in path._subsets)
 	assert(scene._selected.is_empty())
@@ -76,7 +78,7 @@ func _run() -> void:
 	assert("red" in panel._included)
 	await _click(panel._tree, panel._items[first], true)
 	assert(panel._direct.size() == 2 and first in panel._direct)
-	scene.get_node("%Display").get_popup().id_pressed.emit(8)
+	scene.get_node("%Transitive").button_pressed = false
 	assert("red" not in panel._included)
 	scene._clear_subset_selection()
 	await _click(panel._tree, panel._items.red)
@@ -101,7 +103,7 @@ func _run() -> void:
 	scene._back()
 	scene._back()
 	assert(Writer._encode(doc) == saved)
-	scene.get_node("%Subset").get_popup().id_pressed.emit(3)
+	scene.get_node("%AddNewPaths").button_pressed = true
 	scene._draw_click(Vector2.ZERO, -1, false, false)
 	scene._draw_click(Vector2(1, 1), -1, true, false)
 	assert(doc.paths[-1]._subsets == PackedStringArray(["red"]))
@@ -161,7 +163,7 @@ func _run() -> void:
 		print("Mapped areas ",coloured)
 		await _click(panel._tree, panel._items.red)
 		assert(panel._included.size() == 1)
-		scene.get_node("%Display").get_popup().id_pressed.emit(8)
+		scene.get_node("%Transitive").button_pressed = true
 		assert(panel._included.size() == 23)
 		scene._clear_subset_selection()
 		scene._set_area_colour(1)

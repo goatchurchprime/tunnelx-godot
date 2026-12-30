@@ -14,7 +14,7 @@ func _run() -> void:
 	assert(menu.get_item_text(menu.get_item_index(toggle)) == "Station Names")
 	menu.id_pressed.emit(toggle)
 	await process_frame
-	assert(stations.visible and menu.is_item_checked(11))
+	assert(stations.visible and menu.is_item_checked(menu.get_item_index(toggle)))
 	var first := -1
 	var count := 0
 	for path in editor.document.paths:

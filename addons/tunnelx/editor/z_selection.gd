@@ -103,7 +103,6 @@ func _publish() -> void:
 	var low := _offset + _limits.x * 0.1
 	var high := _offset + _limits.y * 0.1
 	$Enabled.set_pressed_no_signal(_enabled)
-	owner._display.set_item_checked(13, _enabled)
 	$Fields/Lower.set_value_no_signal(low)
 	$Fields/Upper.set_value_no_signal(high)
 	$Thickness.text = "Thickness   %.2f m" % (high - low)

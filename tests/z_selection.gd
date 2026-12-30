@@ -29,8 +29,10 @@ func _run() -> void:
 	var path = doc.paths[0]
 	editor._selected.assign([0])
 	editor._publish_selection()
-	popup.id_pressed.emit(13)
-	assert(panel.visible and panel._enabled and popup.is_item_checked(13))
+	assert(popup.get_item_index(13) == -1)
+	editor.get_node("%Panels").current_tab = panel.get_index()
+	panel.get_node("Enabled").button_pressed = true
+	assert(panel.visible and panel._enabled)
 	assert(editor.get_node("%ZRange").visible)
 	var limits: Vector2 = panel._limits
 	print("Selection ",limits," offsets ",doc.offset, " plan ",plan.size)
@@ -104,7 +106,7 @@ func _run() -> void:
 			await _sweep(panel, plan)
 			break
 	assert(before == _meshes(editor.world))
-	popup.id_pressed.emit(13)
+	panel.get_node("Enabled").button_pressed = false
 	assert(not panel._enabled and not editor.get_node("%ZRange").visible)
 	assert(xml == editor.Writer._encode(doc))
 	print("Z selection passed, no mesh changes or XML changes")

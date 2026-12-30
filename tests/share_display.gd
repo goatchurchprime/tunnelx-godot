@@ -10,13 +10,13 @@ func _run() -> void:
 	var c = scene._editors[2]
 	var fish: int = _collab(0)._active.key
 	a._display.about_to_popup.emit()
-	assert(a._display.is_item_disabled(14))
+	assert(a._display.is_item_disabled(a._display.get_item_index(14)))
 	scene._action(0)
 	scene._action(1)
 	await _wait_join()
 	_edit(1, fish)
 	a._display.about_to_popup.emit()
-	assert(not a._display.is_item_disabled(14))
+	assert(not a._display.is_item_disabled(a._display.get_item_index(14)))
 	var focus = b.camera.focus
 	var size = b.camera.size
 	var original := Writer._encode(b.document)
@@ -28,8 +28,13 @@ func _run() -> void:
 	a._display.id_pressed.emit(14)
 	await _settle()
 	for index in flags:
-		assert(a._display.is_item_checked(index) == b._display.is_item_checked(index))
+		assert(a._display.is_item_checked(a._display.get_item_index(index)) == b._display.is_item_checked(b._display.get_item_index(index)))
 	assert(b.get_node("%img/GreyTracing").button_pressed)
+	var grid = b.get_node("%DisplayIcons")
+	for button in grid.get_children():
+		if button.has_meta("display_id") and button.toggle_mode:
+			var id: int = button.get_meta("display_id")
+			assert(button.button_pressed == (b._display.is_item_checked(b._display.get_item_index(id)) != (id == 10)))
 	assert(b.get_node("%Z")._enabled and b.get_node("%Z")._limits == Vector2(-15.5, 28.25))
 	assert(b.camera.focus == focus and b.camera.size == size)
 	assert(Writer._encode(b.document) == original and b._history._timeline.is_empty())

@@ -150,7 +150,7 @@ func receive_message(sender: int, bytes: PackedByteArray) -> void:
 		"edit":
 			_queue(_route(message.key), sender, message.event)
 
-# Menu indices stay local. Only named choices travel between editors.
+# Menu IDs stay local. Only named choices travel between editors.
 const _DISPLAY_FLAGS := {"centreline": 0, "connective": 1, "nodes": 3, "not_dotted": 4,
 		"areas": 5, "show_background": 7, "hide_splines": 10, "station_names": 11}
 
@@ -163,7 +163,7 @@ func _share_display() -> void:
 		return
 	var flags := {"grey_tracing": %img/GreyTracing.button_pressed}
 	for name in _DISPLAY_FLAGS:
-		flags[name] = _editor._display.is_item_checked(_DISPLAY_FLAGS[name])
+		flags[name] = _editor._display.is_item_checked(_editor._display.get_item_index(_DISPLAY_FLAGS[name]))
 	_broadcast({"kind": "display", "key": _active.key, "flags": flags,
 			"thin_z": {"enabled": %Z._enabled, "lower": %Z._limits.x, "upper": %Z._limits.y}})
 	%Status.text = "Sent display settings to peers editing this sketch."
@@ -190,14 +190,15 @@ func _receive_display(sender: int, message: Dictionary) -> void:
 	var menu: PopupMenu = _editor._display
 	var layers_changed := false
 	for name in _DISPLAY_FLAGS:
-		var index: int = _DISPLAY_FLAGS[name]
+		var id: int = _DISPLAY_FLAGS[name]
+		var index := menu.get_item_index(id)
 		if menu.is_item_checked(index) == flags[name]:
 			continue
-		if index in [0, 1, 3]:
+		if id in [0, 1, 3]:
 			menu.set_item_checked(index, flags[name])
 			layers_changed = true
 		else:
-			menu.id_pressed.emit(index)
+			menu.id_pressed.emit(id)
 	if layers_changed:
 		_editor._sync_layers()
 	%img/GreyTracing.button_pressed = flags.grey_tracing

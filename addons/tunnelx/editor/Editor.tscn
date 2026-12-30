@@ -1,5 +1,7 @@
 [gd_scene format=3]
 
+[ext_resource type="Script" path="res://addons/tunnelx/editor/display_icon.gd" id="display_icon"]
+
 [ext_resource type="Script" path="res://addons/tunnelx/editor/z_selection.gd" id="z_selection"]
 [ext_resource type="Script" path="res://addons/tunnelx/editor/sketch_link.gd" id="link"]
 [ext_resource type="Script" path="res://addons/tunnelx/editor/collaboration.gd" id="collab"]
@@ -153,7 +155,7 @@ theme_override_constants/separation = 0
 unique_name_in_owner = true
 layout_mode = 2
 text = "File"
-item_count = 6
+item_count = 7
 popup/item_0/text = "Open…"
 popup/item_0/id = 0
 popup/item_1/text = "Open Survex…"
@@ -166,6 +168,8 @@ popup/item_4/text = "Save"
 popup/item_4/id = 5
 popup/item_5/text = "Save As…"
 popup/item_5/id = 2
+popup/item_6/text = "Black and White Preview…"
+popup/item_6/id = 12
 
 [node name="View" type="MenuButton" parent="Menus" unique_id=2112163648]
 unique_name_in_owner = true
@@ -184,7 +188,7 @@ popup/item_2/checkable = 1
 unique_name_in_owner = true
 layout_mode = 2
 text = "Display"
-item_count = 16
+item_count = 11
 popup/item_0/text = "Centreline"
 popup/item_0/checked = true
 popup/item_0/checkable = 1
@@ -193,11 +197,9 @@ popup/item_1/text = "Connective"
 popup/item_1/checked = true
 popup/item_1/checkable = 1
 popup/item_1/id = 1
-popup/item_2/text = "Invisible"
-popup/item_2/disabled = true
-popup/item_2/checked = true
+popup/item_2/text = "Station Names"
+popup/item_2/id = 11
 popup/item_2/checkable = 1
-popup/item_2/id = 2
 popup/item_3/text = "Show Nodes"
 popup/item_3/checked = true
 popup/item_3/checkable = 1
@@ -215,29 +217,14 @@ popup/item_7/text = "Show Background"
 popup/item_7/id = 7
 popup/item_7/checkable = 1
 popup/item_7/checked = true
-popup/item_8/text = "Transitive Subset"
-popup/item_8/id = 8
+popup/item_8/text = "Pitch whiskers"
+popup/item_8/id = 15
 popup/item_8/checkable = 1
-popup/item_8/checked = true
-popup/item_9/text = "Inverse Subset"
-popup/item_9/id = 9
+popup/item_9/text = "Hide Splines"
+popup/item_9/id = 10
 popup/item_9/checkable = 1
-popup/item_10/text = "Hide Splines"
-popup/item_10/id = 10
-popup/item_10/checkable = 1
-popup/item_11/text = "Station Names"
-popup/item_11/id = 11
-popup/item_11/checkable = 1
-popup/item_12/text = "Black and White Preview…"
-popup/item_12/id = 12
-popup/item_13/text = "Thin Z Selection"
-popup/item_13/id = 13
-popup/item_13/checkable = 1
-popup/item_14/text = "Share display"
-popup/item_14/id = 14
-popup/item_15/text = "Pitch whiskers"
-popup/item_15/id = 15
-popup/item_15/checkable = 1
+popup/item_10/text = "Share display"
+popup/item_10/id = 14
 
 [node name="Action" type="MenuButton" parent="Menus" unique_id=864053838]
 unique_name_in_owner = true
@@ -271,7 +258,7 @@ popup/item_9/checkable = 1
 unique_name_in_owner = true
 layout_mode = 2
 text = "Update"
-item_count = 7
+item_count = 6
 popup/item_0/text = "Verify Node Z"
 popup/item_0/id = 0
 popup/item_1/text = "Verify Areas"
@@ -282,9 +269,6 @@ popup/item_3/text = "Detail Render"
 popup/item_3/id = 3
 popup/item_4/text = "Update Symbol Lay All"
 popup/item_4/id = 4
-popup/item_6/text = "Transfer monitor"
-popup/item_6/id = 6
-popup/item_6/checkable = 1
 popup/item_5/text = "Verify after every edit"
 popup/item_5/id = 5
 popup/item_5/checkable = 1
@@ -364,28 +348,6 @@ access = 2
 [node name="Report" type="AcceptDialog" parent="Menus/Import"]
 title = "Import Centreline"
 dialog_autowrap = true
-
-[node name="Elevation" type="MenuButton" parent="Menus" unique_id=165478620]
-unique_name_in_owner = true
-layout_mode = 2
-tooltip_text = "Unavailable in the viewer"
-disabled = true
-text = "Elevation"
-
-[node name="Subset" type="MenuButton" parent="Menus" unique_id=206653650]
-unique_name_in_owner = true
-layout_mode = 2
-text = "Subset"
-item_count = 4
-popup/item_0/text = "Add to Subset"
-popup/item_0/id = 0
-popup/item_1/text = "Remove from Subset"
-popup/item_1/id = 1
-popup/item_2/text = "Clear subset selection"
-popup/item_2/id = 2
-popup/item_3/text = "Add new paths subset"
-popup/item_3/id = 3
-popup/item_3/checkable = 1
 
 [node name="Help" type="MenuButton" parent="Menus" unique_id=1229404722]
 unique_name_in_owner = true
@@ -499,8 +461,8 @@ split_offset = 340
 [node name="SidePanel" type="VSplitContainer" parent="Workspace" unique_id=243697822]
 custom_minimum_size = Vector2(324, 0)
 layout_mode = 2
-split_offsets = PackedInt32Array(322)
-split_offset = 322
+split_offsets = PackedInt32Array(264)
+split_offset = 264
 
 [node name="SketchLineStyle" type="VBoxContainer" parent="Workspace/SidePanel" unique_id=1382358315]
 layout_mode = 2
@@ -673,6 +635,100 @@ tooltip_text = "Delete selected paths (Ctrl+Delete)"
 theme_override_font_sizes/font_size = 11
 text = "Delete"
 
+[node name="DisplayIcons" type="HBoxContainer" parent="Workspace/SidePanel/SketchLineStyle"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 1
+
+[node name="Centrelines" type="Button" parent="Workspace/SidePanel/SketchLineStyle/DisplayIcons"]
+custom_minimum_size = Vector2(30, 30)
+layout_mode = 2
+size_flags_horizontal = 3
+tooltip_text = "Centreline"
+flat = true
+toggle_mode = true
+script = ExtResource("display_icon")
+metadata/display_id = 0
+
+[node name="Connectives" type="Button" parent="Workspace/SidePanel/SketchLineStyle/DisplayIcons"]
+custom_minimum_size = Vector2(30, 30)
+layout_mode = 2
+size_flags_horizontal = 3
+tooltip_text = "Connective"
+flat = true
+toggle_mode = true
+script = ExtResource("display_icon")
+metadata/display_id = 1
+
+[node name="Nodes" type="Button" parent="Workspace/SidePanel/SketchLineStyle/DisplayIcons"]
+custom_minimum_size = Vector2(30, 30)
+layout_mode = 2
+size_flags_horizontal = 3
+tooltip_text = "Show nodes"
+flat = true
+toggle_mode = true
+script = ExtResource("display_icon")
+metadata/display_id = 3
+
+[node name="Stations" type="Button" parent="Workspace/SidePanel/SketchLineStyle/DisplayIcons"]
+custom_minimum_size = Vector2(30, 30)
+layout_mode = 2
+size_flags_horizontal = 3
+tooltip_text = "Station names"
+flat = true
+toggle_mode = true
+script = ExtResource("display_icon")
+metadata/display_id = 11
+
+[node name="Areas" type="Button" parent="Workspace/SidePanel/SketchLineStyle/DisplayIcons"]
+custom_minimum_size = Vector2(30, 30)
+layout_mode = 2
+size_flags_horizontal = 3
+tooltip_text = "Areas"
+flat = true
+toggle_mode = true
+script = ExtResource("display_icon")
+metadata/display_id = 5
+
+[node name="Stripe" type="Button" parent="Workspace/SidePanel/SketchLineStyle/DisplayIcons"]
+custom_minimum_size = Vector2(30, 30)
+layout_mode = 2
+size_flags_horizontal = 3
+tooltip_text = "Stripe areas until the view moves or the drawing changes"
+flat = true
+script = ExtResource("display_icon")
+metadata/display_id = 6
+
+[node name="Splines" type="Button" parent="Workspace/SidePanel/SketchLineStyle/DisplayIcons"]
+custom_minimum_size = Vector2(30, 30)
+layout_mode = 2
+size_flags_horizontal = 3
+tooltip_text = "Show splines"
+flat = true
+toggle_mode = true
+script = ExtResource("display_icon")
+metadata/display_id = 10
+
+[node name="Whiskers" type="Button" parent="Workspace/SidePanel/SketchLineStyle/DisplayIcons"]
+custom_minimum_size = Vector2(30, 30)
+layout_mode = 2
+size_flags_horizontal = 3
+tooltip_text = "Pitch whiskers"
+flat = true
+toggle_mode = true
+script = ExtResource("display_icon")
+metadata/display_id = 15
+
+[node name="Background" type="Button" parent="Workspace/SidePanel/SketchLineStyle/DisplayIcons"]
+custom_minimum_size = Vector2(30, 30)
+layout_mode = 2
+size_flags_horizontal = 3
+tooltip_text = "Show background images"
+flat = true
+toggle_mode = true
+script = ExtResource("display_icon")
+metadata/display_id = 7
+
 [node name="WriteTextDialog" parent="Workspace/SidePanel/SketchLineStyle" instance=ExtResource("7")]
 unique_name_in_owner = true
 visible = false
@@ -754,6 +810,7 @@ custom_minimum_size = Vector2(0, 90)
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_vertical = 3
+theme_override_constants/v_separation = 2
 columns = 2
 
 [node name="Thicker" type="Button" parent="Workspace/SidePanel/SketchLineStyle/NonConnective" unique_id=494308307]
@@ -770,23 +827,13 @@ size_flags_horizontal = 3
 size_flags_vertical = 3
 text = "Stroke <<"
 
-[node name="Gap" type="Label" parent="Workspace/SidePanel/SketchLineStyle/NonConnective" unique_id=752449693]
-layout_mode = 2
-size_flags_horizontal = 3
-size_flags_vertical = 3
-
-[node name="Gap2" type="Label" parent="Workspace/SidePanel/SketchLineStyle/NonConnective" unique_id=906819269]
-layout_mode = 2
-size_flags_horizontal = 3
-size_flags_vertical = 3
-
 [node name="Symbols" type="Button" parent="Workspace/SidePanel/SketchLineStyle/NonConnective" unique_id=1844243207]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
 tooltip_text = "Lay out symbols for the areas in view. Use Update → Update Symbol Lay All for the entire drawing."
-text = "Update Symbol Lay"
+text = "Symbol Layout"
 
 [node name="DetailRender" type="Button" parent="Workspace/SidePanel/SketchLineStyle/NonConnective" unique_id=571919075]
 unique_name_in_owner = true
@@ -795,16 +842,6 @@ size_flags_horizontal = 3
 size_flags_vertical = 3
 tooltip_text = "Render once with the current style and layout. Redrawing the sketch restores the editor."
 text = "Detail Render"
-
-[node name="Space" type="Label" parent="Workspace/SidePanel/SketchLineStyle/NonConnective" unique_id=1410606073]
-layout_mode = 2
-size_flags_horizontal = 3
-size_flags_vertical = 3
-
-[node name="Space2" type="Label" parent="Workspace/SidePanel/SketchLineStyle/NonConnective" unique_id=2054775640]
-layout_mode = 2
-size_flags_horizontal = 3
-size_flags_vertical = 3
 
 [node name="Subtypes" type="Label" parent="Workspace/SidePanel/SketchLineStyle/NonConnective" unique_id=377582237]
 layout_mode = 2
@@ -926,11 +963,35 @@ hide_root = true
 select_mode = 2
 allow_reselect = true
 
-[node name="Membership" type="OptionButton" parent="Workspace/SidePanel/SidebarTabs/Panels/subs"]
+[node name="Selection" type="GridContainer" parent="Workspace/SidePanel/SidebarTabs/Panels/subs"]
+layout_mode = 2
+columns = 2
+
+[node name="Membership" type="OptionButton" parent="Workspace/SidePanel/SidebarTabs/Panels/subs/Selection"]
 unique_name_in_owner = true
+size_flags_horizontal = 3
 layout_mode = 2
 fit_to_longest_item = false
 clip_text = true
+
+[node name="Transitive" type="CheckBox" parent="Workspace/SidePanel/SidebarTabs/Panels/subs/Selection"]
+unique_name_in_owner = true
+layout_mode = 2
+button_pressed = true
+text = "Transitive Subset"
+tooltip_text = "Include child subsets in the filter. Add and Remove still use the selected subset."
+
+[node name="AddNewPaths" type="CheckBox" parent="Workspace/SidePanel/SidebarTabs/Panels/subs/Selection"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Add new paths"
+tooltip_text = "Assign newly drawn paths to the directly selected subsets."
+
+[node name="InverseSubset" type="CheckBox" parent="Workspace/SidePanel/SidebarTabs/Panels/subs/Selection"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Inverse Subset"
+tooltip_text = "Show paths outside the selected subsets instead."
 
 [node name="img" type="VBoxContainer" parent="Workspace/SidePanel/SidebarTabs/Panels" unique_id=855017385]
 unique_name_in_owner = true

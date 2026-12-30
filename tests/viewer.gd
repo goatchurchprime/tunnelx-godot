@@ -98,8 +98,7 @@ func _run() -> void:
 	display.id_pressed.emit(1)
 	assert(scene.world.get_node("Connective").visible)
 	assert(scene.world.get_node("Invisible").visible)
-	assert(display.is_item_checked(2))
-	assert(scene.get_node("%Display").get_popup().is_item_disabled(2))
+	assert(display.get_item_index(2) == -1)
 	scene.get_node("%Display").get_popup().id_pressed.emit(4)
 	assert(ink.get_shader_parameter("not_dotted"))
 	var editor_mesh = scene.world._lines[doc.paths[2]._path_id].mesh

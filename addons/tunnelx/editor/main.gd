@@ -16,6 +16,7 @@ var _selected_area := -1
 var _area_colour := 2
 var _colours := preload("plan_colours.gd").new()
 var _detail_view := Rect2()
+var _stripe_view := Rect2()
 var _editor_meshes := {}
 var _tints: Image
 var _draft: Draft
@@ -146,14 +147,9 @@ func _ready() -> void:
 	%AddSubset.pressed.connect(_change_membership.bind(true))
 	%RemoveSubset.pressed.connect(_change_membership.bind(false))
 	%ClearSubset.pressed.connect(_clear_subset_selection)
-	%Subset.get_popup().id_pressed.connect(func(id):
-		match id:
-			0, 1: _change_membership(id == 0)
-			2: _clear_subset_selection()
-			3: %Subset.get_popup().toggle_item_checked(3)
-	)
+	%Transitive.toggled.connect(func(_on): _subset_selection())
+	%InverseSubset.toggled.connect(func(_on): _subset_selection())
 	%Panels.tab_changed.connect(func(tab):
-		%Update.get_popup().set_item_checked(6, tab == %TransferMonitor.get_index())
 		if tab == 1:
 			_list_images())
 	%ShowBackground.toggled.connect(func(enabled):
@@ -220,7 +216,11 @@ func _ready() -> void:
 		elif id == 5:
 			_save_current()
 		elif id == 2:
-			_save_as())
+			_save_as()
+		elif id == 12:
+			_detail_preview(false)
+			%Panels.current_tab = %print.get_index()
+			%print._preview())
 	%SaveFile.file_selected.connect(_save_copy)
 	%Back.pressed.connect(_back)
 	%BackAlt.pressed.connect(_redo)
@@ -245,8 +245,6 @@ func _ready() -> void:
 			_verify(id == 0, id == 1, _action_name())
 		elif id == 5:
 			%Update.get_popup().toggle_item_checked(5)
-		elif id == 6:
-			%Panels.current_tab = %Panels.get_previous_tab() if %TransferMonitor.visible else %TransferMonitor.get_index()
 		elif id in [2, 4]:
 			_update_symbols(id == 4)
 		elif id == 3:
@@ -254,28 +252,25 @@ func _ready() -> void:
 	%Symbols.pressed.connect(_update_symbols)
 	%Thicker.pressed.connect(_stroke.bind(1))
 	%Thinner.pressed.connect(_stroke.bind(-1))
+	for button in %DisplayIcons.get_children():
+		button.pressed.connect(_display.id_pressed.emit.bind(button.get_meta("display_id")))
+	_display.menu_changed.connect(_sync_display_buttons)
+	_sync_display_buttons()
 	_display.about_to_popup.connect(func():
-		_display.set_item_disabled(14, not $Collaboration._can_share_display()))
+		_display.set_item_disabled(_display.get_item_index(14), not $Collaboration._can_share_display()))
 	_display.id_pressed.connect(func(id):
 		if id == 14:
 			$Collaboration._share_display()
 			return
 		_detail_preview(false)
+		var index := _display.get_item_index(id)
 		if id == 15:
-			_display.toggle_item_checked(id)
-			world.get_node("Paths").material_override.set_shader_parameter("pitch_whiskers", _display.is_item_checked(id))
-			return
-		if id == 13:
-			%Panels.current_tab = %Z.get_index()
-			%Z._toggle(not %Z._enabled)
-			return
-		if id == 12:
-			%Panels.current_tab = %print.get_index()
-			%print._preview()
+			_display.toggle_item_checked(index)
+			world.get_node("Paths").material_override.set_shader_parameter("pitch_whiskers", _display.is_item_checked(index))
 			return
 		if id == 11:
-			_display.toggle_item_checked(id)
-			%PlanStations.visible = _display.is_item_checked(id)
+			_display.toggle_item_checked(index)
+			%PlanStations.visible = _display.is_item_checked(index)
 			if %PlanStations.visible and document:
 				_collect_visible_nodes()
 			else:
@@ -283,12 +278,8 @@ func _ready() -> void:
 			%PlanNodes.queue_redraw()
 			return
 		if id == 10:
-			_display.toggle_item_checked(id)
-			_set_curve_tolerance(0.0 if _display.is_item_checked(id) else Sketch.OnePath._FLATNESS)
-			return
-		if id in [8, 9]:
-			_display.toggle_item_checked(id)
-			_subset_selection()
+			_display.toggle_item_checked(index)
+			_set_curve_tolerance(0.0 if _display.is_item_checked(index) else Sketch.OnePath._FLATNESS)
 			return
 		if id == 7:
 			%ShowBackground.button_pressed = not %ShowBackground.button_pressed
@@ -303,7 +294,7 @@ func _ready() -> void:
 			_set_not_dotted(not _display.is_item_checked(4))
 			return
 		if id in [0, 1, 3]:
-			_display.toggle_item_checked(id)
+			_display.toggle_item_checked(index)
 			_sync_layers())
 	_sync_layers()
 	_set_not_dotted(false)
@@ -354,6 +345,14 @@ func _open_entry() -> void:
 		%Status.text = "Remote Survex includes are not supported yet. Use Download for this file."
 	else:
 		%Status.text = "Use Download to cache this file."
+
+func _sync_display_buttons() -> void:
+	for button in %DisplayIcons.get_children():
+		var id: int = button.get_meta("display_id")
+		var index := _display.get_item_index(id)
+		button.disabled = _display.is_item_disabled(index)
+		if button.toggle_mode:
+			button.set_pressed_no_signal(_display.is_item_checked(index) != (id == 10))
 
 func _set_not_dotted(enabled: bool) -> void:
 	_detail_preview(false)
@@ -616,10 +615,11 @@ func _keep_input(state: Dictionary) -> void:
 func _edit_controls(enabled: bool) -> void:
 	$Workspace/SidePanel/SketchLineStyle.visible = enabled and not %TabsOnly.button_pressed
 	%TabsOnly.visible = enabled
-	for menu in [%Action, %Import, %Subset]:
+	for menu in [%Action, %Import]:
 		menu.disabled = not enabled
-	for index in [3, 4, 5, 6, 7, 8, 9, 11, 12, 13]:
-		_display.set_item_disabled(index, not enabled)
+	for id in [3, 4, 5, 6, 7, 11]:
+		_display.set_item_disabled(_display.get_item_index(id), not enabled)
+	%File.get_popup().set_item_disabled(%File.get_popup().get_item_index(12), not enabled)
 	for index in [3, 4]:
 		%File.get_popup().set_item_disabled(index, not enabled)
 	for index in [0, 1, 2, 3, 4]:
@@ -698,7 +698,7 @@ func _switch_sketch(row: TreeItem) -> void:
 	if _draft:
 		_stroke_number += 1
 	world._tolerance = state.get("flatness", Sketch.OnePath._FLATNESS)
-	if _display.is_item_checked(10):
+	if _display.is_item_checked(_display.get_item_index(10)):
 		world._tolerance = 0.0
 	elif world._tolerance == 0.0:
 		world._tolerance = Sketch.OnePath._FLATNESS
@@ -798,8 +798,7 @@ func _restore_subsets(state: Dictionary) -> void:
 		%subs._mapping = state.mapping.duplicate()
 		styles._mapping = %subs._mapping
 		%subs._build(document)
-		var popup: PopupMenu = %Display.get_popup()
-		%subs._read_selection(popup.is_item_checked(8), popup.is_item_checked(9))
+		%subs._read_selection(%Transitive.button_pressed, %InverseSubset.button_pressed)
 	%PlanLabels._styles = styles
 	%PlanLabels._outside.clear()
 	world._styles = styles
@@ -1040,14 +1039,13 @@ func _detail_preview(enabled: bool) -> void:
 	if enabled:
 		world._rebuild(document, ["Paths", "Centreline"])
 		world.get_node("AreaFill").mesh = AreaFill._mesh(_areas, true, document.paths, world._tolerance)
-	_display.set_item_checked(2, not enabled)
 	world.get_node("Invisible").visible = not enabled
 	world.get_node("Connective").visible = _display.is_item_checked(1) and not enabled
 	%PlanNodes.visible = _display.is_item_checked(3) and not enabled
 	%img._visibility()
 	%DrawingPreview.visible = not enabled
 	%PlanLabels._detail = enabled
-	%PlanStations.visible = not enabled and _display.is_item_checked(11)
+	%PlanStations.visible = not enabled and _display.is_item_checked(_display.get_item_index(11))
 	_recolour()
 	_publish_selection()
 	%PlanLabels.queue_redraw()
@@ -1170,6 +1168,10 @@ func _set_area_colour(mode: int) -> void:
 
 func _process(_delta: float) -> void:
 	# Includes viewport resizing and camera changes outside mouse input.
+	if _stripe_view.has_area():
+		if _image_view() == _stripe_view:
+			return # Postpone spline refinement while showing the one-shot mesh.
+		_end_stripes()
 	if world._detail and _image_view() != _detail_view:
 		_detail_preview(false)
 
@@ -1234,15 +1236,19 @@ func _stripe_areas() -> void:
 	_show_areas(true)
 	world._show_faces(false)
 	world.get_node("AreaFill").mesh = AreaFill._build_fill(_areas, document.paths, world._tolerance, false, true)
+	_stripe_view = _image_view()
 	_fill.set_shader_parameter("stripes", true)
 
 func _end_stripes() -> void:
 	if _fill.get_shader_parameter("stripes"):
+		_stripe_view = Rect2()
 		_fill.set_shader_parameter("stripes", false)
 		world.get_node("AreaFill").mesh = null
 		world._show_faces(true)
 
 func _show_areas(enabled: bool) -> void:
+	if not enabled:
+		_end_stripes()
 	_display.set_item_checked(5, enabled)
 	world.get_node("AreaFill").visible = enabled
 	%AreaKey.visible = enabled and not _colours._cuts and _area_colour == 1 and not _areas.is_empty()
@@ -1451,7 +1457,6 @@ func _inspect(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and not event.relative.is_zero_approx():
 		if event.button_mask & MOUSE_BUTTON_MASK_MIDDLE:
 			_detail_preview(false)
-		_end_stripes()
 	if event is InputEventMouseButton and event.pressed:
 		if event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 			_detail_preview(false)
@@ -1658,7 +1663,7 @@ func _draw_click(point: Vector2, node: int, finish: bool, continuing: bool) -> v
 			%Status.text = "Add another point before finishing this path."
 			return
 		path.splined = _draw_splined and path.style != "centreline"
-		if %Subset.get_popup().is_item_checked(3):
+		if %AddNewPaths.button_pressed:
 			path._subsets = %subs._direct.duplicate()
 		var created: Array[int] = []
 		for id in [path.start, path.finish]:
@@ -1707,6 +1712,7 @@ func _commit_edit(label: String, before: Dictionary, appended_nodes = null) -> v
 	_history_changed()
 
 func _history_changed() -> void:
+	_end_stripes()
 	if not _panels_pending:
 		_update_title()
 		%Downsketch._clear()
@@ -2384,6 +2390,12 @@ func _apply_appearance(state: Dictionary) -> void:
 	_appearance_pending = not is_visible_in_tree()
 	if _appearance_pending:
 		return
+	# Mapping changes can redraw during replay, before _present_history
+	# restores the selection by ID. The old indices belong to the old paths.
+	if _history and _history._batch._rebuild:
+		_selected.clear()
+		_selected_area = -1
+	_areas = document._areas
 	%subs._build(document)
 	_refresh_style()
 
@@ -2401,8 +2413,7 @@ func _subset_selection() -> void:
 	_detail_preview(false)
 	if not document or %subs._building:
 		return
-	var popup: PopupMenu = %Display.get_popup()
-	%subs._read_selection(popup.is_item_checked(8), popup.is_item_checked(9))
+	%subs._read_selection(%Transitive.button_pressed, %InverseSubset.button_pressed)
 	if _colours._cuts:
 		_publish_selection()
 		return
@@ -2448,8 +2459,6 @@ func _membership_controls() -> void:
 	var disabled: bool = _draft != null or %subs._direct.is_empty() or paths.is_empty()
 	%AddSubset.disabled = disabled
 	%RemoveSubset.disabled = disabled
-	%Subset.get_popup().set_item_disabled(0, disabled)
-	%Subset.get_popup().set_item_disabled(1, disabled)
 
 func _change_membership(add: bool) -> void:
 	if %AddSubset.disabled:

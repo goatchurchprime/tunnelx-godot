@@ -149,7 +149,16 @@ func _run() -> void:
 	scene.get_node("%Colour").item_selected.emit(0)
 	assert(not scene.get_node("%AreaKey").visible)
 	assert(Fill._subset_colour(["red", "blue"]) == Color("5555ff88"))
-	scene.get_node("%Display").get_popup().id_pressed.emit(6)
+	var grid = scene.get_node("%DisplayIcons")
+	assert(grid.get_node("Areas").button_pressed)
+	for name in ["Nodes", "Splines", "Whiskers", "Background"]:
+		var button = grid.get_node(name)
+		var before: bool = button.button_pressed
+		button.pressed.emit()
+		assert(button.button_pressed != before)
+		button.pressed.emit()
+		assert(button.button_pressed == before)
+	grid.get_node("Stripe").pressed.emit()
 	assert(scene._fill.get_shader_parameter("stripes"))
 	assert(layer.mesh and not layer.get_child(0).visible)
 	var preview = weakref(layer.mesh)
@@ -158,6 +167,12 @@ func _run() -> void:
 	var motion := InputEventMouseMotion.new()
 	motion.relative = Vector2(3, 1)
 	scene._inspect(motion)
+	await process_frame
+	assert(scene._fill.get_shader_parameter("stripes") and layer.mesh == preview.get_ref())
+	scene.camera.focus += Vector3.RIGHT
+	scene.camera._update_pose()
+	await process_frame
+	await process_frame
 	assert(not scene._fill.get_shader_parameter("stripes"))
 	assert(not layer.mesh and not preview.get_ref() and layer.get_child(0).visible)
 	scene._fit()
@@ -173,7 +188,10 @@ func _run() -> void:
 	var target: Sketch.OneArea = scene._areas[scene._selected_area]
 	assert(target.effect == 2 and scene._mask.get_pixel(9, 0).r == 1)
 	assert(not scene.get_node("%AddSubset").disabled)
+	grid.get_node("Stripe").pressed.emit()
+	assert(scene._fill.get_shader_parameter("stripes"))
 	scene.get_node("%AddSubset").pressed.emit()
+	assert(not scene._fill.get_shader_parameter("stripes"))
 	assert(target._visible and "red" in doc.paths[9]._subsets)
 	assert(layer.get_child(0).mesh.surface_get_array_len(0) == target.triangles.size())
 	assert(panel._direct == PackedStringArray(["red"]))

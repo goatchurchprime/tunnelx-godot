@@ -175,7 +175,7 @@ func _test_spline() -> void:
 	var edits: int = scene._history._timeline.size()
 	display.id_pressed.emit(10)
 	scene._process(0.5)
-	assert(display.is_item_checked(10) and scene.world._tolerance == 0.0)
+	assert(display.is_item_checked(display.get_item_index(10)) and scene.world._tolerance == 0.0)
 	assert(scene._areas[0]._plan_points.size() == 4 and wall.splined and button.button_pressed)
 	assert(scene.world._parts[scene.world._lines[wall._path_id]][wall._path_id].vertices.size() == 16)
 	scene._pick_path(camera.unproject_position(Vector3(point.x, 0, point.y) * 0.1), false)

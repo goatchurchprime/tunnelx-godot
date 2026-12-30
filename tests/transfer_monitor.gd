@@ -15,7 +15,7 @@ func _run() -> void:
 	await process_frame
 	var doc = editor.document
 	var original := Writer._encode(doc)
-	var menu = editor.get_node("%Update").get_popup()
+	assert(editor.get_node("%Update").get_popup().get_item_index(6) == -1)
 	var monitor = editor.get_node("%TransferMonitor")
 	var history = editor._history
 	var tabs = editor.get_node("%Panels")
@@ -34,7 +34,7 @@ func _run() -> void:
 	assert(history._unsaved.size() == 1)
 	tabs.current_tab = monitor.get_index()
 	editor._node_info()
-	assert(not monitor.get_node("Controls").visible and menu.is_item_checked(6))
+	assert(not monitor.get_node("Controls").visible and monitor.visible)
 	var rows: Tree = monitor.get_node("Timeline/Rows")
 	assert(rows.get_root().get_child_count() == 1)
 	rows.get_root().get_first_child().select(0)
@@ -47,7 +47,7 @@ func _run() -> void:
 	assert(bytes_to_var(history._timeline[1].packet).target == deletion.id)
 	assert(rows.get_root().get_child_count() == 2)
 	tabs.current_tab = editor.get_node("%files").get_index()
-	assert(not rows.get_root() and not menu.is_item_checked(6))
+	assert(not rows.get_root() and not monitor.visible)
 	editor._redo()
 	assert(bytes_to_var(history._timeline[2].packet).target == history._timeline[1].id)
 	assert(history._log[2].root == 0 and not history._log[2].has("packet"))
@@ -56,10 +56,10 @@ func _run() -> void:
 	var check := Verify.new()
 	print(check._check(doc, true, true))
 	assert(check._issues.is_empty(), "\n".join(check._issues))
-	menu.id_pressed.emit(6)
+	tabs.current_tab = monitor.get_index()
 	assert(rows.get_root().get_child_count() == 4)
 	editor._start_document(Reader.new().read("res://tests/network.xml"), "Other")
-	assert(not monitor.visible and not menu.is_item_checked(6))
+	assert(not monitor.visible)
 	print("Local Lamport history passed. Deleted ", count, " in ", elapsed,
 		" ms, undo ", reversed, " ms. Edit bytes ", deletion.packet.size(),
 		", inverse bytes ", history._timeline[1].packet.size())
