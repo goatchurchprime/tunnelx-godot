@@ -76,8 +76,9 @@ func _crop_controls() -> void:
 				or guide.style == "centreline" or guide.points.size() not in [2, 3] or not owner._deletable(guide) \
 				or (guide._area_signal != "" and not blank_frame) \
 				or guide._label.get("style", "") != "" or not guide._symbols.is_empty()
-	$Crop/Trim.disabled = not closed
-	$Crop/Trim.set_pressed_no_signal(closed and _state.get("trimmed", {}).has(_active._path_id))
+	var valid := closed and (_cuts.has(_active._path_id) or not Scan._trim_indices(_active, {}).is_empty())
+	$Crop/Trim.disabled = not valid
+	$Crop/Trim.set_pressed_no_signal(valid and _cuts.has(_active._path_id))
 	$Crop/Reset.disabled = not enabled
 	var rectangle: bool = enabled and not _frames[_active]._rectangle(_active).is_empty()
 	for button in [$Crop/Edge, $Crop/In, $Crop/Out]:
@@ -86,11 +87,7 @@ func _crop_controls() -> void:
 func _trim(enabled: bool) -> void:
 	if not _loaded:
 		return
-	var trimmed: Dictionary = _state.get_or_add("trimmed", {})
-	if enabled:
-		trimmed[_active._path_id] = true
-	else:
-		trimmed.erase(_active._path_id)
+	_state.get_or_add("trimmed", {})[_active._path_id] = enabled
 	_refresh()
 
 func _reshape(reset: bool, inward: bool) -> void:
@@ -145,7 +142,7 @@ func _preview() -> void:
 	var scan: Scan = _frames[frame]
 	if scan._pixels.x <= 0 or scan._pixels.y <= 0:
 		return
-	var cut := scan._trim_mesh(frame) if _state.get("trimmed", {}).has(frame._path_id) else null
+	var cut := scan._trim_mesh(frame, _state)
 	preview.mesh = cut if cut else _sheet
 	preview.transform = scan._plane(0.0)
 	preview.show()
@@ -207,7 +204,7 @@ func _find_scans() -> void:
 		if not anchors:
 			continue
 		var scan: Scan = _frames[frame]
-		var trim: bool = _state.get("trimmed", {}).has(frame._path_id)
+		var trim: bool = not Scan._trim_indices(frame, _state).is_empty()
 		var coverage := scan._coverage(doc, frame, anchors, trim)
 		var count := 0
 		var distance := 0.0
@@ -386,7 +383,7 @@ func _select_legs() -> void:
 		%Status.text = "No centreline station attached to this scan."
 		return
 	var scan: Scan = _frames[frame]
-	var trim: bool = _state.get("trimmed", {}).has(frame._path_id)
+	var trim: bool = not Scan._trim_indices(frame, _state).is_empty()
 	var coverage := scan._coverage(doc, frame, anchors, trim)
 	var selection: Array[int] = []
 	for index in coverage.legs:
@@ -447,11 +444,11 @@ func _refresh() -> void:
 			page.material_override = _page.material_override.duplicate()
 			_page.get_parent().add_child(page)
 			_others.append(page)
-		var cut := scan._trim_mesh(path) if _state.get("trimmed", {}).has(id) else null
+		var cut := scan._trim_mesh(path, _state)
 		if cut:
 			_cuts[id] = true
 		page.mesh = cut if cut else _sheet
-		if path == _active and not cut and _state.get("trimmed", {}).has(id):
+		if path == _active and not cut and path.start == path.finish and _state.get("trimmed", {}).get(id, true):
 			$Filename.text = "Cannot trim this outline. Showing full image."
 		page.transform = scan._plane(0.0)
 		page.material_override.set_shader_parameter("scan", data.texture)

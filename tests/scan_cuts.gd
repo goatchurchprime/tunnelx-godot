@@ -36,6 +36,13 @@ func _check_geometry() -> void:
 	frame.style = "connective"
 	frame._area_signal = "frame"
 	frame.points = square
+	assert(Scan._trim_indices(frame, {}).size() == 6)
+	frame.finish = 1
+	assert(Scan._trim_indices(frame, {}).is_empty())
+	frame.finish = 0
+	frame.points = PackedVector2Array([Vector2.ZERO, Vector2.RIGHT, Vector2.RIGHT * 2, Vector2.ZERO])
+	assert(Scan._trim_indices(frame, {}).is_empty())
+	frame.points = square
 	doc._append_path(frame)
 	var link := doc._new_path()
 	link.start = 1
@@ -160,6 +167,7 @@ func _run() -> void:
 	assert(pages.get_child_count() == 1)
 	var spatial = pages.get_child(0)
 	assert(spatial.mesh is ArrayMesh and spatial.mesh.get_faces() == panel._page.mesh.get_faces())
+	var face_count = spatial.mesh.get_faces().size()
 	window.hide()
 	var file := "user://test-scan-cut.xml"
 	assert(editor.Writer._save(doc, file) == OK)
@@ -190,8 +198,28 @@ func _run() -> void:
 	editor._load_file(file)
 	panel._directory = directory
 	await editor._select_image(editor.document.paths[5836])
-	assert(panel._loaded and panel._page.mesh is QuadMesh)
-	panel.get_node("Crop/Trim").button_pressed = true
-	assert(panel._page.mesh is ArrayMesh and panel._page.mesh.get_faces().size() == spatial.mesh.get_faces().size())
+	assert(panel._loaded and panel.get_node("Crop/Trim").button_pressed)
+	assert(panel._page.mesh is ArrayMesh and panel._page.mesh.get_faces().size() == face_count)
+	editor.camera.focus = Vector3(centre.x, 0, centre.y) * 0.1
+	editor.camera.size = maxf(scan._pixels.x, scan._pixels.y) * 0.13 / scan._down
+	editor.camera._update_pose()
+	await _shot("reopened")
+	editor._spatial(2)
+	for i in 4:
+		await process_frame
+	var matched := false
+	for layer in window.get_node("%SpatialView")._layers:
+		if layer._doc != editor.document:
+			continue
+		var page = layer.get_node("Scans").get_child(0)
+		assert(page.mesh is ArrayMesh and page.mesh.get_faces() == panel._page.mesh.get_faces())
+		matched = true
+		window._fit(page.transform * page.get_aabb())
+	assert(matched)
+	if DisplayServer.get_name() != "headless":
+		for i in 4:
+			await process_frame
+		await RenderingServer.frame_post_draw
+		window.get_texture().get_image().save_png("user://scan-reopened-spatial.png")
 	print("Scan lookup, cuts, selection, plan and 3D meshes, join, save, reload and undo passed")
 	quit()

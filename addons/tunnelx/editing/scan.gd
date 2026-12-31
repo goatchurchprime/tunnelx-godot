@@ -150,17 +150,32 @@ func _uv(point: Vector2) -> Vector2:
 func _point_at(uv: Vector2) -> Vector2:
 	return _origin + (uv * _pixels / _down).rotated(_angle)
 
+# The saved Frame is the crop unless this viewer explicitly unticked Trim.
+# Work in drawing coordinates so lookup also works before the bitmap loads.
+static func _trim_indices(frame: Sketch.OnePath, state: Dictionary) -> PackedInt32Array:
+	if not state.get("trimmed", {}).get(frame._path_id, true) or frame.start != frame.finish \
+			or frame.points.size() < 4 or frame.points[0] != frame.points[-1]:
+		return PackedInt32Array()
+	var polygon := frame.points.slice(0, -1)
+	var twice_area := 0.0
+	for i in polygon.size():
+		polygon[i] -= frame.points[0]
+		if i > 0:
+			twice_area += polygon[i - 1].cross(polygon[i])
+	# Godot can return triangles even for a collinear outline.
+	if is_zero_approx(twice_area):
+		return PackedInt32Array()
+	return Geometry2D.triangulate_polygon(polygon)
+
 # In sheet coordinates the same mesh fits both views, even after rotation.
 # Duplicate triangle vertices so each channel can mark one exterior edge.
-func _trim_mesh(frame: Sketch.OnePath) -> ArrayMesh:
-	if frame.start != frame.finish or frame.points.size() < 4:
+func _trim_mesh(frame: Sketch.OnePath, state: Dictionary) -> ArrayMesh:
+	var indices := _trim_indices(frame, state)
+	if indices.is_empty():
 		return null
 	var outline := PackedVector2Array()
 	for i in frame.points.size() - 1:
 		outline.append(_uv(frame.points[i]))
-	var indices := Geometry2D.triangulate_polygon(outline)
-	if indices.is_empty():
-		return null
 	var positions := PackedVector3Array()
 	var uvs := PackedVector2Array()
 	var edges := PackedColorArray()

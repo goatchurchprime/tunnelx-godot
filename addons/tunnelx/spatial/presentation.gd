@@ -625,7 +625,7 @@ func _sync_scans(geometry_changed: bool) -> void:
 		page.material_override.set_shader_parameter("scan", texture)
 		page.material_override.set_shader_parameter("grey_tracing", grey)
 		scan._pixels = texture.get_size()
-		var cut := scan._trim_mesh(path) if state.get("trimmed", {}).has(id) else null
+		var cut := scan._trim_mesh(path, state)
 		page.mesh = cut if cut else _scan_sheet
 		# Display paper 2 m below its frame, separating coincident sheets by up to 1 cm.
 		var height: float = _doc.heights.get(path.start, _floor_z) * 0.1
@@ -728,7 +728,7 @@ func _scan_outline(id: int) -> PackedVector3Array:
 	var scan: Scan = sheet.scan
 	var y: float = _doc.heights.get(frame.start, _floor_z) * 0.1 - 2.0
 	var corners := frame.points
-	if not _source._state.get("trimmed", {}).has(id) and scan._pixels.x > 0 and scan._pixels.y > 0:
+	if Scan._trim_indices(frame, _source._state).is_empty() and scan._pixels.x > 0 and scan._pixels.y > 0:
 		corners = scan._corners()
 	for i in range(1, corners.size()):
 		for p in [corners[i - 1], corners[i]]:

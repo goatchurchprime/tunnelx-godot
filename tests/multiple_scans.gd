@@ -61,9 +61,8 @@ func _run() -> void:
 	var crop = panel.get_node("Crop")
 	var registration: String = panel._active._frame_xml
 	var full := panel._page.transform as Transform3D
-	assert(not crop.get_node("Trim").disabled and not crop.get_node("Trim").button_pressed)
-	crop.get_node("Trim").button_pressed = true
-	assert(panel._page.mesh is ArrayMesh and panel._others[0].mesh is QuadMesh)
+	assert(not crop.get_node("Trim").disabled and crop.get_node("Trim").button_pressed)
+	assert(panel._page.mesh is ArrayMesh and panel._others[0].mesh is ArrayMesh)
 	assert(original == editor.Writer._encode(doc))
 	for edge in [0, 1, 2, 3]:
 		crop.get_node("Edge").select(edge)
