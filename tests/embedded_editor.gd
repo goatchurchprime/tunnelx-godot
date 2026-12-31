@@ -6,12 +6,13 @@ const Editor = preload("res://addons/tunnelx/editor/Editor.tscn")
 func _initialize() -> void:
 	call_deferred("_run")
 
-func _embed() -> Node:
+func _embed(linked := false) -> Node:
 	var viewport := SubViewport.new()
 	viewport.size = Vector2i(1280, 800)
 	viewport.gui_embed_subwindows = true
 	root.add_child(viewport)
 	var editor := Editor.instantiate()
+	editor.get_node("SketchLink").enabled = linked
 	viewport.add_child(editor)
 	return editor
 
@@ -121,7 +122,36 @@ func _dialogs(editor: Node) -> void:
 	surface.free()
 	print("Embedded File Open receives forwarded clicks, Cancel, Escape and Open")
 
+func _empty_plan_zoom() -> void:
+	var editor = _embed(true)
+	await process_frame
+	await process_frame
+	assert(editor.document == null)
+	var camera: Camera3D = editor.camera
+	var drawing := editor.get_node("%Plan").get_parent() as Control
+	var pixel := drawing.size * Vector2(0.7, 0.4)
+	var plane := Plane(camera.basis.z, camera.focus)
+	var anchor = plane.intersects_ray(camera.project_ray_origin(pixel), camera.project_ray_normal(pixel))
+	assert(anchor != null, "The empty plan must be in front of the camera before the first wheel event")
+	var initial_size := camera.size
+	var wheel := InputEventMouseButton.new()
+	wheel.button_index = MOUSE_BUTTON_WHEEL_UP
+	wheel.pressed = true
+	wheel.position = drawing.global_position + pixel
+	var viewport: Viewport = editor.get_viewport()
+	viewport.notify_mouse_entered()
+	var motion := InputEventMouseMotion.new()
+	motion.position = wheel.position
+	viewport.push_input(motion, true)
+	viewport.push_input(wheel, true)
+	assert(is_equal_approx(camera.size, initial_size * 0.8))
+	assert(camera.unproject_position(anchor).distance_to(pixel) < 0.01)
+	assert(editor.document == null)
+	viewport.free()
+	print("Empty SketchLink plan first wheel zoom and cursor anchor passed")
+
 func _run() -> void:
+	await _empty_plan_zoom()
 	var drops := root.files_dropped.get_connections().size()
 	var first = _embed()
 	var other = _embed()

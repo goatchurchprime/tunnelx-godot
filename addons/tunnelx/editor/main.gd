@@ -321,6 +321,7 @@ func _ready() -> void:
 	%OpenSurvex.file_selected.connect(_request_file)
 	%OpenTherion.file_selected.connect(_request_file)
 	if $SketchLink.enabled:
+		camera.plan() # An empty session has no sketch to frame before the first wheel or pan.
 		$SketchLink._start_local()
 	else:
 		_startup()
