@@ -125,6 +125,7 @@ func rebuild_progressive(sources: Array, master: Node) -> bool:
 		_building = budget
 		var stage = get_script().new()
 		stage._budget = budget
+		stage._pitch_preview = _pitch_preview
 		stage.process_mode = Node.PROCESS_MODE_DISABLED
 		stage.hide()
 		add_child(stage)

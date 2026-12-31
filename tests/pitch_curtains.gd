@@ -174,6 +174,23 @@ func _run() -> void:
 	toggle.button_pressed = false
 	assert(window._centre == centre and view._layers[0]._pitch == null)
 	await _shot(window,name+"-smooth")
+	# The embedded VR view builds through a temporary SpatialView. Compare
+	# its published banks and stripe phase against the observer above.
+	var sources := [view._layers[0]._source]
+	for enabled in [true, false]:
+		view._pitch_preview = enabled
+		var published: bool = await view.rebuild_progressive(sources, null)
+		assert(published)
+		var built = view._layers[0]
+		var phase = built.get_node("Areas").material_override.get_shader_parameter("pitch_phase")
+		if enabled:
+			assert(built._pitch != null, "Progressive build lost pitch preview")
+			assert(built._pitch._banks == result._banks and built._pitch._drops == result._drops)
+			assert(is_equal_approx(phase, fposmod(doc.offset[2], 2.0)))
+		else:
+			# Headless rendering may return null for an unset shader uniform.
+			assert(built._pitch == null and (phase == null or phase == -1.0))
+		print("Progressive pitch preview ", enabled, " phase ", phase)
 	assert(doc.heights == original and editor.Writer._encode(doc) == xml)
 	print("Pitch comparison passed")
 	quit()
