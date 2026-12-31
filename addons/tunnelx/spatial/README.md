@@ -44,6 +44,21 @@ changing the drawing. Edits recalculate pitch levels for the changed drawing
 and update affected mesh groups. Turn curtains off to skip the extra solve. It leaves the plan, station coordinates,
 saved XML and shared display settings alone.
 
+In the plan, enable **Z → Pitch inspection** and hover over a pitch boundary.
+Right-click to select one to keep inspecting when the pointer moves away.
+Blue traces the lip to its contributing survey stations, orange traces the
+whisker side. The panel lists heights and drops in path start-to-end order
+and counts stations used on both sides. Shared routes can help explain a
+small drop where the lower passage has no independent survey connection.
+
+Green marks a drop, red a reversed drop and orange a change of sign along
+the boundary. Grey means unpaired areas, missing evidence or a drop within
+0.1 m of zero. Purple flags a drop whose endpoint average differs from a
+single directly attached numeric P or C label by more than the greater of
+1 m and 20% of the label. These are inspection hints. The plan runs the
+pitch calculation on activation and after geometry changes, reuses its routes
+on hover and releases them when you leave the tab.
+
 The plan cursor draws a vertical line across the survey height range in
 the second window, including when working alone. A disc marks its sampled
 height or the fallback plane and remains visible from above. During a draft

@@ -12,6 +12,13 @@ var _drops := {}
 var _fallbacks := 0
 var _next := -1
 
+# Only the plan inspector needs to follow the solver's predecessor chains.
+var _inspect := false
+var _graph: Sketch
+var _copies := {}
+var _originals := {}
+var _path_steps := []
+
 func _sectors(node: Sketch.OnePathNode, barriers: Dictionary, ends: Dictionary) -> void:
 	# Outward rays in clockwise plan order. The two sides of a barrier
 	# belong to consecutive sectors, even at a three-way pitch junction.
@@ -94,6 +101,12 @@ func _build(doc: Sketch, faces: Array) -> void:
 		if id < 0 and doc.surveyed.has(originals[id]):
 			graph.surveyed[id] = doc.surveyed[originals[id]]
 	Elevation.derive(graph)
+	if _inspect:
+		_graph = graph
+		_copies = copies
+		_originals = originals
+		# Edges were appended in signed step insertion order.
+		_path_steps = copies.keys()
 	# A sector cut off from all stations keeps its ordinary Z. Never
 	# invent a drop from a label or from the missing-height floor.
 	for id in originals:

@@ -2,6 +2,7 @@
 
 [ext_resource type="Script" path="res://addons/tunnelx/editor/display_icon.gd" id="display_icon"]
 
+[ext_resource type="Script" path="res://addons/tunnelx/editor/pitch_inspection.gd" id="pitch_inspect"]
 [ext_resource type="Script" path="res://addons/tunnelx/editor/z_selection.gd" id="z_selection"]
 [ext_resource type="Script" path="res://addons/tunnelx/editor/sketch_link.gd" id="link"]
 [ext_resource type="Script" path="res://addons/tunnelx/editor/collaboration.gd" id="collab"]
@@ -1332,6 +1333,20 @@ text = "Set from cursor"
 layout_mode = 2
 text = "Thickness"
 
+[node name="Inspect" type="CheckBox" parent="Workspace/SidePanel/SidebarTabs/Panels/Z"]
+layout_mode = 2
+text = "Pitch inspection"
+tooltip_text = "Hover over a pitch or select one to keep its survey routes visible. Active in this tab only."
+
+[node name="Report" type="RichTextLabel" parent="Workspace/SidePanel/SidebarTabs/Panels/Z"]
+visible = false
+layout_mode = 2
+size_flags_vertical = 3
+bbcode_enabled = true
+selection_enabled = true
+theme_override_colors/default_color = Color(0.082, 0.098, 0.11, 1)
+theme_override_font_sizes/normal_font_size = 13
+
 [node name="Drawing" type="SubViewportContainer" parent="Workspace" unique_id=882436561]
 layout_mode = 2
 size_flags_horizontal = 3
@@ -1390,6 +1405,11 @@ script = ExtResource("4")
 [node name="Downsketch" type="Node2D" parent="Workspace/Drawing/Plan"]
 unique_name_in_owner = true
 script = ExtResource("17")
+
+[node name="PitchInspection" type="Node2D" parent="Workspace/Drawing/Plan"]
+unique_name_in_owner = true
+visible = false
+script = ExtResource("pitch_inspect")
 
 [node name="RemoteCursors" type="Node2D" parent="Workspace/Drawing/Plan"]
 unique_name_in_owner = true
