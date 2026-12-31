@@ -92,6 +92,7 @@ func _ready() -> void:
 	close_requested.connect(hide)
 	%ShareDisplay.pressed.connect(_share_display)
 	%Refresh.pressed.connect(_refresh)
+	%PitchCurtains.toggled.connect(_refresh.unbind(1))
 	%Fit.pressed.connect(func(): _fit(%SpatialView._bounds()))
 	%Plan.pressed.connect(func():
 		_yaw = 0.0
@@ -197,6 +198,7 @@ func _refresh() -> void:
 			or not _anchor._state.doc._can_overlay(next_anchor._state.doc))
 	_anchor = next_anchor
 	var previous: PackedFloat64Array = %SpatialView._origin
+	%SpatialView._pitch_preview = %PitchCurtains.button_pressed
 	%SpatialView._rebuild(sources, _master)
 	var remask := false
 	for layer in %SpatialView._layers:

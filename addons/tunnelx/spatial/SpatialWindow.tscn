@@ -80,6 +80,13 @@ layout_mode = 2
 button_pressed = true
 text = "Areas"
 
+[node name="PitchCurtains" type="CheckBox" parent="Layout/Display"]
+unique_name_in_owner = true
+layout_mode = 2
+button_pressed = true
+text = "Pitch curtains"
+tooltip_text = "Experimental local view. Split heights at pitch boundaries and fill the drop on the whisker side. Dark stripes mark even metres of elevation."
+
 [node name="BySubset" type="CheckButton" parent="Layout/Display"]
 unique_name_in_owner = true
 layout_mode = 2

@@ -332,6 +332,9 @@ static func _surface_mesh(doc: Sketch, faces: Array, fallback_z: float) -> Array
 # Compute in the stroke's original direction, including on reversed walks,
 # so a shared edge has the same rounding and arc-length parameter both ways.
 static func _contour(doc: Sketch, boundary: Array) -> PackedVector3Array:
+	return _contour_levels(doc, boundary, {})
+
+static func _contour_levels(doc: Sketch, boundary: Array, banks: Dictionary) -> PackedVector3Array:
 	var out := PackedVector3Array()
 	for step in boundary:
 		var path := doc.paths[absi(step) - 1]
@@ -343,6 +346,9 @@ static func _contour(doc: Sketch, boundary: Array) -> PackedVector3Array:
 			lengths.append(lengths[i - 1] + points[i].distance_to(points[i - 1]))
 		var a: float = doc.heights[path.start]
 		var b: float = doc.heights[path.finish]
+		if banks.has(step):
+			a = banks[step].x
+			b = banks[step].y
 		for k in points.size() - 1:
 			var i := k if step > 0 else points.size() - 1 - k
 			var h := lerpf(a, b, lengths[i] / lengths[-1]) if lengths[-1] else a

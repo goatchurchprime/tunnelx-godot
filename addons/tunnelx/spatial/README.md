@@ -30,6 +30,20 @@ redo and multiplayer replay automatically. **Refresh** rebuilds the view
 and includes newly opened sketches.
 Node heights update with edits. **Update → Verify Node Z** checks the result.
 
+**Pitch curtains** starts on in the standalone observer. Toggle it at the same
+camera position to compare the usual slopes with a second elevation solve.
+Dark horizontal stripes mark even metres of survey elevation and fade as
+you zoom out. The plan's **Pitch whiskers** also starts on. Both switches
+are local and independent of Share display. A pitch between two filled areas separates
+the survey routes on its two sides. Whiskers point from the lip towards the
+presumed lower passage, whose colour is used for the curtain. Directly
+attached P and C number labels follow the lip. No label supplies a height.
+An isolated sector keeps its ordinary Z. Survey evidence may put the
+whiskers on the higher side. Inspect the direction and connections before
+changing the drawing. Edits recalculate pitch levels for the changed drawing
+and update affected mesh groups. Turn curtains off to skip the extra solve. It leaves the plan, station coordinates,
+saved XML and shared display settings alone.
+
 The plan cursor draws a vertical line across the survey height range in
 the second window, including when working alone. A disc marks its sampled
 height or the fallback plane and remains visible from above. During a draft
@@ -51,7 +65,10 @@ In subset mode the pooled billboards use the label colour from fontcolours. Unma
 survey subsets get a consistent hue from their name. Zoom in to reveal smaller
 labels. Ordinary text enters at 6.5 projected pixels and remains down to 5.5.
 Area-sized and larger text has no minimum projected size.
-Overlaps and the edge of the viewport can still hide a name.
+Overlaps and the edge of the viewport can still hide a name. Visible labels
+have dotted leaders along their Connectives. The orthographic observer
+uses the current zoom for spacing. In perspective, leaders appear within
+15 m and remain until 17 m. Ordinary nearby station links stay solid.
 
 Turn off **Areas** to inspect the centreline without drawing paths, symbols
 or sketch labels. **Nearby scans** outlines sheets within 30 m of the orbit

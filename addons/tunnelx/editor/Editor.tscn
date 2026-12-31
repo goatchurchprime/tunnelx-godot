@@ -224,6 +224,7 @@ popup/item_7/checkable = 1
 popup/item_7/checked = true
 popup/item_8/text = "Pitch whiskers"
 popup/item_8/id = 15
+popup/item_8/checked = true
 popup/item_8/checkable = 1
 popup/item_9/text = "Hide Splines"
 popup/item_9/id = 10

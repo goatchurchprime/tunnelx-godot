@@ -81,6 +81,8 @@ func _run() -> void:
 	assert(draft_pixels.get_pixelv(centre + Vector2i(-180, 103)).is_equal_approx(Color.WHITE))
 	preview.mesh = null
 	sketch.paths.clear()
+	assert(ink.get_shader_parameter("pitch_whiskers"))
+	ink.set_shader_parameter("pitch_whiskers", false)
 	var pitch := wall
 	pitch.style = "pitchbound"
 	pitch.points = PackedVector2Array([Vector2(-40,-10), Vector2(0,-10), Vector2(40,-10)])

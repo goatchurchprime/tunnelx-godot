@@ -7,6 +7,7 @@ const _COLOURS := [Color("ffbf54"), Color("51e1db"), Color("ff8bb8"), Color("b59
 
 var _origin := PackedFloat64Array()
 var _layers := []
+var _pitch_preview := false
 var _has_heights := false
 var _low := 0.0
 var _span := 0.0
@@ -265,6 +266,8 @@ func _construct(sources: Array, master: Node, hidden: Dictionary) -> void:
 		add_child(layer, true)
 		var colour: Color = Color("7296bf") if source == master else _COLOURS[_layers.size() % _COLOURS.size()]
 		layer._budget = _budget
+		if _pitch_preview:
+			layer._pitch = preload("pitch_levels.gd").new()
 		await layer._build(source, offset, matches, colour, (_low - 1.0 - offset.y) * 10.0, styles)
 		if _budget and (_budget._dirty or _budget._cancelled):
 			return
@@ -314,6 +317,10 @@ func _range(sources: Array) -> void:
 
 func _materials() -> void:
 	for layer in _layers:
+		if layer._pitch:
+			var offset: PackedFloat64Array = layer._doc.offset
+			var phase := fposmod(offset[2], 2.0) if offset.size() == 3 else 0.0
+			layer.get_node("Areas").material_override.set_shader_parameter("pitch_phase", phase)
 		for child in ["Areas", "Centreline"]:
 			var material: ShaderMaterial = layer.get_node(child).material_override
 			material.set_shader_parameter("low", _low - layer.position.y)
@@ -359,6 +366,8 @@ func _process(_delta: float) -> void:
 			range_changed = true
 			rematch = true
 			continue
+		if layer._pitch_dirty:
+			layer._update_pitch()
 		if layer._appearance != layer._source._state.get("appearance", 0):
 			layer._restyle()
 			rematch = true

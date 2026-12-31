@@ -182,10 +182,12 @@ func _update(camera: Camera3D, viewport: Rect2) -> void:
 		if ortho:
 			_mark(_occupied, box)
 		chosen[id] = choice
-		if not ortho and choice.note.has("path_id"):
+		if choice.note.has("path_id"):
 			var limit := _EXIT_RANGE if choice.layer._leaders.has(choice.note.path_id) else _STATION_RANGE
-			if pose.origin.distance_to(choice.position) <= limit:
-				leaders.get_or_add(choice.layer, {})[choice.note.path_id] = true
+			if ortho or pose.origin.distance_to(choice.position) <= limit:
+				# About six pixels per dot in plan. Keep VR dots fixed in cave
+				# space so small head movements never rebuild the lines.
+				leaders.get_or_add(choice.layer, {})[choice.note.path_id] = 6.0 / pixels if ortho else 0.12
 	_overlap = overlap
 	for layer in get_parent()._layers:
 		layer._show_links(nearby.get(layer, {}), leaders.get(layer, {}))

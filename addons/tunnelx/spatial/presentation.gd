@@ -92,6 +92,9 @@ var _retired := {}
 var _faces := {}
 var _origin_dirty := false
 var _note_index := {}
+const PitchLevels = preload("pitch_levels.gd")
+var _pitch: PitchLevels
+var _pitch_dirty := false
 var _face_builds := 0
 var _path_updates := 0
 
@@ -128,6 +131,8 @@ func _build(source: Node, offset: Vector3, matches: Dictionary, colour: Color, f
 			faces.sort_custom(Areas._earlier)
 		else:
 			faces = Areas._snapshot(_doc)
+	if _pitch:
+		_pitch._build(_doc, faces)
 	var surfaces: Array[PackedVector3Array] = []
 	for face in faces:
 		if _budget and Time.get_ticks_usec() >= _budget._deadline:
@@ -157,6 +162,8 @@ func _build(source: Node, offset: Vector3, matches: Dictionary, colour: Color, f
 			if not await _budget._next_frame():
 				return
 		if face.effect == 0:
+			if _pitch:
+				_curtains(face, surfaces[index])
 			_surfaces._put(face.get_instance_id(), surfaces[index], _tint(face))
 			index += 1
 		if not _budget and not _doc._areas_ready:
@@ -167,6 +174,8 @@ func _build(source: Node, offset: Vector3, matches: Dictionary, colour: Color, f
 
 func _queue_changes(paths: PackedInt64Array, removed: PackedInt64Array,
 		changed: PackedInt64Array, moved: bool) -> void:
+	if _pitch:
+		_pitch_dirty = true
 	for id in paths:
 		_pending[id] = true
 		var path: Sketch.OnePath = _doc._paths_by_id.get(id)
@@ -217,7 +226,55 @@ func _survey(matches: Dictionary) -> void:
 func _stroke(out: PackedVector3Array, path: Sketch.OnePath, known: bool) -> void:
 	var a: float = _doc.heights[path.start] if known else _floor_z
 	var b: float = _doc.heights[path.finish] if known else _floor_z
+	var step := path._index + 1
+	if _pitch and _pitch._banks.has(step):
+		var z: Vector2 = _pitch._banks[step]
+		a = z.x
+		b = z.y
+	var start := out.size()
 	_append(out, path, a, b)
+	if _pitch and path.style == "pitchbound":
+		# Short horizontal whiskers point to the authored downhill side.
+		var along := 0.125
+		for i in range(start, out.size(), 2):
+			var v := out[i + 1] - out[i]
+			var length := Vector2(v.x, v.z).length()
+			if length == 0:
+				continue
+			while along < length:
+				var at := out[i] + v * (along / length)
+				out.append(at)
+				out.append(at + Vector3(-v.z, 0, v.x) * (0.25 / length))
+				along += 0.5
+			along -= length
+
+# Append the ribbon to the lower face after plan triangulation. It then
+# shares that face's subset, visibility, depth shader and picking mesh.
+func _curtains(face: Sketch.OneArea, triangles: PackedVector3Array) -> void:
+	for edge in face.boundary:
+		if edge >= 0 or not _pitch._drops.has(-edge):
+			continue
+		var path := _doc.paths[-edge - 1]
+		var upper: Vector2 = _pitch._banks[-edge]
+		var lower: Vector2 = _pitch._banks[edge]
+		var top := PackedVector3Array()
+		var bottom := PackedVector3Array()
+		_append(top, path, upper.x, upper.y)
+		_append(bottom, path, lower.x, lower.y)
+		for i in range(0, top.size(), 2):
+			var a := top[i].y - bottom[i].y
+			var b := top[i + 1].y - bottom[i + 1].y
+			# Inconsistent station evidence can invert part of a drop.
+			# Meet at the crossing instead of drawing overlapping triangles.
+			if a * b < 0:
+				var cross := top[i].lerp(top[i + 1], a / (a - b))
+				triangles.append_array(PackedVector3Array([top[i], bottom[i], cross,
+						cross, bottom[i + 1], top[i + 1]]))
+				continue
+			if a != 0:
+				triangles.append_array(PackedVector3Array([top[i], bottom[i], top[i + 1]]))
+			if b != 0:
+				triangles.append_array(PackedVector3Array([top[i + 1], bottom[i], bottom[i + 1]]))
 
 func _bounds_now() -> void:
 	var bounds := AABB()
@@ -235,7 +292,7 @@ func _surface_contour(face: Sketch.OneArea) -> PackedVector3Array:
 	_face_builds += 1
 	var id := face.get_instance_id()
 	_floor_faces.erase(id)
-	var contour := AreaFill._contour(_doc, face.boundary)
+	var contour := AreaFill._contour_levels(_doc, face.boundary, _pitch._banks if _pitch else {})
 	if not contour:
 		_floor_faces[id] = true
 		for point in face.points:
@@ -277,9 +334,33 @@ func _restyle() -> void:
 		if path._symbols or path._label:
 			_pending[path._path_id] = true
 
+# The experimental solve is still global within one drawing. Compare by
+# stable IDs so inserting a path need not rebuild all later mesh groups.
+func _update_pitch() -> void:
+	_pitch_dirty = false
+	var previous := _pitch
+	_pitch = PitchLevels.new()
+	_pitch._build(_doc, _doc._areas)
+	for path in _doc.paths:
+		if path.style == "centreline":
+			continue
+		var id := path._path_id
+		var old: int = previous._steps.get(id, 0)
+		var step := path._index + 1
+		if previous._banks.get(old) == _pitch._banks.get(step) and previous._banks.get(-old) == _pitch._banks.get(-step) \
+				and previous._drops.has(old) == _pitch._drops.has(step):
+			continue
+		_pending[id] = true
+		for face in [path.kaleft, path.karight]:
+			if face and face.effect == 0:
+				_faces[face.get_instance_id()] = true
+
 func _surface(face: Sketch.OneArea) -> void:
 	if face.effect == 0:
-		_surfaces._put(face.get_instance_id(), _triangulate(_surface_contour(face)), _tint(face))
+		var triangles := _triangulate(_surface_contour(face))
+		if _pitch:
+			_curtains(face, triangles)
+		_surfaces._put(face.get_instance_id(), triangles, _tint(face))
 
 func _set_floor(z: float) -> void:
 	if z == _floor_z:
@@ -459,7 +540,10 @@ static func _layout_symbols(symbol_parts: Dictionary, styles) -> void:
 
 func _annotation(path: Sketch.OnePath, item: Dictionary, parts: Array) -> bool:
 	var id := path._path_id
-	var height: float = _doc.heights.get(path.start, _floor_z) * 0.1
+	var height: float = _doc.heights.get(path.start, _floor_z)
+	if _pitch and _pitch._banks.has(path._index + 1):
+		height = _pitch._banks[path._index + 1].x
+	height *= 0.1
 	if path._symbols:
 		var ink := PackedVector3Array()
 		for part in parts:
@@ -586,8 +670,40 @@ func _show_links(nodes: Dictionary, leaders: Dictionary) -> void:
 				or path._area_signal or path._elevation_path or path._elevation_centreline:
 			continue
 		_link_ids[id] = true
-		_stroke(points, path, _doc.heights.has(path.start) and _doc.heights.has(path.finish))
+		var known := _doc.heights.has(path.start) and _doc.heights.has(path.finish)
+		if leaders.has(id):
+			var line := PackedVector3Array()
+			_stroke(line, path, known)
+			_dotted(points, line, leaders[id])
+		else:
+			_stroke(points, path, known)
 	$Connectives.mesh = _lines(points, Color("89c954"))
+
+# Carry the dot spacing through bends. Centre dots on both endpoints and
+# cap the work for long label paths that extend far outside the viewport.
+static func _dotted(out: PackedVector3Array, line: PackedVector3Array, spacing: float) -> void:
+	var total := 0.0
+	for i in range(0, line.size(), 2):
+		total += line[i].distance_to(line[i + 1])
+	if total <= spacing:
+		out.append_array(line)
+		return
+	var interval := total / clampi(roundi(total / spacing), 2, 256)
+	var radius := interval * 0.18
+	var centre := 0.0
+	for i in range(0, line.size(), 2):
+		var a := line[i]
+		var b := line[i + 1]
+		var length := a.distance_to(b)
+		if length == 0:
+			continue
+		while centre - radius < length:
+			out.append(a.lerp(b, maxf(0, centre - radius) / length))
+			out.append(a.lerp(b, minf(length, centre + radius) / length))
+			if centre + radius > length:
+				break
+			centre += interval
+		centre -= length
 
 const Scan = preload("../editing/scan.gd")
 const _SCAN_SHADER = preload("../editor/scan.gdshader")
