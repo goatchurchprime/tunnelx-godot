@@ -33,13 +33,14 @@ func _run() -> void:
 	var short_name := absolute.get_base_dir().get_file().path_join(absolute.get_file())
 	var user := OS.get_environment("USERNAME" if OS.has_feature("windows") else "USER")
 	assert(marker._label.text == saved_text + "\n\nSaved file by " + user + "\nLocal: " + short_name)
-	assert(scene.get_node("%Title").text.ends_with("*"))
+	assert(not scene.get_node("%Title").text.ends_with("*"))
 	scene._back()
 	assert(scene.Writer._encode(doc) == first._source and not scene.get_node("%Title").text.ends_with("*"))
 	scene._back()
 	assert(scene.Writer._encode(doc) == original_bytes)
 	scene._redo()
 	scene._redo()
+	assert(not scene.get_node("%Title").text.ends_with("*"))
 	# Short whitespace gaps and adjacent elements are both legal.
 	var compact := "<tunnelxml><sketch>"
 	var stroke := '<skpath from="0" to="1" linestyle="wall"><pt X="0" Y="0"/><pt X="1" Y="1"/></skpath>'
@@ -88,7 +89,7 @@ func _run() -> void:
 	assert(not scene.get_node("%Title").text.ends_with("*"))
 	assert(scene.Writer._encode(doc) == copy._source)
 	scene._back()
-	assert(marker._label.text == receipt)
+	assert(marker._label.text == receipt and scene.get_node("%Title").text.ends_with("*"))
 	assert(copy.surveyed == doc.surveyed and copy.offset == doc.offset)
 	for i in doc.paths.size():
 		var a = doc.paths[i]
@@ -157,6 +158,7 @@ func _in_place(scene, menu: PopupMenu, dialog: FileDialog) -> void:
 	key.shift_pressed = false
 	scene._unhandled_key_input(key)
 	var updated := Reader.new().read(copy)
+	assert(not scene.get_node("%Title").text.ends_with("*"))
 	assert(not dialog.visible and updated._generation != copied._generation)
 	assert(updated.paths.size() == saved.paths.size())
 	assert(FileAccess.get_file_as_bytes(local) == saved._source)

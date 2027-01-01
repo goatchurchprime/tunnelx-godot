@@ -497,6 +497,9 @@ func _write_copy(filename: String) -> Error:
 	var receipt := p._label.duplicate()
 	receipt.text += SaveInfo._receipt(filename)
 	_edit_label(id, receipt)
+	# Keep the receipt undoable without counting it as an unsaved drawing edit.
+	_history._saved_receipt = _history._log.back().id if _history._unsaved else 0
+	_history._unsaved.erase(_history._saved_receipt)
 	return OK
 
 func _load_file(filename: String) -> void:

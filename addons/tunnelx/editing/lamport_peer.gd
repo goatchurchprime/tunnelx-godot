@@ -12,6 +12,7 @@ var _shared := false
 var _error := ""
 var _log := [] # applied subsequence, indexed by _applied
 var _unsaved := {} # original edits toggled since the last successful save
+var _saved_receipt := 0 # Only the latest local receipt is optional in the saved state.
 var _views := {} # local selection by immutable event ID, never transmitted
 # Pack (logical time, participant) into a sortable int. Zero denotes the XML.
 var _clock := 0
@@ -44,6 +45,8 @@ func _hello() -> PackedByteArray:
 
 # Applying or retracting an edit or its inverse toggles the same root.
 func _toggle(root: int) -> void:
+	if root == _saved_receipt:
+		return
 	if not _unsaved.erase(root):
 		_unsaved[root] = true
 

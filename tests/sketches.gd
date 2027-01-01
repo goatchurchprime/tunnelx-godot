@@ -79,7 +79,7 @@ func _run() -> void:
 	assert(_scene.camera.focus == Vector3(8, 0, 12) and _scene.camera.size == 42.0)
 	assert(doc.paths.size() == count + 1 and tabs.current_tab == sketches.get_index())
 	_scene._back()
-	assert(doc.paths.size() == count and first.get_text(0).begins_with("* "))
+	assert(doc.paths.size() == count and not first.get_text(0).begins_with("* "))
 	_scene._redo()
 	assert(doc.paths.size() == count + 1)
 	await _click(second)
@@ -92,7 +92,7 @@ func _run() -> void:
 	assert("another open sketch" in _scene.get_node("%Status").text)
 	var copy := "user://second-sketch.xml"
 	_scene._save_copy(copy)
-	assert(second.get_text(0) == "* second-sketch.xml")
+	assert(second.get_text(0) == "second-sketch.xml")
 	_scene._draw_click(Vector2(2, 2), -1, false, false)
 	_scene._request_file(start)
 	assert(_scene.document == doc and not _scene._draft)
@@ -138,13 +138,12 @@ func _check_unload(panel, first: TreeItem, second: TreeItem) -> void:
 	unload.pressed.emit()
 	confirm.get_ok_button().pressed.emit()
 	assert(_scene.document == active and not _scene._draft)
-	# Save adds a local receipt after writing the file. Respect its dirty flag.
+	# The local receipt alone must not prompt on unload.
 	var copy := "user://unload-test.xml"
 	_scene._save_copy(copy)
-	assert(_scene._history._unsaved)
+	assert(_scene._history._unsaved.is_empty() and first.get_text(0) == "unload-test.xml")
 	unload.pressed.emit()
-	assert(confirm.visible)
-	confirm.get_ok_button().pressed.emit()
+	assert(not confirm.visible)
 	await process_frame
 	assert(not confirm.visible and not _scene.document and not panel._editing)
 	assert(_list.get_root().get_child_count() == 0 and unload.disabled)
