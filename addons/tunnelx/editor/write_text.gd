@@ -9,12 +9,14 @@ const Sketch = preload("../document/sketch.gd")
 @onready var _x := $Fields/Position/Offsets/X
 @onready var _y := $Fields/Position/Offsets/Y
 var _styles
+var _new_style := "default"
 var _previous := ""
 var _pending := false
 var _path: Sketch.OnePath
 var _id := -1
 
 func _ready() -> void:
+	_style.item_selected.connect(func(index): _new_style = _style.get_item_text(index))
 	for i in 9:
 		_grid.get_child(i).pressed.connect(_anchor.bind(i))
 
@@ -24,11 +26,11 @@ func _open(id: int, path: Sketch.OnePath) -> void:
 	_id = id
 	var label := path._label
 	var name_code: String = label.get("style", "")
-	if name_code.is_empty():
-		name_code = "default"
 	var styles: Array = _styles._label_names() if _styles else []
 	if not _styles or _styles._choices.is_empty():
 		styles = ["default", "area", "cave", "entrance", "label", "note", "passage", "qm", "step"]
+	if name_code.is_empty():
+		name_code = _new_style if label.is_empty() and _new_style in styles else "default"
 	if name_code not in styles:
 		styles.append(name_code)
 	_style.clear()
@@ -37,6 +39,8 @@ func _open(id: int, path: Sketch.OnePath) -> void:
 	_style.select(styles.find(name_code))
 	# Survey Connectives hold source code, with no printed label or anchor.
 	var survey := name_code == "survey"
+	if not survey and not label.is_empty():
+		_new_style = name_code
 	$Fields/Position.visible = not survey
 	$Fields/Options/Clear.visible = not survey
 	_style.disabled = survey

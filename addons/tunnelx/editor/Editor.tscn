@@ -898,13 +898,22 @@ layout_mode = 2
 size_flags_horizontal = 3
 text = "Remove from Subset"
 
-[node name="ClearSubset" type="Button" parent="Workspace/SidePanel/SidebarTabs/Panels/subs/Commands"]
+[node name="ClearSubset" type="Button" parent="Workspace/SidePanel/SidebarTabs/Panels/subs"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 text = "Clear subset selection"
 
-[node name="Colour" type="OptionButton" parent="Workspace/SidePanel/SidebarTabs/Panels/subs/Commands" unique_id=1478399731]
+[node name="Colours" type="GridContainer" parent="Workspace/SidePanel/SidebarTabs/Panels/subs"]
+layout_mode = 2
+columns = 2
+
+[node name="ColourHeading" type="Label" parent="Workspace/SidePanel/SidebarTabs/Panels/subs/Colours"]
+layout_mode = 2
+text = "Colour by"
+horizontal_alignment = 2
+
+[node name="Colour" type="OptionButton" parent="Workspace/SidePanel/SidebarTabs/Panels/subs/Colours" unique_id=1478399731]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
@@ -913,22 +922,20 @@ allow_reselect = true
 fit_to_longest_item = false
 item_count = 3
 selected = 0
-popup/item_0/text = "By Subset"
+popup/item_0/text = "Subset"
 popup/item_0/id = 2
 popup/item_1/text = "Height"
 popup/item_1/id = 1
 popup/item_2/text = "SubsetCut random"
 popup/item_2/id = 3
 
-[node name="Heading" type="Label" parent="Workspace/SidePanel/SidebarTabs/Panels/subs/Commands"]
+[node name="Heading" type="Label" parent="Workspace/SidePanel/SidebarTabs/Panels/subs/Colours"]
 unique_name_in_owner = true
 layout_mode = 2
-size_flags_horizontal = 3
-text = "subset style:"
-
+text = "Subset style"
 horizontal_alignment = 2
 
-[node name="SubsetStyle" type="OptionButton" parent="Workspace/SidePanel/SidebarTabs/Panels/subs/Commands"]
+[node name="SubsetStyle" type="OptionButton" parent="Workspace/SidePanel/SidebarTabs/Panels/subs/Colours"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3

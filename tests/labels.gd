@@ -95,16 +95,31 @@ func _run() -> void:
 	assert(not labels._items.has(id) and p._label.is_empty())
 	scene._back()
 	assert(labels._items.has(id))
+	# Inspecting a printed label picks up its style for the next label.
+	var expected_style := "note"
+	if doc.paths.size() == 11212:
+		var other: int = doc.paths.find_custom(func(path): return path._label.get("style") == "passage")
+		assert(other >= 0)
+		scene._selected.assign([other])
+		scene._publish_selection()
+		expected_style = "passage"
+		assert(dialog._style.text == expected_style)
+		var survey: int = doc.paths.find_custom(func(path): return path._label.get("style") == "survey")
+		if survey >= 0:
+			scene._selected.assign([survey])
+			scene._publish_selection()
+			assert(dialog._style.disabled)
 	scene._new_sketch()
 	scene._select_style(7)
 	scene._draw_click(Vector2.ZERO, -1, false, false)
 	scene._draw_click(Vector2(25, 10), -1, true, false)
 	picker.item_selected.emit(9)
+	assert(dialog._style.text == expected_style)
 	dialog._text.text = "NewLabel"
 	dialog._text.text_changed.emit()
 	scene._save_copy("user://new-label.xml")
 	var reloaded := Reader.new().read("user://new-label.xml")
-	assert(reloaded.paths[0]._label.text == "NewLabel")
+	assert(reloaded.paths[0]._label.text == "NewLabel" and reloaded.paths[0]._label.style == expected_style)
 	_check_diagrams(scene, labels)
 	print("Write Text, anchors, word boundaries, closing, undo, save and reload passed ", ProjectSettings.globalize_path(output))
 	quit()
