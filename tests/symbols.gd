@@ -63,7 +63,7 @@ func _run() -> void:
 		assert(panel.visible)
 		assert(scene.get_node("%PlanLabels")._items[9545].lines[0].text == "God Loves")
 	else:
-		scene.get_node("%ConnectiveTypes").get_popup().id_pressed.emit(10)
+		scene.get_node("%Conversions/AddSymbols").pressed.emit()
 	assert(panel.visible and panel._rules.boulders.parts.size() == 2)
 	assert(panel._grid.columns == 3 and not scene.get_node("%NonConnective").visible)
 	for key in ["slope2", "boulders"]:
@@ -92,6 +92,12 @@ func _run() -> void:
 	await _click(panel.get_node("Commands/Clear"))
 	assert(panel.visible and panel._assigned.text == "")
 	assert(not doc.paths[id]._symbols and not plan._items.has(id))
+	await _click(panel.get_node("Commands/Cancel"))
+	assert(not panel.visible and scene.get_node("%Conversions").visible)
+	scene._back()
+	assert(panel.visible and doc.paths[id]._symbols.size() == 2)
+	await _click(panel.get_node("Commands/Cancel"))
+	assert(not doc.paths[id]._symbols and scene.get_node("%Conversions").visible)
 	scene._back()
 	var output := "user://symbols-%d.xml" % doc.paths.size()
 	scene._save_copy(output)

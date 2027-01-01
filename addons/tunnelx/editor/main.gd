@@ -193,11 +193,9 @@ func _ready() -> void:
 		if panel.visible and panel._at_boundary():
 			_commit_label())
 	panel._text.focus_exited.connect(_commit_label)
-	panel.get_node("Fields/Options/Clear").pressed.connect(func():
-		panel._text.text = ""
-		panel._previous = ""
-		_label_option()
-		panel._text.grab_focus())
+	panel.get_node("Fields/Options/Clear").pressed.connect(_cancel_annotation.bind(_TEXT))
+	%SymbolPanel.get_node("Commands/Cancel").pressed.connect(_cancel_annotation.bind(_SYMBOLS))
+	%AreaPanel.get_node("Cancel").pressed.connect(_change_style.bind(_CONNECTIVE))
 	for button in panel._grid.get_children():
 		button.pressed.connect(_label_option)
 	for field in [panel._x, panel._y]:
@@ -211,6 +209,12 @@ func _ready() -> void:
 			types.add_separator("", 100 + i)
 		types.add_item(%LineStyle.get_item_text(i), i)
 	types.id_pressed.connect(_change_style)
+	%Conversions.get_node("WriteText").pressed.connect(_change_style.bind(_TEXT))
+	%Conversions.get_node("AddSymbols").pressed.connect(_change_style.bind(_SYMBOLS))
+	%Conversions.get_node("AreaSignal").pressed.connect(_signal_choices.bind(_CONNECTIVE))
+	for i in _SIGNALS.size():
+		%SignalChoices.get_node("Options").get_child(i).pressed.connect(_change_style.bind(_FIRST_SIGNAL + i))
+	%SignalChoices.get_node("Options/Clear").pressed.connect(_change_style.bind(_CONNECTIVE))
 	_setup_files()
 	%RecentFiles._setup()
 	for popup: PopupMenu in find_children("*", "PopupMenu", true, false):
@@ -1135,15 +1139,15 @@ func _path_type(path: Sketch.OnePath) -> int:
 	return _FIRST_SIGNAL + signal_index if signal_index >= 0 else _CONNECTIVE
 
 func _select_style(index: int) -> void:
-	# OptionButton has already changed its selection when item_selected fires.
-	if index != _draw_style:
-		_draw_style = index
-		_draw_splined = _style_spline(index)
-	%LineStyle.select(index)
+	# The picker describes the selection. Only the base style carries over to drawing.
+	var style := _CONNECTIVE if index >= _TEXT else index
+	if style != _draw_style:
+		_draw_style = style
+		_draw_splined = _style_spline(style)
+	%LineStyle.select(index if _selected and not _draft else style)
 	_refresh_preview()
-	var shortcut := _CONNECTIVE if index >= _TEXT else index
 	for i in _shortcuts.size():
-		_shortcuts[i].set_pressed_no_signal(shortcut == i + 1)
+		_shortcuts[i].set_pressed_no_signal(style == i + 1)
 
 func _reclip_symbols() -> void:
 	for id in %PlanSymbols._trimmed:
@@ -1403,6 +1407,15 @@ func _publish_selection() -> void:
 	_sync_spline()
 	%Coordinates._last = Vector2.INF
 	_sync_subtype()
+	var can_convert := not _selected.is_empty() and not _draft
+	%ConnectiveTypes.disabled = not can_convert
+	var types: PopupMenu = %ConnectiveTypes.get_popup()
+	for i in [_TEXT, _SYMBOLS]:
+		types.set_item_disabled(types.get_item_index(i), _selected.size() != 1)
+	for i in range(_TEXT, %LineStyle.item_count):
+		%LineStyle.set_item_disabled(i, not can_convert or (i < _FIRST_SIGNAL and _selected.size() != 1))
+	if not can_convert:
+		%LineStyle.select(_draw_style)
 	if %AreaPanel.visible and %img._frames.has(%AreaPanel._path):
 		%img._focus_frame(%AreaPanel._path)
 	_image_commands()
@@ -1704,14 +1717,11 @@ func _draw_click(point: Vector2, node: int, finish: bool, continuing: bool) -> v
 		%PlanNodes._endpoints = {_draft._start: Color("ff80ff")}
 		%PlanNodes.queue_redraw()
 	elif finish:
-		var tool := _draw_style
 		var path := _draft._finish(document, point, node, _line_style(_draw_style))
 		if not path:
 			%Status.text = "Add another point before finishing this path."
 			return
 		path.splined = _draw_splined and path.style != "centreline"
-		if tool >= _FIRST_SIGNAL:
-			_set_path_type(path, tool)
 		if %AddNewPaths.button_pressed:
 			path._subsets = %subs._direct.duplicate()
 		var created: Array[int] = []
@@ -1729,10 +1739,6 @@ func _draw_click(point: Vector2, node: int, finish: bool, continuing: bool) -> v
 			_show_layer(0)
 		_refresh_document(path)
 		_selected.append(document.paths.size() - 1)
-		if tool == _TEXT:
-			_write_text()
-		elif tool == _SYMBOLS:
-			_show_symbols()
 		_publish_selection()
 		_edit_status()
 		_commit_edit("Draw path", view, created)
@@ -1907,7 +1913,29 @@ func _hide_forms() -> void:
 	%WriteTextDialog.hide()
 	%AreaPanel.hide()
 	%SymbolPanel.hide()
+	%Conversions.hide()
+	%SignalChoices.hide()
 	%NonConnective.show()
+
+func _cancel_annotation(kind: int) -> void:
+	if _selected.size() != 1:
+		return
+	var path := document.paths[_selected[0]]
+	_hide_forms()
+	# A staged conversion has no content yet. Keep the original path intact.
+	if _path_type(path) == kind:
+		_change_style(_CONNECTIVE)
+	else:
+		_publish_selection()
+
+func _signal_choices(index: int) -> void:
+	_hide_forms()
+	%NonConnective.hide()
+	var options := %SignalChoices.get_node("Options")
+	for i in _SIGNALS.size():
+		options.get_child(i).set_pressed_no_signal(index == _FIRST_SIGNAL + i)
+	options.get_node("Clear").text = "Back" if index == _CONNECTIVE else "Cancel Area signal"
+	%SignalChoices.show()
 
 func _sync_subtype() -> void:
 	var path := document.paths[_selected[0]] if not _draft and _selected.size() == 1 else null
@@ -1925,6 +1953,11 @@ func _sync_subtype() -> void:
 		%WriteTextDialog._open(_selected[0], path)
 	elif path._area_signal in ["frame", "zsetrelative"]:
 		_show_signal()
+	elif _path_type(path) == _CONNECTIVE:
+		%NonConnective.hide()
+		%Conversions.show()
+	else:
+		_signal_choices(_path_type(path))
 
 func _show_symbols() -> void:
 	if _draft or _selected.size() != 1 or document.paths[_selected[0]]._label.get("style") == "survey":

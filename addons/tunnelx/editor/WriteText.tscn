@@ -152,4 +152,5 @@ tooltip_text = "TunnelX label style"
 
 [node name="Clear" type="Button" parent="Fields/Options"]
 layout_mode = 2
-text = "Clear text"
+text = "Cancel Label"
+tooltip_text = "Remove the label and return to a plain Connective."

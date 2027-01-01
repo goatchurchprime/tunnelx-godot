@@ -93,6 +93,7 @@ func _run() -> void:
 	assert(p._label.text == TEXT)
 	dialog.get_node("Fields/Options/Clear").pressed.emit()
 	assert(not labels._items.has(id) and p._label.is_empty())
+	assert(not dialog.visible and scene.get_node("%Conversions").visible)
 	scene._back()
 	assert(labels._items.has(id))
 	# Inspecting a printed label picks up its style for the next label.

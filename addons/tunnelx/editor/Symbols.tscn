@@ -53,6 +53,12 @@ placeholder_text = "No symbols"
 [node name="Clear" type="Button" parent="Commands"]
 layout_mode = 2
 text = "Clear"
+tooltip_text = "Remove all symbols and keep the palette open."
+
+[node name="Cancel" type="Button" parent="Commands"]
+layout_mode = 2
+text = "Cancel"
+tooltip_text = "Remove the symbols and return to a plain Connective."
 
 [node name="Directory" type="FileDialog" parent="."]
 title = "Choose TunnelX symbols directory"

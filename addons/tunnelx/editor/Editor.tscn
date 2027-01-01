@@ -583,7 +583,7 @@ text = "I"
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
-tooltip_text = "Plain Connective. Use the arrow for Text, Symbols, area signals and frames."
+tooltip_text = "Draw a plain Connective. Select it to add text, symbols or an area signal."
 toggle_mode = true
 button_group = SubResource("Styles")
 text = "N"
@@ -591,8 +591,9 @@ text = "N"
 [node name="ConnectiveTypes" type="MenuButton" parent="Workspace/SidePanel/SketchLineStyle/StyleButtons"]
 unique_name_in_owner = true
 layout_mode = 2
+disabled = true
 text = "▾"
-tooltip_text = "Choose a Connective type"
+tooltip_text = "Convert the selected paths to a Connective type"
 
 [node name="Filled" type="Button" parent="Workspace/SidePanel/SketchLineStyle/StyleButtons" unique_id=1416450832]
 unique_name_in_owner = true
@@ -818,6 +819,114 @@ unique_name_in_owner = true
 layout_mode = 2
 size_flags_vertical = 3
 custom_minimum_size = Vector2(0, 90)
+
+[node name="Cancel" type="Button" parent="Workspace/SidePanel/SketchLineStyle/AreaPanel"]
+layout_mode = 2
+text = "Cancel Area signal"
+tooltip_text = "Remove the area signal and return to a plain Connective."
+
+[node name="Conversions" type="GridContainer" parent="Workspace/SidePanel/SketchLineStyle"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/v_separation = 2
+columns = 2
+
+[node name="Heading" type="Label" parent="Workspace/SidePanel/SketchLineStyle/Conversions"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Connective subtypes"
+horizontal_alignment = 1
+
+[node name="AddSymbols" type="Button" parent="Workspace/SidePanel/SketchLineStyle/Conversions"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+text = "Add symbols"
+
+[node name="WriteText" type="Button" parent="Workspace/SidePanel/SketchLineStyle/Conversions"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+text = "Write Text"
+
+[node name="AreaSignal" type="Button" parent="Workspace/SidePanel/SketchLineStyle/Conversions"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+text = "Area signal"
+
+[node name="SignalChoices" type="VBoxContainer" parent="Workspace/SidePanel/SketchLineStyle"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="Heading" type="Label" parent="Workspace/SidePanel/SketchLineStyle/SignalChoices"]
+layout_mode = 2
+text = "Area signals"
+horizontal_alignment = 1
+
+[node name="Options" type="GridContainer" parent="Workspace/SidePanel/SketchLineStyle/SignalChoices"]
+layout_mode = 2
+size_flags_vertical = 3
+columns = 2
+
+[node name="Rock" type="Button" parent="Workspace/SidePanel/SketchLineStyle/SignalChoices/Options"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+toggle_mode = true
+text = "Rock"
+
+[node name="PitchHole" type="Button" parent="Workspace/SidePanel/SketchLineStyle/SignalChoices/Options"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+toggle_mode = true
+text = "Pitch Hole"
+
+[node name="VerySteep" type="Button" parent="Workspace/SidePanel/SketchLineStyle/SignalChoices/Options"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+toggle_mode = true
+text = "Very Steep"
+
+[node name="Dropdown" type="Button" parent="Workspace/SidePanel/SketchLineStyle/SignalChoices/Options"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+toggle_mode = true
+text = "Dropdown"
+
+[node name="ZRelative" type="Button" parent="Workspace/SidePanel/SketchLineStyle/SignalChoices/Options"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+toggle_mode = true
+text = "Z Relative"
+
+[node name="Frame" type="Button" parent="Workspace/SidePanel/SketchLineStyle/SignalChoices/Options"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+toggle_mode = true
+text = "Frame"
+
+[node name="ElevationPath" type="Button" parent="Workspace/SidePanel/SketchLineStyle/SignalChoices/Options"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+toggle_mode = true
+text = "Elevation Path"
+
+[node name="Clear" type="Button" parent="Workspace/SidePanel/SketchLineStyle/SignalChoices/Options"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+text = "Back"
 
 [node name="NonConnective" type="GridContainer" parent="Workspace/SidePanel/SketchLineStyle" unique_id=801269710]
 unique_name_in_owner = true
