@@ -2,6 +2,7 @@ extends "res://addons/tunnelx/editor/main.gd"
 
 # Process arguments, window drops and automatic reopening belong to the application.
 func _startup() -> void:
+	preload("res://addons/tunnelx/editor/close_guard.gd").install(self)
 	var menu: PopupMenu = %View.get_popup()
 	menu.add_separator()
 	menu.add_item("Spatial view…", 2)
