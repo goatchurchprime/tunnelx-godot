@@ -7,12 +7,12 @@ var viewport: Viewport
 func _initialize() -> void:
 	call_deferred("_run")
 
-func _move(at: Vector2, delta := Vector2.ZERO) -> void:
+func _move(at: Vector2, delta := Vector2.ZERO, mask := MOUSE_BUTTON_MASK_LEFT) -> void:
 	var m := InputEventMouseMotion.new()
 	m.position = at
 	m.global_position = at
 	m.relative = delta
-	m.button_mask = 0 if delta == Vector2.ZERO else MOUSE_BUTTON_MASK_LEFT
+	m.button_mask = 0 if delta == Vector2.ZERO else mask
 	viewport.push_input(m, true)
 
 func _click(at: Vector2, drag := Vector2.ZERO, hover := true, button := MOUSE_BUTTON_LEFT) -> void:
@@ -27,7 +27,7 @@ func _click(at: Vector2, drag := Vector2.ZERO, hover := true, button := MOUSE_BU
 		b.global_position = b.position
 		viewport.push_input(b, true)
 		if down and drag != Vector2.ZERO:
-			_move(at + drag, drag)
+			_move(at + drag, drag, b.button_mask)
 
 func _tap(tool: String) -> void:
 	_click(tools.get_node(tool).get_global_rect().get_center())
@@ -64,7 +64,10 @@ func _run() -> void:
 			await process_frame
 			assert(not control.get_popup().visible and not editor._draft)
 			assert(editor.camera.focus == focus and editor._selected.is_empty())
-	print("Middle and right clicks dismiss menus and dropdowns outside")
+			_click(p, Vector2(18, 9), true, MOUSE_BUTTON_MIDDLE)
+			assert(editor.camera.focus != focus and not editor._draft)
+			focus = editor.camera.focus
+	print("Middle and right dismissals leave the next middle drag available")
 	_tap("Pan")
 	_click(p, Vector2(42, 22))
 	assert(editor.camera.focus != focus and not editor._draft)

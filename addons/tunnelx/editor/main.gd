@@ -82,6 +82,17 @@ func _dismiss_menu(event: InputEvent, popup: PopupMenu) -> void:
 		popup = popup.get_parent()
 	popup.hide()
 
+# The embedded popup can take the opening left release. Godot then
+# delivers subsequent drags to the opener even when the plan is hovered.
+func _release_menu_button(opener: Control) -> void:
+	if not is_inside_tree() or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		return
+	var release := InputEventMouseButton.new()
+	release.button_index = MOUSE_BUTTON_LEFT
+	release.position = opener.get_global_rect().get_center()
+	release.global_position = release.position
+	get_viewport().push_input(release, true)
+
 # A transient exclusive dialog locks its nearest Window. Inside a tablet
 # that would block the very host that forwards events to this SubViewport.
 var _embedded_modal: AcceptDialog
@@ -209,7 +220,7 @@ func _ready() -> void:
 			types.add_separator("", 100 + i)
 		types.add_item(%LineStyle.get_item_text(i), i)
 	types.id_pressed.connect(_change_style)
-	%Conversions.get_node("WriteText").pressed.connect(_change_style.bind(_TEXT))
+	%Conversions.get_node("WriteText").pressed.connect(_write_text_button)
 	%Conversions.get_node("AddSymbols").pressed.connect(_change_style.bind(_SYMBOLS))
 	%Conversions.get_node("AreaSignal").pressed.connect(_signal_choices.bind(_CONNECTIVE))
 	for i in _SIGNALS.size():
@@ -221,6 +232,8 @@ func _ready() -> void:
 		var parent := popup.get_parent()
 		if parent is MenuButton or parent is OptionButton or parent is Tree or parent is PopupMenu:
 			popup.window_input.connect(_dismiss_menu.bind(popup))
+		if parent is MenuButton or parent is OptionButton or parent is Tree:
+			popup.popup_hide.connect(_release_menu_button.bind(parent))
 	%Open.pressed.connect(_browse)
 	%File.get_popup().id_pressed.connect(func(id):
 		if id == 0:
@@ -1561,7 +1574,9 @@ func _pick_area(pixel: Vector2) -> void:
 	_clear_selection()
 	var point := _point(pixel)
 	var areas_visible: bool = not _areas.is_empty() and world.get_node("AreaFill").visible
-	var hits := _area_hits(point) if areas_visible else []
+	var hits: Array[int] = []
+	if areas_visible:
+		hits = _area_hits(point)
 	if hits:
 		_selected_area = hits[(hits.find(previous) + 1) % hits.size()]
 		if %Panels.current_tab == %img.get_index():
@@ -2010,6 +2025,14 @@ func _apply_symbols(id: int, names: PackedStringArray) -> void:
 		_show_symbols()
 	_edit_status()
 
+func _write_text_button() -> void:
+	if _selected.size() != 1 or _draft:
+		return
+	var path := document.paths[_selected[0]]
+	if %Action.get_popup().is_item_checked(10) and path.pnstart.pathcount > 1 and path.pnend.pathcount == 1:
+		_reflect()
+	_change_style(_TEXT)
+
 func _write_text() -> void:
 	if _draft or _selected.size() != 1:
 		return
@@ -2344,7 +2367,7 @@ func _action(id: int) -> void:
 			_commit_topology("Pitch Undercut", edit)
 		7: _shift_ground()
 		8: _browse_image()
-		9: %Action.get_popup().toggle_item_checked(9)
+		9, 10: %Action.get_popup().toggle_item_checked(id)
 		6:
 			%Action.get_popup().toggle_item_checked(6)
 			_publish_selection()

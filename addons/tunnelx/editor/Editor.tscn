@@ -237,7 +237,7 @@ popup/item_10/id = 14
 unique_name_in_owner = true
 layout_mode = 2
 text = "Action"
-item_count = 10
+item_count = 11
 popup/item_0/text = "Stroke >>"
 popup/item_0/id = 0
 popup/item_1/text = "Stroke <<"
@@ -260,6 +260,10 @@ popup/item_8/id = 8
 popup/item_9/text = "Shear Warp"
 popup/item_9/id = 9
 popup/item_9/checkable = 1
+popup/item_10/text = "Text autoreflect"
+popup/item_10/id = 10
+popup/item_10/checkable = 1
+popup/item_10/tooltip = "Write Text puts the free end first so the label sits there and points towards the junction."
 
 [node name="Update" type="MenuButton" parent="Menus" unique_id=1198212163]
 unique_name_in_owner = true
